@@ -16,43 +16,19 @@
 //
 
 #import "SimPlaylistView+Edit.h"
-#import "SimPlaylistView+ListParts.h"
-#import "SimPlaylistView+Styles.h"
-#import "SimPlaylistViewDrawing.h"
+#import "SimPlaylistViewHost.h"
 #import "../Core/ColumnDefinition.h"
-#include "simplaylist/TagEditRules.h"
 #include "../Core/CoreNames.h"
 #import "../../../../shared/UIStyles.h"
 
-#include <algorithm>
-#include <vector>
-
+using simplaylist::ListViewHost;
 using simplaylist::TextCell;
 using simplaylist::TextPlace;
 
 namespace {
 
-constexpr CGFloat kHitWidth = 24;        // a lone "?" can be hit
 constexpr CGFloat kBorder = 1;
-constexpr CGFloat kEditorPadding = 2;    // NSTextFieldCell's, on either side of its text
-constexpr CGFloat kFieldPadding = 2;     // over and under the text
-constexpr NSTimeInterval kPrepareTimeout = 2;
-
-// The Rows style's two lines, which aren't columns: the patterns are kRowsTextPatterns' (SimPlaylistColumnsController.mm).
-struct ColumnText {
-    NSString *identifier = nil;
-    NSString *pattern = nil;
-};
-
-bool sameColumns(NSArray<ColumnDefinition *> *a, NSArray<ColumnDefinition *> *b) {
-    if (a.count != b.count) return false;
-    for (NSUInteger i = 0; i < a.count; i++) {
-        if (![a[i].identifier ?: @"" isEqualToString:b[i].identifier ?: @""] || ![a[i].pattern isEqualToString:b[i].pattern]) {
-            return false;
-        }
-    }
-    return true;
-}
+constexpr CGFloat kFieldPadding = 2;  // over and under the text, as TagEditSession's frame has it
 
 }  // namespace
 
@@ -162,55 +138,6 @@ bool sameColumns(NSArray<ColumnDefinition *> *a, NSArray<ColumnDefinition *> *b)
 
 @implementation SimPlaylistView (Edit)
 
-#pragma mark - The texts
-
-- (ColumnText)edit_columnAt:(const TextPlace &)place {
-    if (!place) return {};
-    if (place.place == BrowserLinks::kTitleLinePlace) return {@"builtin.title", @"%title%"};
-    if (place.place == BrowserLinks::kArtistLinePlace) return {@"builtin.artist", @"[%artist%]"};
-    NSArray<ColumnDefinition *> *columns =
-        self.displayStyle == simplaylist::kDisplayStyleRows ? [self rows_shownColumns] : self.columns;
-    if (place.place < 0 || place.place >= (int)columns.count) return {};
-    ColumnDefinition *column = columns[(NSUInteger)place.place];
-    return {column.identifier ?: @"", column.pattern};
-}
-
-- (TextCell)edit_cellAt:(const TextPlace &)place {
-    return self.displayStyle == simplaylist::kDisplayStyleRows ? [self rows_cellForIndex:place.index place:place.place text:nil]
-                                                               : [self cellForIndex:place.index column:place.place text:nil];
-}
-
-- (TextPlace)edit_placeAt:(NSPoint)point {
-    if (self.displayStyle == simplaylist::kDisplayStyleGrid || !NSPointInRect(point, self.bounds)) return {};
-    const NSInteger row = [self rowAtPoint:point];
-    const NSInteger index = row < 0 ? -1 : [self playlistIndexForRow:row];
-    if (index < 0) return {};
-    std::vector<int> places;
-    if (self.displayStyle == simplaylist::kDisplayStyleRows) {
-        const NSInteger column = [self rows_columnAtX:point.x index:index];
-        if (column >= 0) places = {(int)column};
-        else places = {BrowserLinks::kTitleLinePlace, BrowserLinks::kArtistLinePlace};
-    } else {
-        const NSInteger column = [self columnAtX:point.x];
-        if (column >= 0) places = {(int)column};
-    }
-    for (int number : places) {
-        const TextPlace place{index, number};
-        const ColumnText column = [self edit_columnAt:place];
-        if (!TagEdit::columnField(column.identifier.UTF8String ?: "", column.pattern.UTF8String ?: "")) continue;
-        const TextCell cell = [self edit_cellAt:place];
-        NSSize hit = NSMakeSize(std::max(NSWidth(cell.text), kHitWidth), NSHeight(cell.text));
-        if (NSIsEmptyRect(cell.text)) {
-            // Rows leaves a column's missing value blank, with nothing to aim at: its whole slot takes the click, so a tag
-            // can be added there.
-            if (self.displayStyle != simplaylist::kDisplayStyleRows || number < 0 || NSIsEmptyRect(cell.cell)) continue;
-            hit = cell.cell.size;
-        }
-        if (NSPointInRect(point, simplaylist::drawing::textRectInCell(hit, cell.cell, cell.alignment))) return place;
-    }
-    return {};
-}
-
 #pragma mark - The press
 
 - (NSInteger)edit_currentPress {
@@ -230,66 +157,41 @@ bool sameColumns(NSArray<ColumnDefinition *> *a, NSArray<ColumnDefinition *> *b)
 }
 
 - (void)edit_pressedAt:(NSPoint)inWindow event:(NSEvent *)event {
-    _edit.pressed = [self edit_placeAt:[self convertPoint:inWindow fromView:nil]];
-    _edit.pressModifiers = event.modifierFlags;
-    const bool focused = _edit.focusingPress >= 0 && event.eventNumber == _edit.focusingPress;
-    _edit.wasOnlySelected = !focused && _edit.pressed && self.selectedIndices.count == 1 &&
-                            [self.selectedIndices containsIndex:(NSUInteger)_edit.pressed.index];
+    const bool focuses = _edit.focusingPress >= 0 && event.eventNumber == _edit.focusingPress;
+    const ListViewHost host(self);
+    _edit.press(host, host.toDocument(jl::point(inWindow)), jl::modifiers(event.modifierFlags), focuses);
 }
 
-- (void)edit_dropPressed {
-    _edit.pressed = {};
-    _edit.wasOnlySelected = false;
+- (TextPlace)edit_placeAt:(NSPoint)point {
+    return simplaylist::TagEditSession::placeAt(ListViewHost(self), jl::point(point));
 }
 
 #pragma mark - Asking for the tag
 
-- (void)edit_waitBegins:(TextPlace)place {
-    _edit.asked = place;
-    _edit.track = [self trackAtPlaylistIndex:place.index];
-}
-
-- (void)edit_dropAsked {
-    _edit.asked = {};
-    _edit.track = nil;
-    _edit.preparing = false;
-    _edit.serial++;
-}
-
-// The wait's monitor goes on until the answer: what would have cancelled the wait drops it.
-- (void)edit_prepareAt:(NSTimeInterval)now {
-    const TextPlace place = _edit.asked;
-    const ColumnText column = [self edit_columnAt:place];
+- (void)edit_askForColumn:(NSString *)columnId pattern:(NSString *)pattern index:(NSInteger)index serial:(uint64_t)serial {
     id<SimPlaylistViewDelegate> delegate = self.delegate;
-    if (!column.identifier || !delegate) {
-        [self links_cancelPending];
-        return;
-    }
-    _edit.preparing = true;
-    const uint64_t serial = ++_edit.serial;
-    [self links_waitUntil:now + kPrepareTimeout from:now];
+    if (!delegate) return [self edit_answered:serial with:nil];
     __weak SimPlaylistView *weakSelf = self;
     [delegate playlistView:self
-        prepareTagEditOfColumnId:column.identifier
-                         pattern:column.pattern
-                 atPlaylistIndex:place.index
+        prepareTagEditOfColumnId:columnId
+                         pattern:pattern
+                 atPlaylistIndex:index
                       completion:^(SimPlaylistTagEdit *edit) {
         [weakSelf edit_answered:serial with:edit];
     }];
 }
 
 - (void)edit_answered:(uint64_t)serial with:(nullable SimPlaylistTagEdit *)edit {
-    if (!_edit.preparing || serial != _edit.serial) return;
-    const TextPlace place = _edit.asked;
-    [self links_cancelPending];
-    if (edit) [self edit_open:edit at:place];
+    ListViewHost host(self);
+    const std::optional<TextPlace> place = _links.tagCame(host, _edit, serial);
+    if (place && edit) [self edit_open:edit at:*place];
 }
 
 #pragma mark - The open field
 
 - (void)edit_open:(SimPlaylistTagEdit *)edit at:(TextPlace)place {
     [self edit_cancel];
-    const TextCell cell = [self edit_cellAt:place];
+    const TextCell cell = simplaylist::textCellOf(self, place, nil);
     if (NSIsEmptyRect(cell.cell)) return;
     SimPlaylistTagField *field = [[SimPlaylistTagField alloc] initWithFrame:NSZeroRect];
     field.font = cell.font;
@@ -314,7 +216,7 @@ bool sameColumns(NSArray<ColumnDefinition *> *a, NSArray<ColumnDefinition *> *b)
 
     _edit.field = field;
     _edit.edit = edit;
-    _edit.place = place;
+    _edit.opened(place);
     if (self.linksOffered) [self links_mouseGone];
     [self addSubview:field];
     [self edit_placeField];
@@ -322,36 +224,15 @@ bool sameColumns(NSArray<ColumnDefinition *> *a, NSArray<ColumnDefinition *> *b)
     if (self.window && ![self.window makeFirstResponder:field]) [self edit_cancel];
 }
 
-// Its text over the cell's, the border in the cell's margin, within the row. Where the cell can't be told now, as with no
-// text yet for a Rows row, the field stays as it is beside its row.
 - (void)edit_placeField {
     if (!_edit.field) return;
-    const NSInteger row = [self rowForPlaylistIndex:_edit.place.index];
-    if (row < 0) {
-        [self edit_cancel];
-        return;
-    }
-    const NSRect rowRect = [self rectForRow:row];
-    const TextCell cell = [self edit_cellAt:_edit.place];
-    NSRect frame = _edit.field.frame;
-    if (NSIsEmptyRect(cell.cell)) {
-        frame.origin.y = NSMinY(rowRect) + _edit.offsetInRow;
-    } else {
-        frame = NSInsetRect(cell.cell, -(kBorder + kEditorPadding), -kFieldPadding);
-        const CGFloat top = std::max(NSMinY(frame), NSMinY(rowRect)), bottom = std::min(NSMaxY(frame), NSMaxY(rowRect));
-        frame.origin.y = top;
-        frame.size.height = bottom - top;
-        _edit.offsetInRow = top - NSMinY(rowRect);
-    }
-    if (!NSEqualRects(frame, _edit.field.frame)) _edit.field.frame = frame;
+    const std::optional<jl::Rect> frame = _edit.frame(ListViewHost(self), jl::rect(_edit.field.frame));
+    if (!frame) return [self edit_cancel];
+    if (!NSEqualRects(jl::cg(*frame), _edit.field.frame)) _edit.field.frame = jl::cg(*frame);
 }
 
 - (void)edit_tracksMayHaveChanged {
-    if (_edit.asked) {
-        id track = _edit.track;
-        if (!track || ![track isEqual:[self trackAtPlaylistIndex:_edit.asked.index]]) [self links_cancelPending];
-    }
-    if (_edit.field && ![self.delegate playlistView:self tagEdit:_edit.edit isAtPlaylistIndex:_edit.place.index]) {
+    if (_edit.field && ![self.delegate playlistView:self tagEdit:_edit.edit isAtPlaylistIndex:(NSInteger)_edit.place.index]) {
         [self edit_cancel];
     }
 }
@@ -360,10 +241,7 @@ bool sameColumns(NSArray<ColumnDefinition *> *a, NSArray<ColumnDefinition *> *b)
                              to:(NSArray<ColumnDefinition *> *)after
                         inStyle:(NSInteger)style {
     if ((!_edit.field && !_edit.asked) || self.displayStyle != style) return;
-    if (sameColumns(before, after)) {
-        [self edit_placeField];
-        return;
-    }
+    if (simplaylist::sameTexts(coreColumns(before), coreColumns(after))) return [self edit_placeField];
     if (_edit.asked) [self links_cancelPending];
     [self edit_cancel];
 }
@@ -375,7 +253,7 @@ bool sameColumns(NSArray<ColumnDefinition *> *a, NSArray<ColumnDefinition *> *b)
     field.delegate = nil;
     _edit.field = nil;
     _edit.edit = nil;
-    _edit.place = {};
+    _edit.closed();
     return field;
 }
 

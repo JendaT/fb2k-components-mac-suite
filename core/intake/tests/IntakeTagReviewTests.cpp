@@ -210,7 +210,7 @@ static void testParse() {
     entry(placed)["id"] = nullptr;
     placed.add(fixture()[0]);
     TagsParseResult byDir =
-        parseTagsReply(placed, TagReleaseRef{"", "/volume1/music/music.hq/Fixture Artist/./Fixture Album/"});
+        parseTagsReply(placed, TagReleaseRef{"", "/volume1/music/music.hq/Fixture Artist/./Fixture Album/"}, kPosix);
     CHECK(byDir.ok && byDir.release.id.empty() && !byDir.release.releaseDir.empty(),
           "by release dir: the entry whose release_dir matches, compared lexically");
     Editable single = fixture();

@@ -1,51 +1,107 @@
-#include "album_art/ArtworkSource.h"
+#include "album_art/Retry.h"
+#include "common/Numbers.h"
 #include "common/Text.h"
+#include "common/Url.h"
+
+#include <algorithm>
 
 JL_COMPONENT_BEGIN(album_art)
 
 SourceError missingNames() { return {ArtworkError::InvalidMetadata, "Missing artist or album"}; }
 
 SourceReply sourceReply(Result<HttpResponse> response) {
-    if (response) return {.error = std::nullopt, .status = response.value().status, .body = std::move(response.value().body)};
+    if (response) {
+        HttpResponse& r = response.value();
+        SourceReply reply{.error = std::nullopt, .status = r.status, .body = std::move(r.body)};
+        if (const auto seconds = num::parseUInt(header(r.headers, "Retry-After"))) reply.retryAfter = std::chrono::seconds(std::min<std::uint64_t>(*seconds, 86400));
+        return reply;
+    }
     const Error& e = response.error();
     if (e.kind == ErrorKind::Timeout) return {.error = SourceError{ArtworkError::Timeout, "Request timed out"}, .body = {}};
     if (e.kind == ErrorKind::Unreachable) return {.error = SourceError{ArtworkError::NetworkUnavailable, "Network unavailable"}, .body = {}};
-    // Another panel's cancel; the client gives no reason with it.
-    if (e.kind == ErrorKind::Cancelled) return {.error = SourceError{ArtworkError::ApiError, "cancelled"}, .body = {}};
     // The message goes to the log, where the address doesn't belong: it has the names of what the user listens to.
     return {.error = SourceError{ArtworkError::ApiError, std::string(failureReason(e))}, .body = {}};
 }
 
-void HttpSource::cancel() {
-    cancelled_ = true;
-    request_.cancel();
+std::optional<SourceError> failureOf(const SourceReply& reply, std::string_view service) {
+    if (reply.error) return reply.error;
+    if (reply.status == 200) return std::nullopt;
+    if (reply.busy()) return SourceError{ArtworkError::RateLimited, "Rate limited by " + std::string(service)};
+    return SourceError{ArtworkError::ApiError, std::string(service) + " error: " + std::to_string(reply.status)};
 }
 
-void HttpSource::send(HttpRequest request, CancelToken& slot, std::function<void(const SourceReply&)> answer) {
-    slot = CancelToken();
+struct HttpSource::Request {
+    HttpRequest http;
+    std::function<void(const SourceReply&)> answer;
+    Retry retry;
+};
+
+void HttpSource::search(const TrackInfo& track, Millis budget, Done done) {
+    stop();
+    done_ = std::move(done);
+    until_ = clock_->awake() + budget;
+    budget_ = executor_->after(budget, [weak = weak_from_this()] {
+        if (const auto self = weak.lock()) self->end(SourceError{ArtworkError::Timeout, "Out of time", self->waitingFor_});
+    });
+    begin(track);
+}
+
+void HttpSource::cancel() {
+    stop();
+    done_ = nullptr;
+}
+
+void HttpSource::stop() {
+    budget_.reset();
+    repeat_.reset();
+    running_.cancel();
+    running_ = CancelToken();
+    waitingFor_.clear();
+    found_.clear();
+}
+
+void HttpSource::end(std::optional<SourceError> error) {
+    const Done done = std::exchange(done_, nullptr);
+    std::vector<RemoteArtwork> found = std::exchange(found_, {});
+    stop();
+    done(std::move(found), std::move(error));
+}
+
+Millis HttpSource::left() const { return std::chrono::floor<Millis>(until_ - clock_->awake()); }
+
+void HttpSource::ask(HttpRequest request, std::function<void(const SourceReply&)> answer) {
     request.idleTimeout = kSourceTimeout;
-    http_->send(std::move(request), slot, [weak = weak_from_this(), answer = std::move(answer)](Result<HttpResponse> response) {
-        const auto self = weak.lock();
-        if (!self || self->cancelled_) return;
-        self->executor_->postMain([self, answer, reply = sourceReply(std::move(response))] { answer(reply); });
+    send(std::make_shared<Request>(Request{std::move(request), std::move(answer), {}}));
+}
+
+void HttpSource::send(std::shared_ptr<Request> request) {
+    http_->send(request->http, running_, [weak = weak_from_this(), executor = executor_, token = running_, request](Result<HttpResponse> response) {
+        // The source may go only on the main thread, so it isn't held here.
+        executor->postMain([weak, token, request, reply = sourceReply(std::move(response))] {
+            const auto self = weak.lock();
+            if (!self || token.cancelled()) return;
+            const std::optional<Millis> wait = request->retry.next(reply, self->left());
+            if (!wait) {
+                request->answer(reply);
+                return;
+            }
+            self->repeat_ = self->executor_->after(*wait, [weak, request] { if (const auto again = weak.lock()) again->send(request); });
+        });
     });
 }
 
-void HttpSource::finish(const SourceReply& reply, std::string_view service, Parser artwork, const Done& done) {
-    if (reply.error) done({}, reply.error);
-    else if (reply.status != 200) done({}, SourceError{ArtworkError::ApiError, std::string(service) + " error: " + std::to_string(reply.status)});
-    else done(artwork(reply.text()), std::nullopt);
-}
-
-void AlbumSearchSource::search(const TrackInfo& track, Done done) {
-    renew();
+void AlbumSearchSource::begin(const TrackInfo& track) {
     if (!track.searchable()) {
-        done({}, missingNames());
+        end(missingNames());
         return;
     }
     HttpRequest request;
     request.url = service_.url(track);
-    send(std::move(request), [service = service_, done = std::move(done)](const SourceReply& reply) { finish(reply, service.name, service.artwork, done); });
+    ask(std::move(request), [this](const SourceReply& reply) {
+        std::optional<SourceError> error = failureOf(reply, service_.name);
+        if (!error) found_ = service_.artwork(reply.text());
+        end(std::move(error));
+    });
 }
 
 Json jsonObject(std::string_view reply) {
@@ -81,6 +137,11 @@ std::string replacedText(std::string_view s, std::string_view from, std::string_
         start = match->at + match->length;
     }
     return out.append(s, start);
+}
+
+std::vector<std::string> largerLink(std::string_view given, std::string_view larger) {
+    std::optional<std::string> link = larger == given ? std::nullopt : url::cleanLikeNSURL(larger);
+    return link ? std::vector{std::move(*link)} : std::vector<std::string>{};
 }
 
 JL_COMPONENT_END

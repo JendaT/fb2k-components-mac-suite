@@ -131,6 +131,9 @@ struct PageChoice {
 };
 PageChoice activePlaylistPage(const ShownPages& pages, bool toBrowser, bool browsingOn);
 
+/// S5 needs a Browser page and a window, and ends once foobar2000 quits.
+bool followsActivePlaylist(const std::vector<std::string>& pages, bool inWindow, bool quitting);
+
 /// The log lines, `shown` false if the pages hadn't loaded yet.
 std::string browserRequestText(bool shown);
 std::string pageChoiceText(PageSwitch page, bool shown);

@@ -2,7 +2,7 @@
 //  RequestCancelTests.mm
 //  foo_jl_tidal_mac
 //
-//  The real request pipeline (TidalAPI.mm) against an NSURLProtocol stub:
+//  The real request pipeline and transport (TidalAPI.mm) against an NSURLProtocol stub:
 //  cancel while queued, in flight, in the retry wait and during a 401 token
 //  refresh; a quit-time session cancel is never retried; paged fetches stop
 //  on cancel. After every case all request slots must be back (a leaked slot
@@ -14,6 +14,7 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/TidalErrors.h"
+#import "../src/API/TidalHttpClient.h"
 #import "../src/Core/TidalModels.h"
 #import "StubURLProtocol.h"
 #include "TestHarness.h"
@@ -44,7 +45,7 @@ static void testPlainRequest(void) {
     }];
     JLTidalAPI *api = makeStubbedAPI();
     Outcome *o = [Outcome new];
-    JLTidalRequestHandle *h = [api requestWithURL:apiURL(@"/v1/plain") method:@"GET" body:nil
+    JLTidalRequestHandle *h = [api requestWithURL:apiURL(@"/v1/plain") method:@"GET"
                                        completion:^(NSDictionary *json, NSError *error) {
         [o record:json error:error];
     }];
@@ -66,7 +67,7 @@ static void testCancelInFlight(void) {
     [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply hang]; }];
     JLTidalAPI *api = makeStubbedAPI();
     Outcome *o = [Outcome new];
-    JLTidalRequestHandle *h = [api requestWithURL:apiURL(@"/v1/hang") method:@"GET" body:nil
+    JLTidalRequestHandle *h = [api requestWithURL:apiURL(@"/v1/hang") method:@"GET"
                                        completion:^(NSDictionary *json, NSError *error) {
         [o record:json error:error];
     }];
@@ -95,7 +96,7 @@ static void testCancelWhileQueued(void) {
         Outcome *o = [Outcome new];
         [outcomes addObject:o];
         NSString *path = [NSString stringWithFormat:@"/v1/q%d", i];
-        [handles addObject:[api requestWithURL:apiURL(path) method:@"GET" body:nil
+        [handles addObject:[api requestWithURL:apiURL(path) method:@"GET"
                                     completion:^(NSDictionary *json, NSError *error) {
             [o record:json error:error];
         }]];
@@ -143,7 +144,7 @@ static void testCancelInRetryWait(void) {
     }];
     JLTidalAPI *api = makeStubbedAPI();
     Outcome *o = [Outcome new];
-    JLTidalRequestHandle *h = [api requestWithURL:apiURL(@"/v1/flaky") method:@"GET" body:nil
+    JLTidalRequestHandle *h = [api requestWithURL:apiURL(@"/v1/flaky") method:@"GET"
                                        completion:^(NSDictionary *json, NSError *error) {
         [o record:json error:error];
     }];
@@ -168,7 +169,7 @@ static void testRetryLadderUncancelled(void) {
     }];
     JLTidalAPI *api = makeStubbedAPI();
     Outcome *o = [Outcome new];
-    [api requestWithURL:apiURL(@"/v1/down") method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+    [api requestWithURL:apiURL(@"/v1/down") method:@"GET" completion:^(NSDictionary *json, NSError *error) {
         [o record:json error:error];
     }];
     CHECK(waitUntil(6, ^BOOL { return o.calls > 0; }), "ladder: completes");
@@ -194,7 +195,7 @@ static void testCancelDuringRefresh(void) {
         }
     };
     Outcome *o = [Outcome new];
-    JLTidalRequestHandle *h = [api requestWithURL:apiURL(@"/v1/auth") method:@"GET" body:nil
+    JLTidalRequestHandle *h = [api requestWithURL:apiURL(@"/v1/auth") method:@"GET"
                                        completion:^(NSDictionary *json, NSError *error) {
         [o record:json error:error];
     }];
@@ -220,7 +221,7 @@ static void testRefreshReplayUncancelled(void) {
     JLTidalAPI *api = makeStubbedAPI();
     api.tokenRefreshHandler = ^(BOOL force, void (^completion)(BOOL)) { completion(YES); };
     Outcome *o = [Outcome new];
-    [api requestWithURL:apiURL(@"/v1/auth") method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+    [api requestWithURL:apiURL(@"/v1/auth") method:@"GET" completion:^(NSDictionary *json, NSError *error) {
         [o record:json error:error];
     }];
     CHECK(waitUntil(5, ^BOOL { return o.calls > 0; }), "replay: completes");
@@ -235,7 +236,7 @@ static void testQuitCancelNotRetried(void) {
     [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply hang]; }];
     JLTidalAPI *api = makeStubbedAPI();
     Outcome *o = [Outcome new];
-    JLTidalRequestHandle *h = [api requestWithURL:apiURL(@"/v1/quit") method:@"GET" body:nil
+    JLTidalRequestHandle *h = [api requestWithURL:apiURL(@"/v1/quit") method:@"GET"
                                        completion:^(NSDictionary *json, NSError *error) {
         [o record:json error:error];
     }];
@@ -248,6 +249,51 @@ static void testQuitCancelNotRetried(void) {
     CHECK_EQ([StubURLProtocol requests].count, 1u, "quit: never retried");
     CHECK_EQ(o.calls, 1, "quit: one completion");
     CHECK(slotsBack(), "quit: slots back");
+
+    // The session is gone by now; it would raise if asked for another task.
+    Outcome *late = [Outcome new];
+    [api requestWithURL:apiURL(@"/v1/late") method:@"GET" completion:^(NSDictionary *json, NSError *error) {
+        [late record:json error:error];
+    }];
+    CHECK(waitUntil(3, ^BOOL { return late.calls > 0; }), "after quitting: completes");
+    CHECK_EQ(late.error.code, JLTidalErrorNetworkFailure, "after quitting: network failure (%ld)", (long)late.error.code);
+    CHECK_EQ([StubURLProtocol requests].count, 1u, "after quitting: not sent");
+    CHECK(slotsBack(), "after quitting: slots back");
+}
+
+// The transport alone.
+static void testHttpClient(void) {
+    NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    config.protocolClasses = @[[StubURLProtocol class]];
+    tidal::SessionHttpClient http(config);
+    const jl::HttpRequest request{.url = "https://api.tidal.com/v1/x?secret=1", .headers = {{"Accept", "a/b"}}, .body = {}};
+
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        CHECK_STREQ([r valueForHTTPHeaderField:@"Accept"], @"a/b", "http: the header is sent");
+        StubReply *reply = [StubReply status:418 json:@{@"a": @1}];
+        reply.headers = @{@"ETag": @"tag"};
+        return reply;
+    }];
+    const auto answer = http.sendAndWait(request, nullptr);
+    CHECK(answer && answer.value().status == 418, "http: any status is an answer");
+    CHECK(answer && jl::header(answer.value().headers, "etag") == "tag", "http: its headers");
+    CHECK(answer && answer.value().body.size() == 7, "http: its body");
+
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply failWithCode:NSURLErrorTimedOut];
+    }];
+    const auto failed = http.sendAndWait(request, nullptr);
+    CHECK(!failed && failed.error().kind == jl::ErrorKind::Timeout && failed.error().code == NSURLErrorTimedOut, "http: a timeout");
+    CHECK(!failed && failed.error().message.find("secret") == std::string::npos, "http: no URL in the message");
+
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply hang]; }];
+    const auto aborted = http.sendAndWait(request, [] { return [StubURLProtocol requests].count == 1; });
+    CHECK(!aborted && aborted.error().kind == jl::ErrorKind::Cancelled, "http: aborted");
+
+    http.close();
+    const auto closed = http.sendAndWait(request, nullptr);
+    CHECK(!closed && closed.error().kind == jl::ErrorKind::Cancelled, "http: closed");
+    CHECK_EQ([StubURLProtocol requests].count, 1u, "http: nothing sent once closed");
 }
 
 // A transport failure, after its retries, is a network failure that carries
@@ -261,7 +307,7 @@ static void testTransportFailureCarriesCode(void) {
         }];
         JLTidalAPI *api = makeStubbedAPI();
         Outcome *o = [Outcome new];
-        [api requestWithURL:apiURL(@"/v1/search?query=secret") method:@"GET" body:nil
+        [api requestWithURL:apiURL(@"/v1/search?query=secret") method:@"GET"
                  completion:^(NSDictionary *json, NSError *error) {
             [o record:json error:error];
         }];
@@ -364,7 +410,7 @@ static std::atomic<bool> g_hang{true};
 static std::atomic<int> g_refreshes{0};
 
 static JLTidalRequestHandle *issue(JLTidalAPI *api, NSString *path, Outcome *o) {
-    return [api requestWithURL:apiURL(path) method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+    return [api requestWithURL:apiURL(path) method:@"GET" completion:^(NSDictionary *json, NSError *error) {
         [o record:json error:error];
     }];
 }
@@ -704,6 +750,7 @@ int main(void) {
         testCancelDuringRefresh();
         testRefreshReplayUncancelled();
         testQuitCancelNotRetried();
+        testHttpClient();
         testTransportFailureCarriesCode();
         testPagedFetchCancel();
         testSearchURLs();

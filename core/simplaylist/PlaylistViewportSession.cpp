@@ -412,7 +412,7 @@ void PlaylistViewportSession::releaseForQuit() {
 // THE KNOB (S23)
 // =============================================================================
 
-// An answer, taken now unless the knob is held. Every answer comes through here, a job's from GroupDetectionService's
+// An answer, taken now unless the knob is held. Every answer comes through here, a job's from LayoutJobs's
 // hop and a lookup's from findTracksAsync's, after the flush that hop takes first.
 void PlaylistViewportSession::takeOrWait(bool job, std::function<void()> take) {
     if (!m_probe.isKnobHeld()) {

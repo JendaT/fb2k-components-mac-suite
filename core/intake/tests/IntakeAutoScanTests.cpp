@@ -71,7 +71,7 @@ AutoScanIncome inc(const std::string &name, const std::string &path, const std::
     i.name = name;
     i.path = path;
     i.fsPath = fsPath.empty() ? path : fsPath;
-    normalizePath(i.fsPath, i.fsKey);
+    normalizePath(i.fsPath, i.fsKey, kPosix);
     return i;
 }
 
@@ -914,7 +914,7 @@ void testIncomesChange() {
     k.noteHits(openHit(0, "/Users/x/Music/fixture-income/a.flac", true), L, at(0));
     std::vector<AutoScanIncome> respelled = incomes();
     respelled[0].fsPath = "/System/Volumes/Data/Users/x/Music/fixture-income";
-    normalizePath(respelled[0].fsPath, respelled[0].fsKey);
+    normalizePath(respelled[0].fsPath, respelled[0].fsKey, kPosix);
     k.setIncomes(respelled);
     CHECK(k.state("local") == Sched::State::Pending && k.openPathCount("local") == 0,
           "respelled: still pending, open files forgotten");

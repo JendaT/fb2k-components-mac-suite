@@ -1,0 +1,27 @@
+{ "title": "Hysteresis", "category": "Matter",
+  "tagline": "Black ferrofluid poured in the shape of the track: the cursor is a magnet, and where it has passed the fluid stands as a forest of liquid spikes that stay.",
+  "params": [
+    {"name": "spikeHeight", "label": "Spike height", "min": 0.3, "max": 2, "default": 1},
+    {"name": "wavelength", "label": "Spike spacing", "min": 0.7, "max": 1.5, "default": 1},
+    {"name": "field", "label": "Field strength", "min": -0.1, "max": 0.1, "default": 0},
+    {"name": "gloss", "label": "Gloss", "min": 0, "max": 1, "default": 0.8},
+    {"name": "tilt", "label": "View tilt", "min": 0, "max": 0.7, "default": 0.5},
+    {"name": "magnetPulse", "label": "Magnet pulse", "min": 0, "max": 1.5, "default": 1},
+    {"name": "accentLight", "label": "Accent light", "min": 0, "max": 1, "default": 0.6},
+    {"name": "meniscus", "label": "Meniscus relief", "min": 0, "max": 0.2, "default": 0.06}
+  ],
+  "textures": [
+    {"name": "envT", "scale": [1, 0.004], "format": "rgba16f"},
+    {"name": "site", "size": [1024, 16], "format": "rgba16f", "pingpong": true},
+    {"name": "geom", "size": [1024, 16], "format": "rgba16f"},
+    {"name": "hgt", "scale": [1, 1], "format": "rgba16f", "mip": true}
+  ],
+  "buffers": [ {"name": "st", "count": 64, "stride": 4} ],
+  "passes": [
+    {"type": "compute", "fn": "bake", "threads": [1, 1], "buf": ["st"]},
+    {"type": "fragment", "fn": "envPass", "target": "envT", "buf": ["st"], "settles": 1},
+    {"type": "compute", "fn": "sitePass", "threads": "tex:site", "tex": ["site", "site.next", "geom", "envT"], "buf": ["st"]},
+    {"type": "fragment", "fn": "heightPass", "target": "hgt", "tex": ["envT", "geom"], "buf": ["st"]},
+    {"type": "mipmaps", "tex": "hgt"},
+    {"type": "fragment", "fn": "image", "target": "screen", "tex": ["hgt"], "buf": ["st"]}
+  ] }

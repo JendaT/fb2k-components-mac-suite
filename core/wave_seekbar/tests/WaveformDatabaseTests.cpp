@@ -11,22 +11,19 @@
 #include "common/tests/Fakes.h"
 #include "wave_seekbar/WaveformDatabase.h"
 
-#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <random>
-#include <system_error>
-#include <thread>
 
 using namespace jl;
 using namespace jl::wave_seekbar;
 
 namespace {
 
-constexpr int64_t kStart = 1760000000;
+constexpr int64_t kStart = 1760000000, kMB = 1024 * 1024;
 
 Bytes fixture(const char* name) {
     std::ifstream in(std::string(JL_FIXTURES "/") + name, std::ios::binary);
@@ -159,7 +156,9 @@ TEST(damagedOnesAreNotKnown) {
     CHECK(!b.cache.getWaveform(song("a")));
     CHECK(!b.cache.getDetail(song("a")));
     b.cache.close();
-    CHECK_EQ(b.column("SELECT accessed_at FROM waveforms").at(0), std::to_string(kStart));     // not read, so no newer
+    // The first was read, whatever it was; the detail had nothing to read
+    CHECK_EQ(b.column("SELECT accessed_at FROM waveforms").at(0), std::to_string(kStart + 24 * 60 * 60));
+    CHECK_EQ(b.column("SELECT accessed_at FROM waveform_detail").at(0), std::to_string(kStart));
 }
 
 TEST(readingKeepsATrack) {
@@ -196,11 +195,11 @@ TEST(detailGoesFirstWhenItIsTooLarge) {
     b.change("UPDATE waveforms SET size_bytes = 786432; UPDATE waveform_detail SET size_bytes = 786432;");
     CHECK_EQ(b.cache.getStats().totalSizeBytes, 6u * 786432);
     CHECK_EQ(b.cache.enforceSizeLimit(0), 0u);
-    CHECK_EQ(b.cache.enforceSizeLimit(5), 0u);
-    CHECK_EQ(b.cache.enforceSizeLimit(4), 1u);
+    CHECK_EQ(b.cache.enforceSizeLimit(5 * kMB), 0u);
+    CHECK_EQ(b.cache.enforceSizeLimit(4 * kMB), 1u);
     CHECK(!b.cache.getDetail(song("a")) && b.cache.getDetail(song("d")));
     CHECK(b.cache.getWaveform(song("a")));     // read now, so the newest
-    CHECK_EQ(b.cache.enforceSizeLimit(2), 3u);
+    CHECK_EQ(b.cache.enforceSizeLimit(2 * kMB), 3u);
     CHECK_EQ(b.cache.getStats().detailCount, 0u);
     CHECK(b.cache.hasWaveform(song("a")) && !b.cache.hasWaveform(song("b")) && !b.cache.hasWaveform(song("c")) &&
           b.cache.hasWaveform(song("d")));
@@ -254,7 +253,9 @@ TEST(withoutAFile) {
         CHECK(!cache.hasWaveform(song("a")) && !cache.getWaveform(song("a")) && !cache.getDetail(song("a")));
         CHECK(!cache.storeWaveform(song("a"), waveform()) && !cache.storeDetail(song("a"), detail()));
         CHECK(!cache.removeWaveform(song("a")) && !cache.clearCache());
-        CHECK_EQ(cache.pruneOldEntries(1) + cache.enforceSizeLimit(1) + cache.getStats().entryCount, 0u);
+        CHECK(cache.getFeatures(song("a")).empty() && !cache.storeFeatures(song("a"), Bytes{ 1 }));
+        cache.upgradeIndexes();
+        CHECK_EQ(cache.pruneOldEntries(1) + cache.enforceSizeLimit(1 * kMB) + cache.getStats().entryCount, 0u);
     };
     nothing();
     CHECK(!cache.initialize(std::string(JL_FIXTURES "/no such folder/a.db")));
@@ -263,39 +264,18 @@ TEST(withoutAFile) {
     nothing();
 }
 
-// A defect: when the tables can't be made, initialize() locks its mutex once
-// more. The Mac waits for ever; Microsoft's runtime notices and throws.
 TEST(aFileThatIsNoDatabase) {
-    enum Outcome { Running, Returned, Deadlock, OtherError };
-    struct Said final : Log {
-        std::atomic<bool> tables = false;
-        void line(std::string_view text) override { tables = text == "Failed to create tables: file is not a database"; }
-    };
-    struct Shared {
-        std::string path = newDatabasePath();
-        std::shared_ptr<Said> errors = std::make_shared<Said>();
-        WaveformDatabase cache{ std::make_shared<ManualClock>(), std::make_shared<MemoryFiles>(), errors };
-        std::atomic<Outcome> outcome = Running;
-    };
-    auto* shared = new Shared;      // the thread may stay until the program ends, and what it uses too
-    std::ofstream(shared->path, std::ios::binary) << std::string(4096, 'x');
-    std::thread([shared] {
-        try {
-            shared->cache.initialize(shared->path);
-            shared->outcome = Returned;
-        } catch (const std::system_error& e) {
-            shared->outcome = e.code() == std::errc::resource_deadlock_would_occur ? Deadlock : OtherError;
-        }
-    }).detach();
-    const auto wait = [](int tenths, auto done) {
-        for (int i = 0; i < tenths && !done(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    };
-    wait(300, [&] { return shared->errors->tables.load(); });
-    CHECK(shared->errors->tables);
-    wait(20, [&] { return shared->outcome != Running; });
-    const Outcome outcome = shared->outcome;
-    std::printf("no database: %s\n", outcome == Running ? "waits for ever" : outcome == Deadlock ? "throws" : "something else");
-    CHECK(outcome == Running || outcome == Deadlock);
-    if (outcome == Deadlock) shared->cache.close();
-    std::remove(shared->path.c_str());
+    const std::string path = newDatabasePath();
+    std::ofstream(path, std::ios::binary) << std::string(4096, 'x');
+    auto errors = std::make_shared<Lines>();
+    WaveformDatabase cache(std::make_shared<ManualClock>(), std::make_shared<MemoryFiles>(), errors);
+    CHECK(!cache.initialize(path));
+    CHECK_EQ(errors->lines.size(), 1u);
+    CHECK_EQ(errors->lines.at(0), "Failed to create tables: file is not a database");
+    CHECK(!cache.getWaveform(song("a")) && !cache.storeWaveform(song("a"), waveform()));
+    CHECK_EQ(std::remove(path.c_str()), 0);        // Windows refuses while it is open
+    // Another file opens afterwards
+    CHECK(cache.initialize(path));
+    cache.close();
+    for (const char* suffix : { "-wal", "-shm", "" }) std::remove((path + suffix).c_str());
 }

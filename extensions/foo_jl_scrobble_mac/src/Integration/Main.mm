@@ -9,40 +9,25 @@
 #include "../fb2k_sdk.h"
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
-#include "../../../../shared/version.h"
+#include "fb2k/SdkServices.h"
 #import "../UI/ScrobblePreferencesController.h"
 #import "../UI/ScrobbleWidgetController.h"
 
 // Component version declaration with unified branding
 JL_COMPONENT_ABOUT(
-    "Last.fm Scrobbler",
-    SCROBBLE_VERSION,
-    "Scrobbles to Last.fm and shows your stats in a layout widget.\n\n"
+    JL_COMPONENT_TITLE,
+    JL_COMPONENT_VERSION,
+    JL_COMPONENT_SUMMARY "\n\n"
     "Layout element: " JL_LAYOUT_NAME "\n"
     "Preferences: " JL_PREFERENCES_PATH "\n\n"
-    "Features:\n"
-    "- Automatic scrobbling after 50% or 4 minutes played\n"
-    "- Now Playing notifications\n"
-    "- Browser-based Last.fm authentication\n"
-    "- Offline queue with automatic retry\n"
-    "- Scrobble queue viewer in preferences\n"
-    "- Stats widget: top albums, artists and tracks\n"
-    "- Recent tracks view with live Now Playing\n"
-    "- Grid or bubble styles, glass or custom background\n"
-    "- Listening streak and daily scrobble count\n\n"
-    "Based on foo_scrobble for Windows by gix."
+    JL_COMPONENT_FEATURES
 );
 
 // Validate bundle filename
-VALIDATE_COMPONENT_FILENAME("foo_jl_scrobble.component");
+VALIDATE_COMPONENT_FILENAME(JL_COMPONENT_FILE ".component");
 
 // Preferences page registration
 namespace {
-    // Preferences page GUID
-    // {7A1B2C3D-4E5F-6A7B-8C9D-0E1F2A3B4C5D}
-    static const GUID g_guid_prefs =
-        {0x7a1b2c3d, 0x4e5f, 0x6a7b, {0x8c, 0x9d, 0x0e, 0x1f, 0x2a, 0x3b, 0x4c, 0x5d}};
-
     class scrobble_preferences_page : public preferences_page {
     public:
         service_ptr instantiate() override {
@@ -54,11 +39,11 @@ namespace {
         }
 
         const char* get_name() override {
-            return "Last.fm Scrobbler";
+            return JL_COMPONENT_TITLE;
         }
 
         GUID get_guid() override {
-            return g_guid_prefs;
+            return jl::fb2kx::toGuid(jl::scrobble::kPreferencesId);
         }
 
         GUID get_parent_guid() override {
@@ -71,11 +56,6 @@ namespace {
 
 // UI Element registration for Last.fm widget
 namespace {
-    static const GUID g_guid_lastfm_widget = {
-        0x9C3E5B2A, 0x1D4F, 0x6E8A,
-        {0xBC, 0xDE, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD}
-    };
-
     class lastfm_scrobbler_ui_element : public ui_element_mac {
     public:
         service_ptr instantiate(service_ptr arg) override {
@@ -98,11 +78,11 @@ namespace {
         }
 
         fb2k::stringRef get_name() override {
-            return fb2k::makeString("Last.fm Scrobbler");
+            return fb2k::makeString(JL_COMPONENT_TITLE);
         }
 
         GUID get_guid() override {
-            return g_guid_lastfm_widget;
+            return jl::fb2kx::toGuid(jl::scrobble::kElementId);
         }
     };
 

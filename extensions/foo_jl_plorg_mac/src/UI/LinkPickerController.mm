@@ -9,57 +9,27 @@
 
 #import "../Integration/LinkService.h"
 
+#include "Bridge.h"
+#include "plorg/LinkPickerModel.h"
+#include "plorg/fb2k/FoobarPlaylists.h"
+
+#include <optional>
+#include <unordered_map>
+
+using namespace jl::plorg;
+
 static const CGFloat kPickerMargin = 20;
 
 #pragma mark - What the list shows
 
-@interface PlorgPickerItem : NSObject
-@property (nonatomic, copy) NSString *name;
-@property (nonatomic, assign) BOOL isFolder;
-@property (nonatomic, strong) NSArray<NSString *> *inside;  // for a folder: the path of what is in it
-@property (nonatomic, strong) PlorgRemoteNode *node;        // nil = new
-@property (nonatomic, weak) PlorgPickerItem *parent;
-@property (nonatomic, strong) NSMutableArray<PlorgPickerItem *> *children;
-@property (nonatomic, strong) NSArray<PlorgPickerItem *> *shown;  // the children that match the search
-@property (nonatomic, assign) BOOL expanded;                      // while nothing is searched
-@property (nonatomic, copy) NSString *problem;   // why it can't be picked
-@property (nonatomic, copy) NSString *linkedTo;  // the playlist it is linked to
-@property (nonatomic, copy) NSString *deadLink;  // ID of its link, when that playlist is gone
+// The outline view compares its items as objects, so there is one for each of the model's.
+@interface PlorgPickerItem : NSObject {
+@public
+    PickerItem *_item;
+}
 @end
 
 @implementation PlorgPickerItem
-
-+ (instancetype)itemNamed:(NSString *)name folder:(BOOL)isFolder in:(PlorgPickerItem *)parent {
-    PlorgPickerItem *item = [[self alloc] init];
-    item.name = name;
-    item.isFolder = isFolder;
-    item.parent = parent;
-    item.children = [NSMutableArray array];
-    item.shown = item.children;
-    item.inside = parent ? [parent.inside arrayByAddingObject:name] : @[];
-    return item;
-}
-
-- (void)showAll {
-    self.shown = self.children;
-    for (PlorgPickerItem *child in self.children) [child showAll];
-}
-
-// Shows only what matches, and the folders that is in. NO: nothing does.
-- (BOOL)showMatching:(NSString *)text {
-    NSMutableArray<PlorgPickerItem *> *shown = [NSMutableArray array];
-    for (PlorgPickerItem *child in self.children) {
-        if ([child.name localizedStandardContainsString:text]) {
-            [child showAll];
-            [shown addObject:child];
-        } else if ([child showMatching:text]) {
-            [shown addObject:child];
-        }
-    }
-    self.shown = shown;
-    return shown.count > 0;
-}
-
 @end
 
 #pragma mark - A row
@@ -113,11 +83,6 @@ static const CGFloat kPickerMargin = 20;
 #pragma mark - The sheet
 
 @interface PlorgLinkPickerController () <NSOutlineViewDataSource, NSOutlineViewDelegate, NSSearchFieldDelegate>
-@property (nonatomic, copy) NSString *playlistName;  // nil = import
-@property (nonatomic, copy) NSString *playlistTitle;
-@property (nonatomic, copy) NSString *relinking;
-@property (nonatomic, copy) NSArray<NSString *> *folder;
-@property (nonatomic, copy) void (^imported)(NSString *newName);
 @end
 
 @implementation PlorgLinkPickerController {
@@ -130,9 +95,9 @@ static const CGFloat kPickerMargin = 20;
     NSButton *_newFolder, *_newPlaylist, *_keepLinked, *_cancel, *_pick;
     NSPopUpButton *_start;
 
-    PlorgPickerItem *_root;                     // nil until loaded
-    NSArray<PlorgPickerItem *> *_topLevel;
-    BOOL _searching, _importing;
+    std::optional<LinkPickerModel> _model;
+    std::unordered_map<PickerItem *, PlorgPickerItem *> _items;
+    BOOL _filling;  // what opens, closes and is selected is not the user's doing
     NSAlert *_nameAlert;
     NSString *_nameAlertText;
 }
@@ -148,35 +113,30 @@ static const CGFloat kPickerMargin = 20;
 }
 
 - (instancetype)initForPlaylist:(NSString *)playlistName title:(NSString *)title relinking:(NSString *)linkId {
-    if ((self = [self init])) {
-        _playlistName = [playlistName copy];
-        _playlistTitle = [title copy];
-        _relinking = [linkId copy];
-        [self buildWindow];
-    }
-    return self;
+    return [self initFor:{.playlistName = jl::str(playlistName), .title = jl::str(title), .relinking = jl::optStr(linkId)}];
 }
 
 - (instancetype)initForFolder:(NSArray<NSString *> *)folder completion:(void (^)(NSString *))completion {
-    if ((self = [self init])) {
-        _folder = [folder copy];
-        _imported = [completion copy];
-        [self buildWindow];
-    }
-    return self;
+    return [self initFor:{.folder = jl::strs(folder), .imported = [completion](const std::string &newName) { completion(jl::ns(newName)); }}];
 }
 
-- (instancetype)init {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 440, 520)
+- (instancetype)initFor:(LinkPickerModel::Purpose)purpose {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, picker_sheet::kSize.w, picker_sheet::kSize.h)
                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
                                                      backing:NSBackingStoreBuffered
                                                        defer:YES];
-    window.contentMinSize = NSMakeSize(360, 380);
-    return [super initWithWindow:window];
-}
-
-- (BOOL)importing {
-    return self.playlistName == nil;
+    window.contentMinSize = NSMakeSize(picker_sheet::kMinSize.w, picker_sheet::kMinSize.h);
+    if ((self = [super initWithWindow:window])) {
+        __weak PlorgLinkPickerController *weakSelf = self;
+        _model.emplace(
+            LinkPickerModel::Services{playlistLinks(), makePlaylistIds(), [](size_t number) {
+                return jl::str([NSNumberFormatter localizedStringFromNumber:@(number) numberStyle:NSNumberFormatterDecimalStyle]);
+            }},
+            std::move(purpose),
+            LinkPickerModel::View{[weakSelf] { [weakSelf loaded]; }, [weakSelf] { [weakSelf refresh]; }, [weakSelf] { [weakSelf dismiss]; }});
+        [self buildWindow];
+    }
+    return self;
 }
 
 - (void)presentIn:(NSWindow *)window {
@@ -213,19 +173,13 @@ static NSView *space() {
 }
 
 - (void)buildWindow {
-    NSString *heading = [NSString stringWithFormat:self.relinking ? @"Relink “%@” to a Traktor playlist"
-                                                                  : @"Link “%@” to a Traktor playlist", self.playlistTitle];
-    if (self.importing) {
-        heading = self.folder.count == 0 ? @"New playlist from Traktor"
-                                         : [NSString stringWithFormat:@"New playlist from Traktor in “%@”", self.folder.lastObject];
-    }
-    NSTextField *title = [NSTextField labelWithString:heading];
+    NSTextField *title = [NSTextField labelWithString:jl::ns(_model->heading())];
     title.font = [NSFont boldSystemFontOfSize:[NSFont systemFontSize]];
     title.lineBreakMode = NSLineBreakByTruncatingMiddle;
     title.allowsExpansionToolTips = YES;
 
     _search = [[NSSearchField alloc] init];
-    _search.placeholderString = @"Search";
+    _search.placeholderString = @(picker_sheet::kSearch);
     _search.delegate = self;
     _search.target = self;
     _search.action = @selector(searchChanged:);
@@ -244,7 +198,7 @@ static NSView *space() {
     _outline.delegate = self;
     _outline.target = self;
     _outline.doubleAction = @selector(doubleClicked:);
-    _outline.accessibilityLabel = @"Traktor playlists";
+    _outline.accessibilityLabel = @(picker_sheet::kList);
     _scroll = [[NSScrollView alloc] init];
     _scroll.documentView = _outline;
     _scroll.hasVerticalScroller = YES;
@@ -256,9 +210,9 @@ static NSView *space() {
     _message.textColor = [NSColor secondaryLabelColor];
     _message.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
     _message.hidden = YES;
-    _cancel = [self button:@"Cancel" action:@selector(cancel:)];
+    _cancel = [self button:@(picker_sheet::kCancel) action:@selector(cancel:)];
     _cancel.keyEquivalent = @"\e";
-    _pick = [self button:self.importing ? @"Import" : @"Link" action:@selector(pick:)];
+    _pick = [self button:jl::ns(_model->pickTitle()) action:@selector(pick:)];
     _pick.keyEquivalent = @"\r";
     _importSpinner = [[NSProgressIndicator alloc] init];
     _importSpinner.style = NSProgressIndicatorStyleSpinning;
@@ -266,20 +220,20 @@ static NSView *space() {
     _importSpinner.displayedWhenStopped = NO;
 
     NSMutableArray<NSView *> *rows = [NSMutableArray arrayWithArray:@[title, _search, _scroll]];
-    if (self.importing) {
-        _keepLinked = [NSButton checkboxWithTitle:@"Keep linked" target:self action:@selector(selectionChanged)];
-        _keepLinked.toolTip = @"The new playlist and Traktor's are kept in step.";
+    if (_model->importing()) {
+        _keepLinked = [NSButton checkboxWithTitle:@(picker_sheet::kKeepLinked) target:self action:@selector(keepLinkedChanged:)];
+        _keepLinked.toolTip = @(picker_sheet::kKeepLinkedTip);
         [rows addObject:_keepLinked];
     } else {
-        _newFolder = [self button:@"New Folder..." action:@selector(newFolder:)];
-        _newPlaylist = [self button:@"New Playlist..." action:@selector(newPlaylist:)];
+        _newFolder = [self button:@(picker_sheet::kNewFolder) action:@selector(newFolder:)];
+        _newPlaylist = [self button:@(picker_sheet::kNewPlaylist) action:@selector(newPlaylist:)];
         [rows addObject:horizontal(@[_newFolder, _newPlaylist, space()])];
         _start = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-        [_start addItemsWithTitles:@[@"Both sides' tracks", @"Traktor's tracks", @"foobar2000's tracks"]];
-        _start.itemArray[0].tag = PlorgLinkStartBoth;
-        _start.itemArray[1].tag = PlorgLinkStartRemote;
-        _start.itemArray[2].tag = PlorgLinkStartFoobar;
-        NSTextField *label = [NSTextField labelWithString:@"Start with:"];
+        for (const picker_sheet::Start &choice : picker_sheet::kStarts) {
+            [_start addItemWithTitle:@(choice.title)];
+            _start.lastItem.tag = (NSInteger)choice.start;
+        }
+        NSTextField *label = [NSTextField labelWithString:@(picker_sheet::kStartWith)];
         _start.accessibilityTitleUIElement = label;
         [rows addObject:horizontal(@[label, _start, space()])];
     }
@@ -329,121 +283,90 @@ static NSView *space() {
     ]];
 
     self.window.initialFirstResponder = _search;
-    [self showStatus:nil busy:NO];
-    [self selectionChanged];
+    [self showStatus];
+    [self refresh];
 }
 
-// In the middle of the list; nil = none.
-- (void)showStatus:(NSString *)text busy:(BOOL)busy {
-    _status.hidden = text == nil;
-    _statusText.stringValue = text ?: @"";
+// In the middle of the list
+- (void)showStatus {
+    const auto &status = _model->status();
+    const BOOL busy = status && status->busy;
+    _status.hidden = !status;
+    _statusText.stringValue = status ? jl::ns(status->text) : @"";
     _spinner.hidden = !busy;
     if (busy) [_spinner startAnimation:nil];
     else [_spinner stopAnimation:nil];
 }
 
-- (void)showMessage:(NSString *)text {
-    _message.stringValue = text ?: @"";
-    _message.hidden = text.length == 0;
+- (void)refresh {
+    _message.stringValue = jl::ns(_model->message());
+    _message.hidden = _model->message().empty();
+    const LinkPickerModel::Buttons buttons = _model->buttons();
+    _pick.enabled = buttons.pick;
+    _start.enabled = buttons.start;
+    _newFolder.enabled = _newPlaylist.enabled = buttons.create;
+    _outline.enabled = _search.enabled = buttons.list;
+    _keepLinked.enabled = buttons.keepLinked;
+    if (buttons.busy) [_importSpinner startAnimation:nil];
+    else [_importSpinner stopAnimation:nil];
+    if (!buttons.finished) return;
+    _pick.hidden = YES;
+    _cancel.title = @(picker_sheet::kClose);
+    _cancel.keyEquivalent = @"\r";
 }
 
 #pragma mark Loading
 
 - (void)load {
-    [self showStatus:@"Reading Traktor's collection..." busy:YES];
-    __weak PlorgLinkPickerController *weakSelf = self;
-    [[PlorgLinkService shared] loadTraktorTree:^(PlorgRemoteNode *root, NSString *error) {
-        [weakSelf loaded:root error:error];
-    }];
+    _model->load();
+    [self showStatus];
 }
 
-// foobar2000's playlist of this link is gone. (One whose Traktor playlist is
-// gone does not show up here.)
-static BOOL isDead(PlorgLinkInfo *link) {
-    if (link.state != PlorgLinkStateBroken) return NO;
-    auto manager = playlist_manager_v5::tryGet();
-    if (manager.is_empty()) return NO;
-    const t_size index = manager->find_playlist_by_guid(pfc::GUID_from_text(link.playlistGUID.UTF8String));
-    return index >= manager->get_playlist_count();
-}
-
-- (void)loaded:(PlorgRemoteNode *)root error:(NSString *)error {
-    if (!root) {
-        [self showStatus:error ?: @"Traktor's collection can't be read." busy:NO];
-        return;
-    }
-    NSMutableDictionary<NSString *, PlorgLinkInfo *> *links = [NSMutableDictionary dictionary];
-    for (PlorgLinkInfo *link in [PlorgLinkService shared].links) links[link.remoteId] = link;
-    _root = [PlorgPickerItem itemNamed:root.name folder:YES in:nil];
-    _root.node = root;
-    _root.expanded = YES;
-    [self addChildren:root.children to:_root links:links];
-    // Something new can be put at the top, so that must be there to select.
-    _topLevel = self.importing ? _root.children : @[_root];
-    [self showStatus:_root.children.count == 0 ? @"There are no playlists in Traktor." : nil busy:NO];
+- (void)loaded {
+    [self showStatus];
+    _filling = YES;
     [_outline reloadData];
-    [self restoreExpanded:_topLevel];
-    [self selectionChanged];
+    [self restoreExpanded:_model->top()];
+    _filling = NO;
+    [self refresh];
 }
 
-- (void)addChildren:(NSArray<PlorgRemoteNode *> *)nodes to:(PlorgPickerItem *)parent
-              links:(NSDictionary<NSString *, PlorgLinkInfo *> *)links {
-    for (PlorgRemoteNode *node in nodes) {
-        PlorgPickerItem *item = [PlorgPickerItem itemNamed:node.name folder:node.isFolder in:parent];
-        item.node = node;
-        [parent.children addObject:item];
-        if (node.isFolder) {
-            [self addChildren:node.children to:item links:links];
-            continue;
-        }
-        if (node.problem.length > 0) {
-            item.problem = [[node.problem substringToIndex:1].localizedUppercaseString
-                stringByAppendingString:[node.problem substringFromIndex:1]];
-        }
-        PlorgLinkInfo *link = links[node.remoteId];
-        if (!link) continue;
-        if (isDead(link)) {
-            item.deadLink = link.linkId;
-        } else {
-            item.linkedTo = link.playlistName;
-            if (!self.importing && !item.problem) item.problem = @"Linked already";
-        }
+- (PlorgPickerItem *)itemFor:(PickerItem *)item {
+    PlorgPickerItem *__strong &object = _items[item];
+    if (!object) {
+        object = [[PlorgPickerItem alloc] init];
+        object->_item = item;
     }
+    return object;
 }
 
 #pragma mark Search
 
 - (void)searchChanged:(id)sender {
     (void)sender;
-    if (!_root) return;
-    NSString *text = [_search.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-    PlorgPickerItem *selected = [self selectedItem];
-    const BOOL searching = text.length > 0;
-    BOOL any = YES;
-    if (searching) any = [_root showMatching:text];
-    else [_root showAll];
-
-    // What opens and closes here is not the user's doing.
-    _searching = YES;
+    const auto found = _model->search(jl::str(_search.stringValue));
+    if (!found) return;
+    _filling = YES;
     [_outline reloadData];
-    if (searching) {
-        [_outline expandItem:nil expandChildren:YES];
-    } else {
+    if (found->all) {
         [_outline collapseItem:nil collapseChildren:YES];
-        [self restoreExpanded:_topLevel];
+        [self restoreExpanded:_model->top()];
+    } else {
+        [_outline expandItem:nil expandChildren:YES];
     }
-    _searching = searching;
-    [self showStatus:any ? nil : @"No playlist has that name." busy:NO];
-    // With no row selected, the down arrow goes to the first playlist found.
-    [self select:searching && selected.isFolder ? nil : selected];
-    [self selectionChanged];
+    [self showStatus];
+    [self select:found->select];
+    _filling = NO;
+    _model->select([self selectedItem]);
 }
 
-- (void)restoreExpanded:(NSArray<PlorgPickerItem *> *)items {
-    for (PlorgPickerItem *item in items) {
-        if (!item.expanded) continue;
-        [_outline expandItem:item];
-        [self restoreExpanded:item.children];
+- (void)restoreExpanded:(const std::vector<PickerItem *> &)items {
+    for (PickerItem *item : items) {
+        if (!item->expanded) continue;
+        [_outline expandItem:[self itemFor:item]];
+        std::vector<PickerItem *> children;
+        for (const auto &child : item->children) children.push_back(child.get());
+        [self restoreExpanded:children];
     }
 }
 
@@ -459,9 +382,10 @@ static BOOL isDead(PlorgLinkInfo *link) {
     }
     if (command == @selector(moveDown:)) {
         [self.window makeFirstResponder:_outline];
-        for (NSInteger row = 0; _outline.selectedRow < 0 && row < _outline.numberOfRows; row++) {
-            PlorgPickerItem *item = [_outline itemAtRow:row];
-            if (!item.isFolder && !item.problem) [self select:item];
+        if (_outline.selectedRow < 0) {
+            std::vector<PickerItem *> rows;
+            for (NSInteger row = 0; row < _outline.numberOfRows; row++) rows.push_back([self itemAtRow:row]);
+            if (PickerItem *item = LinkPickerModel::firstPick(rows)) [self select:item];
         }
         return YES;
     }
@@ -470,14 +394,17 @@ static BOOL isDead(PlorgLinkInfo *link) {
 
 #pragma mark Selecting
 
-- (PlorgPickerItem *)selectedItem {
-    const NSInteger row = _outline.selectedRow;
-    return row < 0 ? nil : [_outline itemAtRow:row];
+- (PickerItem *)itemAtRow:(NSInteger)row {
+    return row < 0 ? nullptr : ((PlorgPickerItem *)[_outline itemAtRow:row])->_item;
 }
 
-// nil = nothing
-- (void)select:(PlorgPickerItem *)item {
-    const NSInteger row = item ? [_outline rowForItem:item] : -1;
+- (PickerItem *)selectedItem {
+    return [self itemAtRow:_outline.selectedRow];
+}
+
+// null = nothing
+- (void)select:(PickerItem *)item {
+    const NSInteger row = item ? [_outline rowForItem:[self itemFor:item]] : -1;
     if (row < 0) {
         [_outline deselectAll:nil];
         return;
@@ -486,114 +413,86 @@ static BOOL isDead(PlorgLinkInfo *link) {
     [_outline scrollRowToVisible:row];
 }
 
-- (void)selectionChanged {
-    PlorgPickerItem *item = [self selectedItem];
-    const BOOL isNew = item && !item.node;
-    NSString *why = nil;
-    if (_keepLinked.state == NSControlStateValueOn && item.linkedTo) why = @"This Traktor playlist is linked already.";
-    [self showMessage:why];
-    _pick.enabled = item && !item.isFolder && !why && !_importing;
-    _start.enabled = !isNew;
-    _newFolder.enabled = _newPlaylist.enabled = _root != nil;
+- (void)keepLinkedChanged:(id)sender {
+    (void)sender;
+    _model->setKeepLinked(_keepLinked.state == NSControlStateValueOn);
 }
 
 - (void)doubleClicked:(id)sender {
     (void)sender;
     if (_outline.clickedRow < 0) return;
-    PlorgPickerItem *item = [_outline itemAtRow:_outline.clickedRow];
-    if (!item.isFolder) {
-        if (item == [self selectedItem]) [_pick performClick:nil];
-    } else if ([_outline isItemExpanded:item]) {
-        [_outline collapseItem:item];
+    PlorgPickerItem *object = [_outline itemAtRow:_outline.clickedRow];
+    if (!object->_item->isFolder) {
+        if (object->_item == [self selectedItem]) [_pick performClick:nil];
+    } else if ([_outline isItemExpanded:object]) {
+        [_outline collapseItem:object];
     } else {
-        [_outline expandItem:item];
+        [_outline expandItem:object];
     }
 }
 
 #pragma mark New folders and playlists
 
-- (PlorgPickerItem *)selectedFolder {
-    PlorgPickerItem *item = [self selectedItem];
-    if (!item) return _root;
-    return item.isFolder ? item : item.parent;
-}
-
 - (void)newFolder:(id)sender {
     (void)sender;
-    PlorgPickerItem *folder = [self selectedFolder];
-    [self askName:@"New folder in Traktor" suggestion:@"New Folder" in:folder then:^(NSString *name) {
-        for (PlorgPickerItem *item in folder.children) {
-            if (item.isFolder && [item.name isEqualToString:name]) {
-                [self reveal:item];
-                return;
-            }
-        }
-        [self add:name folder:YES to:folder];
-    }];
+    [self ask:_model->newFolder()];
 }
 
 - (void)newPlaylist:(id)sender {
     (void)sender;
-    PlorgPickerItem *folder = [self selectedFolder];
-    [self askName:@"New playlist in Traktor" suggestion:self.playlistTitle in:folder then:^(NSString *name) {
-        [self add:name folder:NO to:folder];
-    }];
+    [self ask:_model->newPlaylist()];
 }
 
-- (void)add:(NSString *)name folder:(BOOL)isFolder to:(PlorgPickerItem *)parent {
-    PlorgPickerItem *item = [PlorgPickerItem itemNamed:name folder:isFolder in:parent];
-    [parent.children insertObject:item atIndex:0];
-    if (_searching) {
-        _search.stringValue = @"";
-        [self searchChanged:nil];
-    } else {
-        [_outline reloadData];
+- (void)add:(NSString *)name for:(const LinkPickerModel::NameQuestion &)question {
+    const bool wasSearching = _model->searching();
+    const LinkPickerModel::Added added = _model->add(question, jl::str(name));
+    if (added.isNew) {
+        if (wasSearching) {
+            _search.stringValue = @"";
+            [self searchChanged:nil];
+        } else {
+            [_outline reloadData];
+        }
+        [self showStatus];
     }
-    [self showStatus:nil busy:NO];
-    [self reveal:item];
+    [self reveal:&added.item];
 }
 
-- (void)reveal:(PlorgPickerItem *)item {
-    NSMutableArray<PlorgPickerItem *> *folders = [NSMutableArray array];
-    for (PlorgPickerItem *folder = item.parent; folder; folder = folder.parent) [folders insertObject:folder atIndex:0];
-    for (PlorgPickerItem *folder in folders) [_outline expandItem:folder];
+- (void)reveal:(PickerItem *)item {
+    std::vector<PickerItem *> folders;
+    for (PickerItem *folder = item->parent; folder; folder = folder->parent) folders.insert(folders.begin(), folder);
+    for (PickerItem *folder : folders) [_outline expandItem:[self itemFor:folder]];
     [self select:item];
     [self.window makeFirstResponder:_outline];
-    [self selectionChanged];
+    _model->select([self selectedItem]);
 }
 
-static NSString *trimmed(NSString *text) {
-    return [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-}
-
-- (void)askName:(NSString *)question suggestion:(NSString *)name in:(PlorgPickerItem *)folder
-           then:(void (^)(NSString *name))then {
+- (void)ask:(LinkPickerModel::NameQuestion)question {
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 230, 22)];
-    field.stringValue = name;
+    field.stringValue = jl::ns(question.suggestion);
     field.delegate = self;
-    field.accessibilityLabel = @"Name";
+    field.accessibilityLabel = @(picker_sheet::kNameField);
     _nameAlert = [[NSAlert alloc] init];
-    _nameAlert.messageText = question;
-    _nameAlertText = folder == _root ? @"At the top, outside of all folders."
-                                     : [NSString stringWithFormat:@"In the folder “%@”.", folder.name];
-    [_nameAlert addButtonWithTitle:@"Add"];
-    [_nameAlert addButtonWithTitle:@"Cancel"];
+    _nameAlert.messageText = jl::ns(question.title);
+    _nameAlertText = jl::ns(question.place);
+    [_nameAlert addButtonWithTitle:@(picker_sheet::kAdd)];
+    [_nameAlert addButtonWithTitle:@(picker_sheet::kCancel)];
     _nameAlert.accessoryView = field;
-    [self checkName:name];
+    [self checkName:field.stringValue];
     _nameAlert.window.initialFirstResponder = field;
     __weak PlorgLinkPickerController *weakSelf = self;
     [_nameAlert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
         PlorgLinkPickerController *me = weakSelf;
         if (!me) return;
         me->_nameAlert = nil;
-        if (response == NSAlertFirstButtonReturn) then(trimmed(field.stringValue));
+        if (response == NSAlertFirstButtonReturn) [me add:field.stringValue for:question];
     }];
 }
 
 - (void)checkName:(NSString *)name {
-    NSString *problem = [[PlorgLinkService shared] problemWithTraktorName:trimmed(name)];
-    _nameAlert.buttons.firstObject.enabled = problem == nil;
-    _nameAlert.informativeText = problem ?: _nameAlertText;
+    const auto problem = _model->whyNotName(jl::str(name));
+    _nameAlert.buttons.firstObject.enabled = !problem;
+    _nameAlert.informativeText = problem ? jl::ns(*problem) : _nameAlertText;
     [_nameAlert layout];
 }
 
@@ -611,151 +510,68 @@ static NSString *trimmed(NSString *text) {
 
 - (void)pick:(id)sender {
     (void)sender;
-    PlorgPickerItem *item = [self selectedItem];
-    if (!item || item.isFolder) return;
-    PlorgLinkService *service = [PlorgLinkService shared];
-    if (self.importing) {
-        [self import:item];
-        return;
-    }
-    if (item.deadLink) [service unlink:item.deadLink];
-    item.deadLink = nil;
-
-    const PlorgLinkStart start = (PlorgLinkStart)_start.selectedTag;
-    NSString *problem;
-    if (item.node && self.relinking) {
-        problem = [service relink:self.relinking foobarPlaylist:nil traktorPlaylist:item.node start:start];
-    } else if (item.node) {
-        problem = [service linkPlaylist:self.playlistName toPlaylist:item.node start:start];
-    } else {
-        // Only a Traktor playlist that is there can take over a link.
-        if (self.relinking) [service unlink:self.relinking];
-        self.relinking = nil;
-        problem = [service linkPlaylist:self.playlistName toNewPlaylist:item.name inFolder:item.parent.inside];
-    }
-    if (problem) {
-        [self showMessage:problem];
-        NSBeep();
-    } else {
-        [self dismiss];
-    }
-}
-
-- (void)import:(PlorgPickerItem *)item {
-    const BOOL linked = _keepLinked.state == NSControlStateValueOn;
-    if (linked && item.deadLink) {
-        [[PlorgLinkService shared] unlink:item.deadLink];
-        item.deadLink = nil;
-    }
-    [self setImportRuns:YES];
-    __weak PlorgLinkPickerController *weakSelf = self;
-    [[PlorgLinkService shared] importTraktorPlaylist:item.node toFolder:self.folder linked:linked
-                                          completion:^(NSString *newName, NSString *message) {
-        [weakSelf imported:newName message:message];
-    }];
-}
-
-- (void)setImportRuns:(BOOL)running {
-    _importing = running;
-    _outline.enabled = _search.enabled = _keepLinked.enabled = !running;
-    if (running) [_importSpinner startAnimation:nil];
-    else [_importSpinner stopAnimation:nil];
-    [self selectionChanged];
-}
-
-- (void)imported:(NSString *)newName message:(NSString *)message {
-    [self setImportRuns:NO];
-    if (newName && self.imported) self.imported(newName);
-    if (newName && message.length == 0) {
-        [self dismiss];
-        return;
-    }
-    [self showMessage:message];
-    if (!newName) return;
-    // It is there, so all that is left is to read the message.
-    _pick.hidden = YES;
-    _cancel.title = @"Close";
-    _cancel.keyEquivalent = @"\r";
-    _outline.enabled = _search.enabled = _keepLinked.enabled = NO;
+    if (!_model->pick(_start ? (LinkStart)_start.selectedTag : LinkStart::Both)) NSBeep();
 }
 
 #pragma mark The list
 
-- (NSArray<PlorgPickerItem *> *)shownIn:(PlorgPickerItem *)item {
-    if (item) return item.shown;
-    return self.importing ? _root.shown : _topLevel;
+- (const std::vector<PickerItem *> &)shownIn:(PlorgPickerItem *)object {
+    return object ? object->_item->shown : _model->top();
 }
 
 - (NSInteger)outlineView:(NSOutlineView *)outline numberOfChildrenOfItem:(id)item {
-    return (NSInteger)[self shownIn:item].count;
+    return (NSInteger)[self shownIn:item].size();
 }
 
 - (id)outlineView:(NSOutlineView *)outline child:(NSInteger)index ofItem:(id)item {
-    return [self shownIn:item][(NSUInteger)index];
+    return [self itemFor:[self shownIn:item][(size_t)index]];
 }
 
 - (BOOL)outlineView:(NSOutlineView *)outline isItemExpandable:(id)item {
-    return ((PlorgPickerItem *)item).isFolder;
+    return ((PlorgPickerItem *)item)->_item->isFolder;
 }
 
 - (void)outlineViewItemDidExpand:(NSNotification *)notification {
-    if (!_searching) ((PlorgPickerItem *)notification.userInfo[@"NSObject"]).expanded = YES;
+    [self item:notification.userInfo[@"NSObject"] expanded:true];
 }
 
 - (void)outlineViewItemDidCollapse:(NSNotification *)notification {
-    if (!_searching) ((PlorgPickerItem *)notification.userInfo[@"NSObject"]).expanded = NO;
+    [self item:notification.userInfo[@"NSObject"] expanded:false];
+}
+
+- (void)item:(PlorgPickerItem *)object expanded:(bool)expanded {
+    if (!_filling) _model->expansionChanged(*object->_item, expanded);
 }
 
 - (void)outlineViewSelectionDidChange:(NSNotification *)notification {
     (void)notification;
-    [self selectionChanged];
+    if (!_filling) _model->select([self selectedItem]);
 }
 
 - (BOOL)outlineView:(NSOutlineView *)outline shouldSelectItem:(id)item {
-    return ((PlorgPickerItem *)item).problem == nil;
+    return !((PlorgPickerItem *)item)->_item->problem;
 }
 
 - (NSString *)outlineView:(NSOutlineView *)outline typeSelectStringForTableColumn:(NSTableColumn *)column item:(id)item {
-    return ((PlorgPickerItem *)item).name;
+    return jl::ns(((PlorgPickerItem *)item)->_item->name);
 }
 
 - (NSView *)outlineView:(NSOutlineView *)outline viewForTableColumn:(NSTableColumn *)column item:(id)object {
-    PlorgPickerItem *item = object;
+    const PickerItem &item = *((PlorgPickerItem *)object)->_item;
+    const LinkPickerModel::Row row = _model->row(item);
     PlorgPickerCell *cell = [outline makeViewWithIdentifier:@"cell" owner:nil];
     if (!cell) {
         cell = [[PlorgPickerCell alloc] initWithFrame:NSZeroRect];
         cell.identifier = @"cell";
     }
-    const BOOL isNew = !item.node;
-    const BOOL usable = !item.problem;
-    cell.textField.stringValue = item.name;
-    cell.textField.textColor = usable ? [NSColor labelColor] : [NSColor tertiaryLabelColor];
+    cell.textField.stringValue = jl::ns(row.name);
+    cell.textField.textColor = row.usable ? [NSColor labelColor] : [NSColor tertiaryLabelColor];
     cell.imageView.image = [NSImage imageWithSystemSymbolName:item.isFolder ? @"folder" : @"music.note.list"
                                      accessibilityDescription:item.isFolder ? @"Folder" : @"Playlist"];
-    cell.imageView.contentTintColor = usable ? nil : [NSColor tertiaryLabelColor];
-
-    NSString *note = @"", *tip = nil;
-    NSColor *color = usable ? [NSColor secondaryLabelColor] : [NSColor tertiaryLabelColor];
-    if (item.linkedTo) tip = [NSString stringWithFormat:@"Linked to “%@”", item.linkedTo];
-    if (item.deadLink) tip = @"The playlist it was linked to is gone.";
-    if (isNew) {
-        note = @"New";
-        color = [NSColor controlAccentColor];
-        tip = @"It is made when Traktor's collection is next written.";
-    } else if (item.linkedTo) {
-        note = @"Linked";
-    } else if (item.problem) {
-        note = item.problem;
-        tip = item.problem;
-    } else if (!item.isFolder) {
-        const NSUInteger count = item.node.trackCount;
-        note = count == 1 ? @"1 track"
-                          : [NSString stringWithFormat:@"%@ tracks",
-                             [NSNumberFormatter localizedStringFromNumber:@(count) numberStyle:NSNumberFormatterDecimalStyle]];
-    }
-    cell.note.stringValue = note;
-    cell.note.textColor = color;
-    cell.toolTip = tip;
+    cell.imageView.contentTintColor = row.usable ? nil : [NSColor tertiaryLabelColor];
+    cell.note.stringValue = jl::ns(row.note);
+    cell.note.textColor = row.isNew ? [NSColor controlAccentColor] : row.usable ? [NSColor secondaryLabelColor] : [NSColor tertiaryLabelColor];
+    cell.toolTip = row.toolTip ? jl::ns(*row.toolTip) : nil;
     return cell;
 }
 

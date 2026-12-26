@@ -49,7 +49,7 @@
 
 #include "intake/IntakeActionTable.h"
 #include "intake/IntakeEnvelope.h"
-#include "../Core/IntakeExecuteTracker.h"
+#include "intake/IntakeExecuteTracker.h"
 #include "../Core/IntakeNames.h"
 #include "intake/IntakeView.h"
 

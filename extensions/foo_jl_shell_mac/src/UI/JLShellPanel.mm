@@ -14,11 +14,8 @@
 
 #import <QuartzCore/QuartzCore.h>
 
-#include "shell/ShellGeometry.h"
+#include "shell/OutlinePath.h"
 #include "shell/ShellPalette.h"
-
-#include <cmath>
-#include <vector>
 
 #pragma mark - Canvas
 
@@ -107,88 +104,15 @@
 
 #pragma mark - Panel
 
-/// A continuous corner (the layer's kCACornerCurveContinuous, as SwiftUI's
-/// continuous RoundedRectangle draws it): three cubic curves from
-/// kContinuousExtent radii along one edge to as far along the other. Each
-/// point is (along the edge the corner is entered from, along the edge it
-/// leaves by), in radii from the vertex; the curve is symmetric.
-static const CGFloat kContinuousExtent = 1.528665;
-static const CGFloat kContinuousCurve[3][3][2] = {
-    {{1.088490, 0}, {0.868407, 0}, {0.631494, 0.074911}},
-    {{0.372824, 0.169060}, {0.169060, 0.372824}, {0.074911, 0.631494}},
-    {{0, 0.868407}, {0, 1.088490}, {0, kContinuousExtent}},
-};
-
-/// `outline` (core/shell/ShellGeometry.h, y down) as a path in a layer `height`
-/// tall, y up unless `flipped`. Each corner is a circular arc of its radius,
-/// or continuous for the panel's own corners where the edges have room for
-/// that curve's longer run (they always do on a panel of any real size).
-static CGPathRef JLShellCreateOutlinePath(const std::vector<jl::shell::OutlineVertex>& outline, CGFloat height, BOOL flipped) {
-    CGMutablePathRef path = CGPathCreateMutable();
-    const size_t count = outline.size();
-    if (count < 3) return path;
-    const auto point = [&](CGFloat x, CGFloat y) { return CGPointMake(x, flipped ? y : height - y); };
-    const auto length = [](const jl::shell::OutlineVertex& a, const jl::shell::OutlineVertex& b) {
-        return (CGFloat)(std::abs(b.x - a.x) + std::abs(b.y - a.y));
-    };
-    // How far each corner reaches along its edges.
-    std::vector<CGFloat> reach(count);
-    std::vector<bool> continuous(count);
-    for (size_t i = 0; i < count; ++i) {
-        continuous[i] = outline[i].own && outline[i].radius > 0;
-        reach[i] = (CGFloat)outline[i].radius * (continuous[i] ? kContinuousExtent : 1);
-    }
-    for (size_t i = 0; i < count; ++i) {
-        if (!continuous[i]) continue;
-        const size_t before = (i + count - 1) % count, after = (i + 1) % count;
-        if (reach[i] + reach[before] > length(outline[before], outline[i]) ||
-            reach[i] + reach[after] > length(outline[i], outline[after])) {
-            continuous[i] = false;  // no room: the plain arc, which always fits
-            reach[i] = (CGFloat)outline[i].radius;
+/// `path` (y down) as the layers of `view` want it, y up unless flipped.
+static CGPathRef JLShellCreateLayerPath(jl::Path path, NSView* view) CF_RETURNS_RETAINED {
+    if (!view.isFlipped) {
+        const double height = NSHeight(view.bounds);
+        for (jl::PathSegment& segment : path) {
+            for (jl::Point* point : {&segment.a, &segment.b, &segment.c}) point->y = height - point->y;
         }
     }
-
-    // From where the last corner ends on the closing edge, corner by corner.
-    const jl::shell::OutlineVertex& last = outline[count - 1];
-    const jl::shell::OutlineVertex& first = outline[0];
-    const CGFloat towardX = (CGFloat)((first.x > last.x) - (first.x < last.x));
-    const CGFloat towardY = (CGFloat)((first.y > last.y) - (first.y < last.y));
-    const CGPoint start = point((CGFloat)last.x + reach[count - 1] * towardX, (CGFloat)last.y + reach[count - 1] * towardY);
-    CGPathMoveToPoint(path, NULL, start.x, start.y);
-    for (size_t i = 0; i < count; ++i) {
-        const jl::shell::OutlineVertex& before = outline[(i + count - 1) % count];
-        const jl::shell::OutlineVertex& vertex = outline[i];
-        const jl::shell::OutlineVertex& after = outline[(i + 1) % count];
-        // Unit vectors from the vertex back along the edge it is entered
-        // from, and on along the edge it leaves by (y down).
-        const CGFloat backX = (CGFloat)((before.x > vertex.x) - (before.x < vertex.x));
-        const CGFloat backY = (CGFloat)((before.y > vertex.y) - (before.y < vertex.y));
-        const CGFloat onX = (CGFloat)((after.x > vertex.x) - (after.x < vertex.x));
-        const CGFloat onY = (CGFloat)((after.y > vertex.y) - (after.y < vertex.y));
-        const CGFloat r = (CGFloat)vertex.radius;
-        const auto at = [&](CGFloat back, CGFloat on) {
-            return point((CGFloat)vertex.x + r * (back * backX + on * onX), (CGFloat)vertex.y + r * (back * backY + on * onY));
-        };
-        if (r <= 0) {
-            const CGPoint corner = point((CGFloat)vertex.x, (CGFloat)vertex.y);
-            CGPathAddLineToPoint(path, NULL, corner.x, corner.y);
-        } else if (continuous[i]) {
-            const CGPoint entry = at(kContinuousExtent, 0);
-            CGPathAddLineToPoint(path, NULL, entry.x, entry.y);
-            for (const auto& curve : kContinuousCurve) {
-                const CGPoint c1 = at(curve[0][0], curve[0][1]);
-                const CGPoint c2 = at(curve[1][0], curve[1][1]);
-                const CGPoint end = at(curve[2][0], curve[2][1]);
-                CGPathAddCurveToPoint(path, NULL, c1.x, c1.y, c2.x, c2.y, end.x, end.y);
-            }
-        } else {
-            const CGPoint corner = point((CGFloat)vertex.x, (CGFloat)vertex.y);
-            const CGPoint exit = at(0, 1);
-            CGPathAddArcToPoint(path, NULL, corner.x, corner.y, exit.x, exit.y, r);
-        }
-    }
-    CGPathCloseSubpath(path);
-    return path;
+    return jl::newPath(path);
 }
 
 static jl::shell::Notch JLShellNotchFromSize(NSSize size) {
@@ -285,15 +209,10 @@ static CAShapeLayer* JLShellMakeShapeLayer(CGFloat zPosition) {
         [layer addSublayer:_fillLayer];
         [layer addSublayer:_hairlineLayer];
     }
-    const NSRect bounds = self.bounds;
-    const std::vector<jl::shell::OutlineVertex> outline =
-        jl::shell::notchedOutline(NSWidth(bounds), NSHeight(bounds), look.radius, JLShellNotchFromSize(_leadingNotch),
-                                JLShellNotchFromSize(_trailingNotch));
-    // One device pixel wide, just inside the outline, like the border.
-    const CGFloat hairline = 1.0 / scale;
-    CGPathRef fillPath = JLShellCreateOutlinePath(outline, NSHeight(bounds), self.isFlipped);
-    CGPathRef hairlinePath =
-        JLShellCreateOutlinePath(jl::shell::insetOutline(outline, hairline / 2), NSHeight(bounds), self.isFlipped);
+    const jl::shell::NotchedPanel shapes = jl::shell::notchedPanel(
+        jl::size(self.bounds.size), look.radius, {JLShellNotchFromSize(_leadingNotch), JLShellNotchFromSize(_trailingNotch)}, scale);
+    CGPathRef fillPath = JLShellCreateLayerPath(shapes.fill, self);
+    CGPathRef hairlinePath = JLShellCreateLayerPath(shapes.hairline, self);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     for (CAShapeLayer* shape in @[_fillLayer, _hairlineLayer]) {
@@ -302,7 +221,7 @@ static CAShapeLayer* JLShellMakeShapeLayer(CGFloat zPosition) {
     }
     _fillLayer.path = fillPath;
     _hairlineLayer.path = hairlinePath;
-    _hairlineLayer.lineWidth = hairline;
+    _hairlineLayer.lineWidth = shapes.hairlineWidth;
     CAShapeLayer* fill = _fillLayer;
     CAShapeLayer* stroke = _hairlineLayer;
     [self.effectiveAppearance performAsCurrentDrawingAppearance:^{

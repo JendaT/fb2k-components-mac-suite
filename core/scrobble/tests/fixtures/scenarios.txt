@@ -8,25 +8,31 @@ user -, error -, link -, not signed in, stored
 pending 0, in flight 0, accepted 0
 > process
 > now-playing Vela Norn | Slow Tide | 200 | 0
-log [Scrobble] Now Playing: not authenticated
 > queue Vela Norn | Slow Tide | 200 | 300
-queue changed
 > counts
-pending 1, in flight 0, accepted 0
+pending 0, in flight 0, accepted 0
 > file
 no file
 > stop
-service shutting down
-service shut down
+lastfm: stopped, Not connected
+librefm: stopped, Not connected
+listenbrainz: stopped, Not connected
+rocksky: stopped, Not connected
+tealfm: stopped, Not connected
+maloja: stopped, Not connected
+koito: stopped, Not connected
+pleroma: stopped, Not connected
+customlb: stopped, Not connected
+customgnufm: stopped, Not connected
 > file
-file Slow Tide
+no file
 
 == start with an account and an empty queue
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > who
 user quietfox, error -, link -, signed in, stored lastfm_session=k1 lastfm_username=quietfox
@@ -43,8 +49,16 @@ user quietfox, error -, link https://img.example/xl.png, picture, signed in, sto
 > answer 2 | {"user":{"name":"quietfox"}}
 > process
 > stop
-service shutting down
-service shut down
+lastfm: stopped, Connected as quietfox
+librefm: stopped, Not connected
+listenbrainz: stopped, Not connected
+rocksky: stopped, Not connected
+tealfm: stopped, Not connected
+maloja: stopped, Not connected
+koito: stopped, Not connected
+pleroma: stopped, Not connected
+customlb: stopped, Not connected
+customgnufm: stopped, Not connected
 > file
 no file
 
@@ -59,9 +73,9 @@ user -, error -, link -, not signed in, stored lastfm_session= lastfm_username=q
 == a picture that isn't one
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > answer 1 | {"user":{"name":"quietfox","image":[{"size":"large","#text":"http://img.example/l.png"}]}}
 sent GET http://img.example/l.png
@@ -72,9 +86,9 @@ user quietfox, error -, link http://img.example/l.png, signed in, stored lastfm_
 == a picture behind another scheme
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > answer 1 | {"user":{"name":"quietfox","image":[{"size":"large","#text":"ftp://img.example/l.png"}]}}
 > who
@@ -83,9 +97,9 @@ user quietfox, error -, link ftp://img.example/l.png, signed in, stored lastfm_s
 == a picture that doesn't come
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > answer 1 | {"user":{"name":"quietfox","image":[{"size":"large","#text":"HTTPS://img.example/l.png"}]}}
 sent GET HTTPS://img.example/l.png
@@ -100,26 +114,26 @@ user quietfox, error -, link HTTPS://img.example/l.png, signed in, stored lastfm
 > account k1 | quietfox
 > saved 3
 > start
-service idle
-service processing
-sent scrobbles Song1, Song2, Song3
 account signed in
 sent POST method=user.getInfo&sk=k1
-service idle
+lastfm: idle, Connected as quietfox, 3 queued
+lastfm: processing, Connected as quietfox, 3 queued
+sent scrobbles Song1, Song2, Song3
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox, 3 queued
 > counts
 pending 0, in flight 3, accepted 0
 > file
 file Song1, Song2, Song3
-> answer 2 | {}
+> answer 1 | {}
 > refuse 3 | 9 | Invalid session key
-service unauthenticated
 account signed out
-> accept 1 | 3 | 0
+lastfm: idle, Sign-in needed, 3 queued
+> accept 2 | 3 | 0
+log [Scrobble] Last.fm: 3 accepted, 0 ignored
 scrobbled 3, ignored 0
-submitted
-service idle
-queue changed
+lastfm: idle, Sign-in needed
+lastfm queue changed
 > counts
 pending 0, in flight 0, accepted 3
 > advance 2
@@ -129,45 +143,45 @@ no file
 == the stored account is refused
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > refuse 2 | 9 | Invalid session key
-service unauthenticated
 account signed out
+lastfm: idle, Sign-in needed
 > who
 user -, error -, link -, not signed in, stored
 > refuse 1 | 9 | Invalid session key
 > queue Vela Norn | Slow Tide | 200 | 300
-queue changed
+lastfm queue changed
 > counts
 pending 1, in flight 0, accepted 0
 
 == the stored account is refused with authentication failed
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > refuse 2 | 4 | Authentication Failed
-service unauthenticated
 account signed out
+lastfm: idle, Sign-in needed
 > who
 user -, error -, link -, not signed in, stored
 
 == a play goes out
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | Slow Tide | 200 | 300
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles Slow%20Tide
-queue changed
+lastfm queue changed
 > raw 3
 POST https://ws.audioscrobbler.com/2.0/
 Content-Type: application/x-www-form-urlencoded
@@ -178,39 +192,40 @@ pending 0, in flight 1, accepted 0
 > file
 no file
 > accept 3 | 1 | 0
+log [Scrobble] Last.fm: 1 accepted, 0 ignored
 scrobbled 1, ignored 0
-submitted
-service idle
-queue changed
+lastfm: processing, Connected as quietfox, 1 sent
+lastfm: idle, Connected as quietfox, 1 sent
+lastfm queue changed
 > counts
 pending 0, in flight 0, accepted 1
 > queue Vela Norn | Slow Tide | 200 | 300
 > queue Vela Norn | Slow Tide | 200 | 350
 > queue VELA NORN | slow tide | 200 | 300
-service processing
+lastfm: processing, Connected as quietfox, 1 sent, 1 queued
 sent scrobbles slow%20tide
-queue changed
+lastfm queue changed
 > queue Vela Norn | Slow Tide | 200 | 800
-queue changed
+lastfm queue changed
 > accept 4 | 0 | 1
+log [Scrobble] Last.fm: 0 accepted, 1 ignored
 scrobbled 0, ignored 1
-submitted
-service idle
-service processing
+lastfm: idle, Connected as quietfox, 1 sent, 1 queued
+lastfm: processing, Connected as quietfox, 1 sent, 1 queued
 sent scrobbles Slow%20Tide
-queue changed
+lastfm queue changed
 > counts
 pending 0, in flight 1, accepted 1
 > advance 2
 > file
-no file
+file Slow Tide
 
 == plays that aren't taken
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue  | Slow Tide | 200 | 300
 > queue Vela Norn |  | 200 | 300
@@ -225,36 +240,38 @@ pending 0, in flight 0, accepted 0
 == plays during a submission wait for the next one
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > queue Vela Norn | Two | 200 | 600
-queue changed
+lastfm queue changed
 > queue Vela Norn | One | 200 | 900
-queue changed
+lastfm queue changed
 > queue Vela Norn | Three | 200 | 300
-queue changed
+lastfm queue changed
 > counts
 pending 3, in flight 1, accepted 0
 > accept 3 | 1 | 0
+log [Scrobble] Last.fm: 1 accepted, 0 ignored
 scrobbled 1, ignored 0
-submitted
-service idle
-service processing
+lastfm: processing, Connected as quietfox, 1 sent, 3 queued
+lastfm: idle, Connected as quietfox, 1 sent, 3 queued
+lastfm: processing, Connected as quietfox, 1 sent, 3 queued
 sent scrobbles Two, One, Three
-queue changed
+lastfm queue changed
 > counts
 pending 0, in flight 3, accepted 1
 > accept 4 | 3 | 0
+log [Scrobble] Last.fm: 3 accepted, 0 ignored
 scrobbled 3, ignored 0
-submitted
-service idle
-queue changed
+lastfm: processing, Connected as quietfox, 4 sent
+lastfm: idle, Connected as quietfox, 4 sent
+lastfm queue changed
 > counts
 pending 0, in flight 0, accepted 4
 
@@ -262,242 +279,265 @@ pending 0, in flight 0, accepted 4
 > account k1 | quietfox
 > saved 120
 > start
-service idle
-service processing
-sent 50 scrobbles
 account signed in
 sent POST method=user.getInfo&sk=k1
-service idle
-sent POST method=user.getInfo&sk=k1
-> counts
-pending 70, in flight 50, accepted 0
-> accept 1 | 50 | 0
-scrobbled 50, ignored 0
-submitted
-service processing
+lastfm: idle, Connected as quietfox, 120 queued
+lastfm: processing, Connected as quietfox, 120 queued
 sent 50 scrobbles
-queue changed
+sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox, 120 queued
+lastfm: processing, Connected as quietfox, 120 queued
+sent 50 scrobbles
+> counts
+pending 20, in flight 100, accepted 0
+> accept 2 | 50 | 0
+log [Scrobble] Last.fm: 50 accepted, 0 ignored
+scrobbled 50, ignored 0
+lastfm: processing, Connected as quietfox, 50 sent, 70 queued
+lastfm queue changed
 > accept 4 | 49 | 1
+log [Scrobble] Last.fm: 49 accepted, 1 ignored
 scrobbled 49, ignored 1
-submitted
-service idle
-service processing
+lastfm: processing, Connected as quietfox, 99 sent, 20 queued
+lastfm: idle, Connected as quietfox, 99 sent, 20 queued
+lastfm: processing, Connected as quietfox, 99 sent, 20 queued
 sent 20 scrobbles
-queue changed
+lastfm queue changed
 > counts
 pending 0, in flight 20, accepted 99
 > accept 5 | 20 | 0
+log [Scrobble] Last.fm: 20 accepted, 0 ignored
 scrobbled 20, ignored 0
-submitted
-service idle
-queue changed
+lastfm: processing, Connected as quietfox, 119 sent
+lastfm: idle, Connected as quietfox, 119 sent
+lastfm queue changed
 > counts
 pending 0, in flight 0, accepted 119
 
-== no connection drops the batch
+== without a connection the batch waits
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > queue Vela Norn | Two | 200 | 600
-queue changed
+lastfm queue changed
 > fail 3 | -1009 | The Internet connection appears to be offline.
-dropped 1: -1009 The Internet connection appears to be offline.
-service idle
-service processing
-sent scrobbles Two
-queue changed
+log [Scrobble] Last.fm: will try again: The Internet connection appears to be offline.
+lastfm: sleeping, The Internet connection appears to be offline., 2 queued
+lastfm queue changed
+> advance 5
+lastfm: idle, Connected as quietfox, 2 queued
+lastfm: processing, Connected as quietfox, 2 queued
+sent scrobbles One, Two
 > fail 4 | -1001 | The request timed out.
-dropped 1: -1001 The request timed out.
-service idle
-queue changed
+log [Scrobble] Last.fm: will try again: The request timed out.
+lastfm: sleeping, The request timed out., 2 queued
+lastfm queue changed
 > counts
-pending 0, in flight 0, accepted 0
+pending 2, in flight 0, accepted 0
 > advance 2
 > file
-no file
+file One, Two
 
-== an answer that isn't JSON drops the batch
+== after an answer that isn't JSON the batch waits
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > answer 3 | <html>Bad gateway</html>
-dropped 1: 3840 The data couldn’t be read because it isn’t in the correct format.
-service idle
-queue changed
+log [Scrobble] Last.fm: will try again: Unexpected reply from the server
+lastfm: sleeping, Unexpected reply from the server, 1 queued
+lastfm queue changed
 > queue Vela Norn | Two | 200 | 600
-service processing
-sent scrobbles Two
-queue changed
-> answer 4 |
-dropped 1: 3840 The data couldn’t be read because it isn’t in the correct format.
-service idle
-queue changed
-> queue Vela Norn | Three | 200 | 300
-service processing
-sent scrobbles Three
-queue changed
-> answer 5 | {}
-scrobbled 0, ignored 0
-submitted
-service idle
-queue changed
-> queue Vela Norn | Four | 200 | 100
-service processing
-sent scrobbles Four
-queue changed
-> answer 6 | []
-service sleeping
-queue changed
+lastfm queue changed
 > advance 5
-service idle
-service processing
-sent scrobbles Four
+lastfm: idle, Connected as quietfox, 2 queued
+lastfm: processing, Connected as quietfox, 2 queued
+sent scrobbles One, Two
+> answer 4 |
+log [Scrobble] Last.fm: will try again: Unexpected reply from the server
+lastfm: sleeping, Unexpected reply from the server, 2 queued
+lastfm queue changed
+> queue Vela Norn | Three | 200 | 300
+lastfm queue changed
+> advance 10
+lastfm: idle, Connected as quietfox, 3 queued
+lastfm: processing, Connected as quietfox, 3 queued
+sent scrobbles One, Two, Three
+> answer 5 | {}
+log [Scrobble] Last.fm: will try again: Unexpected scrobble response
+lastfm: sleeping, Unexpected scrobble response, 3 queued
+lastfm queue changed
+> queue Vela Norn | Four | 200 | 100
+lastfm queue changed
+> advance 20
+lastfm: idle, Connected as quietfox, 4 queued
+lastfm: processing, Connected as quietfox, 4 queued
+sent 4 scrobbles
+> answer 6 | []
+log [Scrobble] Last.fm: will try again: Unexpected reply from the server
+lastfm: sleeping, Unexpected reply from the server, 4 queued
+lastfm queue changed
+> advance 5
+> advance 40
+lastfm: idle, Connected as quietfox, 4 queued
+lastfm: processing, Connected as quietfox, 4 queued
+sent 4 scrobbles
 > counts
-pending 0, in flight 1, accepted 0
+pending 0, in flight 4, accepted 0
 
 == a refused batch is dropped
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > refuse 3 | 6 | Invalid parameters
-dropped 1: 6 Invalid parameters
-service idle
-queue changed
+log [Scrobble] Last.fm: 1 dropped: Invalid parameters
+lastfm: idle, Connected as quietfox
+lastfm queue changed
 > counts
 pending 0, in flight 0, accepted 0
 
 == the service is busy
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > refuse 3 | 11 | Service Offline
-service sleeping
-queue changed
+log [Scrobble] Last.fm: will try again: Service Offline
+lastfm: sleeping, Service Offline, 1 queued
+lastfm queue changed
 > counts
 pending 1, in flight 0, accepted 0
 > queue Vela Norn | Two | 200 | 600
-queue changed
+lastfm queue changed
 > advance 2
 > file
 file One, Two
 > advance 2.9
 > advance 0.1
-service idle
-service processing
+lastfm: idle, Connected as quietfox, 2 queued
+lastfm: processing, Connected as quietfox, 2 queued
 sent scrobbles One, Two
 > refuse 4 | 16 | Temporarily unavailable
-service sleeping
-queue changed
+log [Scrobble] Last.fm: will try again: Temporarily unavailable
+lastfm: sleeping, Temporarily unavailable, 2 queued
+lastfm queue changed
 > advance 10
-service idle
-service processing
+lastfm: idle, Connected as quietfox, 2 queued
+lastfm: processing, Connected as quietfox, 2 queued
 sent scrobbles One, Two
 > refuse 5 | 29 | Rate limit exceeded
-service sleeping
-queue changed
+log [Scrobble] Last.fm: will try again: Rate limit exceeded
+lastfm: sleeping, Rate limit exceeded, 2 queued
+lastfm queue changed
 > advance 20
-service idle
-service processing
+lastfm: idle, Connected as quietfox, 2 queued
+lastfm: processing, Connected as quietfox, 2 queued
 sent scrobbles One, Two
 > refuse 6 | 8 | Operation failed
-service sleeping
-queue changed
+log [Scrobble] Last.fm: will try again: Operation failed
+lastfm: sleeping, Operation failed, 2 queued
+lastfm queue changed
 > advance 40
-service idle
-service processing
+lastfm: idle, Connected as quietfox, 2 queued
+lastfm: processing, Connected as quietfox, 2 queued
 sent scrobbles One, Two
 > refuse 7 | 11 | Service Offline
-service sleeping
-queue changed
+log [Scrobble] Last.fm: will try again: Service Offline
+lastfm: sleeping, Service Offline, 2 queued
+lastfm queue changed
 > advance 80
-service idle
-service processing
+lastfm: idle, Connected as quietfox, 2 queued
+lastfm: processing, Connected as quietfox, 2 queued
 sent scrobbles One, Two
 > refuse 8 | 11 | Service Offline
-service sleeping
-queue changed
+log [Scrobble] Last.fm: will try again: Service Offline
+lastfm: sleeping, Service Offline, 2 queued
+lastfm queue changed
 > advance 160
-service idle
-service processing
-sent scrobbles One, Two
+lastfm: idle, Connected as quietfox, 2 queued
+lastfm: processing, Connected as quietfox, 2 queued
+sent scrobbles One
 > refuse 9 | 11 | Service Offline
-service sleeping
-queue changed
+log [Scrobble] Last.fm: will try again: Service Offline
+lastfm: sleeping, Service Offline, 2 queued
+lastfm queue changed
 > advance 299
 > advance 1
-service idle
-service processing
-sent scrobbles One, Two
+lastfm: idle, Connected as quietfox, 2 queued
+lastfm: processing, Connected as quietfox, 2 queued
+sent scrobbles Two
 > refuse 10 | 11 | Service Offline
-service sleeping
-queue changed
+log [Scrobble] Last.fm: will try again: Service Offline
+lastfm: sleeping, Service Offline, 2 queued
+lastfm queue changed
 > advance 300
-service idle
-service processing
-sent scrobbles One, Two
+lastfm: idle, Connected as quietfox, 2 queued
+lastfm: processing, Connected as quietfox, 2 queued
+sent scrobbles One
 > accept 11 | 2 | 0
+log [Scrobble] Last.fm: 2 accepted, 0 ignored
 scrobbled 2, ignored 0
-submitted
-service idle
-queue changed
+lastfm: processing, Connected as quietfox, 2 sent, 1 queued
+lastfm: idle, Connected as quietfox, 2 sent, 1 queued
+lastfm: processing, Connected as quietfox, 2 sent, 1 queued
+sent scrobbles Two
+lastfm queue changed
 > counts
-pending 0, in flight 0, accepted 2
+pending 0, in flight 1, accepted 2
 > queue Vela Norn | Three | 200 | 300
-service processing
-sent scrobbles Three
-queue changed
+lastfm queue changed
 > refuse 12 | 11 | Service Offline
-service sleeping
-queue changed
+log [Scrobble] Last.fm: will try again: Service Offline
+lastfm: sleeping, Service Offline, 2 queued
+lastfm queue changed
 > advance 5
-service idle
-service processing
+lastfm: idle, Connected as quietfox, 2 sent, 2 queued
+lastfm: processing, Connected as quietfox, 2 sent, 2 queued
 sent scrobbles Three
 
 == the key is refused
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > refuse 3 | 10 | Invalid API key
-service suspended
-queue changed
+log [Scrobble] Last.fm: will try again: Invalid API key
+lastfm: paused, Invalid API key, 1 queued
+lastfm queue changed
 > queue Vela Norn | Two | 200 | 600
-queue changed
+lastfm queue changed
 > process
 > counts
 pending 2, in flight 0, accepted 0
@@ -505,46 +545,56 @@ pending 2, in flight 0, accepted 0
 > file
 file One, Two
 > sign-out
-service unauthenticated
 account signed out
+lastfm: idle, Sign-in needed, 2 queued: Invalid API key
 > counts
 pending 2, in flight 0, accepted 0
 
 == the key is suspended
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > refuse 3 | 26 | Suspended API key
-service suspended
-queue changed
+log [Scrobble] Last.fm: will try again: Suspended API key
+lastfm: paused, Suspended API key, 1 queued
+lastfm queue changed
 > stop
-service shutting down
-service shut down
+lastfm: stopped, Connected as quietfox, 1 queued
+librefm: stopped, Not connected
+listenbrainz: stopped, Not connected
+rocksky: stopped, Not connected
+tealfm: stopped, Not connected
+maloja: stopped, Not connected
+koito: stopped, Not connected
+pleroma: stopped, Not connected
+customlb: stopped, Not connected
+customgnufm: stopped, Not connected
 > file
 file One
 
 == the session ends during a submission
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > refuse 3 | 9 | Invalid session key
-service unauthenticated
+lastfm: idle, Connected as quietfox, 1 queued
 account signed out
-queue changed
+lastfm: idle, Sign-in needed, 1 queued: Invalid session key
+lastfm queue changed
 > who
 user -, error -, link -, not signed in, stored
 > counts
@@ -554,231 +604,257 @@ pending 1, in flight 0, accepted 0
 file One
 > sign-in
 account requesting token
+lastfm: idle, Connecting...
 sent POST method=auth.getToken
 > answer 4 | {"token":"tok1"}
 account waiting for approval
+lastfm: idle, Approve in the browser
 browser https://www.last.fm/api/auth/?api_key=testkey&token=tok1
 > advance 3
 account exchanging token
 sent POST method=auth.getSession&token=tok1
 > answer 5 | {"session":{"name":"quietfox","key":"k2","subscriber":0}}
-service idle
-service processing
-sent scrobbles One
 account signed in
 sent POST method=user.getInfo&sk=k2
 sign-in succeeded
+lastfm: idle, Connected as quietfox, 1 queued
+lastfm: processing, Connected as quietfox, 1 queued
+sent scrobbles One
 > raw 6
 POST https://ws.audioscrobbler.com/2.0/
 Content-Type: application/x-www-form-urlencoded
 User-Agent: foo_scrobble_mac/1.0
-api_key=testkey&api_sig=e11d06312ae18a6868556359cf9a90f0&artist%5B0%5D=Vela%20Norn&duration%5B0%5D=200&format=json&method=track.scrobble&sk=k2&timestamp%5B0%5D=1803901500&track%5B0%5D=One
-> accept 6 | 1 | 0
+api_key=testkey&api_sig=0861134fc66cbf5a8dab9bfeb04d3be3&format=json&method=user.getInfo&sk=k2
+> accept 7 | 1 | 0
+log [Scrobble] Last.fm: 1 accepted, 0 ignored
 scrobbled 1, ignored 0
-submitted
-service idle
-queue changed
+lastfm: processing, Connected as quietfox, 1 sent
+lastfm: idle, Connected as quietfox, 1 sent
+lastfm queue changed
 > counts
 pending 0, in flight 0, accepted 1
 
 == signing out while a batch is on its way
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > sign-out
-service unauthenticated
 account signed out
+lastfm: idle, Sign-in needed, 1 queued
 > accept 3 | 1 | 0
+log [Scrobble] Last.fm: 1 accepted, 0 ignored
 scrobbled 1, ignored 0
-submitted
-service idle
-queue changed
+lastfm: idle, Sign-in needed
+lastfm queue changed
 > counts
 pending 0, in flight 0, accepted 1
 
 == signing out while it waits to try again
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > refuse 3 | 11 | Service Offline
-service sleeping
-queue changed
+log [Scrobble] Last.fm: will try again: Service Offline
+lastfm: sleeping, Service Offline, 1 queued
+lastfm queue changed
 > sign-out
-service unauthenticated
 account signed out
+lastfm: idle, Sign-in needed, 1 queued: Service Offline
 > advance 5
-service idle
-service processing
-service unauthenticated
-queue changed
 > counts
 pending 1, in flight 0, accepted 0
 > advance 5
 > counts
 pending 1, in flight 0, accepted 0
 
-== an older wait cuts a newer one short
+== an older wait doesn't cut a newer one short
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > refuse 3 | 11 | Service Offline
-service sleeping
-queue changed
+log [Scrobble] Last.fm: will try again: Service Offline
+lastfm: sleeping, Service Offline, 1 queued
+lastfm queue changed
 > advance 1
 > sign-out
-service unauthenticated
 account signed out
+lastfm: idle, Sign-in needed, 1 queued: Service Offline
 > sign-in
 account requesting token
+lastfm: idle, Connecting...
 sent POST method=auth.getToken
 > answer 4 | {"token":"tok1"}
 account waiting for approval
+lastfm: idle, Approve in the browser
 browser https://www.last.fm/api/auth/?api_key=testkey&token=tok1
 > advance 3
 account exchanging token
 sent POST method=auth.getSession&token=tok1
 > answer 5 | {"session":{"name":"quietfox","key":"k2","subscriber":0}}
-service idle
-service processing
-sent scrobbles One
 account signed in
 sent POST method=user.getInfo&sk=k2
 sign-in succeeded
-> refuse 6 | 11 | Service Offline
-service sleeping
-queue changed
+lastfm: idle, Connected as quietfox, 1 queued
+lastfm: processing, Connected as quietfox, 1 queued
+sent scrobbles One
+> refuse 7 | 11 | Service Offline
+log [Scrobble] Last.fm: will try again: Service Offline
+lastfm: sleeping, Service Offline, 1 queued
+lastfm queue changed
 > advance 1
-service idle
-service processing
+> advance 3
+> advance 1
+lastfm: idle, Connected as quietfox, 1 queued
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-> refuse 8 | 11 | Service Offline
-service sleeping
-queue changed
 > stop
-service shutting down
-service shut down
+lastfm: stopped, Connected as quietfox, 1 queued
+librefm: stopped, Not connected
+listenbrainz: stopped, Not connected
+rocksky: stopped, Not connected
+tealfm: stopped, Not connected
+maloja: stopped, Not connected
+koito: stopped, Not connected
+pleroma: stopped, Not connected
+customlb: stopped, Not connected
+customgnufm: stopped, Not connected
 > advance 60
-service idle
-service processing
-sent scrobbles One
 
 == a stop while a batch is on its way
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > queue Vela Norn | Two | 200 | 600
-queue changed
+lastfm queue changed
 > stop
-service shutting down
-service shut down
+lastfm: stopped, Connected as quietfox, 2 queued
+librefm: stopped, Not connected
+listenbrainz: stopped, Not connected
+rocksky: stopped, Not connected
+tealfm: stopped, Not connected
+maloja: stopped, Not connected
+koito: stopped, Not connected
+pleroma: stopped, Not connected
+customlb: stopped, Not connected
+customgnufm: stopped, Not connected
 > file
-file Two
+file One, Two
 > accept 3 | 1 | 0
+log [Scrobble] Last.fm: 1 accepted, 0 ignored
 scrobbled 1, ignored 0
-submitted
-service idle
-service processing
-sent scrobbles Two
-queue changed
+lastfm: stopped, Connected as quietfox, 1 sent, 1 queued
+lastfm queue changed
 > counts
-pending 0, in flight 1, accepted 1
+pending 1, in flight 0, accepted 1
 > advance 5
 > file
-no file
+file Two
 
 == a refusal after the stop
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > stop
-service shutting down
-service shut down
+lastfm: stopped, Connected as quietfox, 1 queued
+librefm: stopped, Not connected
+listenbrainz: stopped, Not connected
+rocksky: stopped, Not connected
+tealfm: stopped, Not connected
+maloja: stopped, Not connected
+koito: stopped, Not connected
+pleroma: stopped, Not connected
+customlb: stopped, Not connected
+customgnufm: stopped, Not connected
 > refuse 3 | 11 | Service Offline
-service sleeping
-queue changed
+lastfm queue changed
 > advance 5
-service idle
-service processing
-sent scrobbles One
 > counts
-pending 0, in flight 1, accepted 0
+pending 1, in flight 0, accepted 0
 > file
 file One
 
 == a stop while it waits to try again
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > refuse 3 | 11 | Service Offline
-service sleeping
-queue changed
+log [Scrobble] Last.fm: will try again: Service Offline
+lastfm: sleeping, Service Offline, 1 queued
+lastfm queue changed
 > stop
-service shutting down
-service shut down
+lastfm: stopped, Connected as quietfox, 1 queued
+librefm: stopped, Not connected
+listenbrainz: stopped, Not connected
+rocksky: stopped, Not connected
+tealfm: stopped, Not connected
+maloja: stopped, Not connected
+koito: stopped, Not connected
+pleroma: stopped, Not connected
+customlb: stopped, Not connected
+customgnufm: stopped, Not connected
 > file
 file One
 > advance 10
 > process
 > queue Vela Norn | Two | 200 | 600
-queue changed
+lastfm queue changed
 > counts
 pending 2, in flight 0, accepted 0
 > sign-out
-service unauthenticated
 account signed out
 > start
 
 == a play at shutdown
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue-for-shutdown Vela Norn | One | 200 | 900
-queue changed
+lastfm queue changed
 > file
 file One
 > counts
@@ -786,62 +862,66 @@ pending 1, in flight 0, accepted 0
 > queue-for-shutdown Vela Norn | One | 200 | 900
 > queue-for-shutdown  | One | 200 | 900
 > stop
-service shutting down
-service shut down
+lastfm: stopped, Connected as quietfox, 1 queued
+librefm: stopped, Not connected
+listenbrainz: stopped, Not connected
+rocksky: stopped, Not connected
+tealfm: stopped, Not connected
+maloja: stopped, Not connected
+koito: stopped, Not connected
+pleroma: stopped, Not connected
+customlb: stopped, Not connected
+customgnufm: stopped, Not connected
 > file
 file One
 
 == a play at shutdown behind a batch
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > queue Vela Norn | One | 200 | 900
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
-queue changed
+lastfm queue changed
 > queue-for-shutdown Vela Norn | Two | 200 | 300
-queue changed
+lastfm queue changed
 > file
-file Two
+file One, Two
 
 == the limit of requests
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > times 750 | process
-service sleeping
 > queue Vela Norn | One | 200 | 900
-queue changed
-> advance 0.1
-> advance 0.1
-service idle
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles One
+lastfm queue changed
+> advance 0.1
+> advance 0.1
 > accept 3 | 1 | 0
+log [Scrobble] Last.fm: 1 accepted, 0 ignored
 scrobbled 1, ignored 0
-submitted
-service idle
-service sleeping
-queue changed
+lastfm: processing, Connected as quietfox, 1 sent
+lastfm: idle, Connected as quietfox, 1 sent
+lastfm queue changed
 > advance 0.2
-service idle
 
 == now playing
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > now-playing Vela Norn | Slow Tide | 200 | 0
 now playing Vela Norn - Slow Tide
-log [Scrobble] Sending Now Playing to API: Vela Norn - Slow Tide
 sent POST artist=Vela%20Norn&duration=200&method=track.updateNowPlaying&sk=k1&track=Slow%20Tide
 > raw 3
 POST https://ws.audioscrobbler.com/2.0/
@@ -849,30 +929,22 @@ Content-Type: application/x-www-form-urlencoded
 User-Agent: foo_scrobble_mac/1.0
 api_key=testkey&api_sig=f6d339742ceaf68d3602011ec6070dde&artist=Vela%20Norn&duration=200&format=json&method=track.updateNowPlaying&sk=k1&track=Slow%20Tide
 > answer 3 | {"nowplaying":{"artist":{"#text":"Vela Norn"},"track":{"#text":"Slow Tide"}}}
-log [Scrobble] Now Playing: success
 > now-playing Vela Norn | Slow Tide | 200 | 0
 now playing Vela Norn - Slow Tide
-log [Scrobble] Sending Now Playing to API: Vela Norn - Slow Tide
 sent POST artist=Vela%20Norn&duration=200&method=track.updateNowPlaying&sk=k1&track=Slow%20Tide
 > answer 4 | {}
 > now-playing Vela Norn | Slow Tide | 200 | 0
 now playing Vela Norn - Slow Tide
-log [Scrobble] Sending Now Playing to API: Vela Norn - Slow Tide
 sent POST artist=Vela%20Norn&duration=200&method=track.updateNowPlaying&sk=k1&track=Slow%20Tide
 > fail 5 | -1005 | The network connection was lost.
-log [Scrobble] Now Playing error: The network connection was lost.
 > now-playing Vela Norn | Slow Tide | 200 | 0
 now playing Vela Norn - Slow Tide
-log [Scrobble] Sending Now Playing to API: Vela Norn - Slow Tide
 sent POST artist=Vela%20Norn&duration=200&method=track.updateNowPlaying&sk=k1&track=Slow%20Tide
 > refuse 6 | 8 | Operation failed
-log [Scrobble] Now Playing error: Operation failed
 > now-playing Vela Norn | Slow Tide | 200 | 0
 now playing Vela Norn - Slow Tide
-log [Scrobble] Sending Now Playing to API: Vela Norn - Slow Tide
 sent POST artist=Vela%20Norn&duration=200&method=track.updateNowPlaying&sk=k1&track=Slow%20Tide
 > answer 7 | nonsense
-log [Scrobble] Now Playing error: The data couldn’t be read because it isn’t in the correct format.
 > clear-now-playing
 nothing playing
 > now-playing  | Slow Tide | 200 | 0
@@ -883,12 +955,10 @@ log [Scrobble] Now Playing: disabled in settings
 > set enable_now_playing | 1
 > now-playing Vela Norn | Slow Tide | 200 | 0
 now playing Vela Norn - Slow Tide
-log [Scrobble] Sending Now Playing to API: Vela Norn - Slow Tide
 sent POST artist=Vela%20Norn&duration=200&method=track.updateNowPlaying&sk=k1&track=Slow%20Tide
 > refuse 8 | 9 | Invalid session key
-log [Scrobble] Now Playing error: Invalid session key
-service unauthenticated
 account signed out
+lastfm: idle, Sign-in needed: Invalid session key
 > who
 user -, error -, link -, not signed in, stored
 
@@ -917,7 +987,6 @@ account waiting for approval
 account exchanging token
 sent POST method=auth.getSession&token=tok%201%26
 > answer 3 | {"session":{"name":"quietfox","key":"k9","subscriber":1}}
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k9
 sign-in succeeded
@@ -931,22 +1000,25 @@ user quietfox, error -, link -, signed in, stored lastfm_session=k9 lastfm_usern
 == signing in, and plays were waiting
 > saved 2
 > start
+lastfm: idle, Sign-in needed, 2 queued
 > sign-in
 account requesting token
+lastfm: idle, Connecting...
 sent POST method=auth.getToken
 > answer 1 | {"token":"tok1"}
 account waiting for approval
+lastfm: idle, Approve in the browser
 browser https://www.last.fm/api/auth/?api_key=testkey&token=tok1
 > advance 3
 account exchanging token
 sent POST method=auth.getSession&token=tok1
 > answer 2 | {"session":{"name":"quietfox","key":"k9","subscriber":0}}
-service idle
-service processing
-sent scrobbles Song1, Song2
 account signed in
 sent POST method=user.getInfo&sk=k9
 sign-in succeeded
+lastfm: idle, Connected as quietfox, 2 queued
+lastfm: processing, Connected as quietfox, 2 queued
+sent scrobbles Song1, Song2
 > counts
 pending 0, in flight 2, accepted 0
 
@@ -983,13 +1055,13 @@ account requesting token
 sent POST method=auth.getToken
 > answer 4 | <html>
 account error
-sign-in failed: 3840 The data couldn’t be read because it isn’t in the correct format.
+sign-in failed: 8 Unexpected reply from the server
 > who
-user -, error The data couldn’t be read because it isn’t in the correct format., link -, not signed in, stored
+user -, error Unexpected reply from the server, link -, not signed in, stored
 > cancel-sign-in
 account signed out
 > who
-user -, error The data couldn’t be read because it isn’t in the correct format., link -, not signed in, stored
+user -, error Unexpected reply from the server, link -, not signed in, stored
 
 == the session isn't given
 > sign-in
@@ -1018,10 +1090,9 @@ browser https://www.last.fm/api/auth/?api_key=testkey&token=tok2
 account exchanging token
 sent POST method=auth.getSession&token=tok2
 > answer 4 | {"session":{}}
-account error
-sign-in failed: 8 Invalid session response
+account waiting for approval
 > who
-user -, error Invalid session response, link -, not signed in, stored
+user -, error -, link -, not signed in, stored
 > sign-in
 account signed out
 account requesting token
@@ -1033,10 +1104,9 @@ browser https://www.last.fm/api/auth/?api_key=testkey&token=tok3
 account exchanging token
 sent POST method=auth.getSession&token=tok3
 > fail 6 | -1001 | The request timed out.
-account error
-sign-in failed: -1001 The request timed out.
+account waiting for approval
 > who
-user -, error The request timed out., link -, not signed in, stored
+user -, error -, link -, not signed in, stored
 
 == nobody approves
 > sign-in
@@ -1070,10 +1140,7 @@ sent POST method=auth.getToken
 > cancel-sign-in
 account signed out
 > answer 1 | {"token":"tok1"}
-account waiting for approval
-browser https://www.last.fm/api/auth/?api_key=testkey&token=tok1
 > cancel-sign-in
-account signed out
 > advance 10
 > sign-in
 account requesting token
@@ -1097,62 +1164,66 @@ account signed out
 account requesting token
 sent POST method=auth.getToken
 > answer 4 | {"token":"tok3"}
-account waiting for approval
-browser https://www.last.fm/api/auth/?api_key=testkey&token=tok3
 > answer 5 | {"token":"tok4"}
+account waiting for approval
 browser https://www.last.fm/api/auth/?api_key=testkey&token=tok4
 > advance 3
 account exchanging token
 sent POST method=auth.getSession&token=tok4
 
-== two tries to sign in: the timers of the first go on
+== two tries to sign in: the first ends
+> start
 > sign-in
 account requesting token
+lastfm: idle, Connecting...
 sent POST method=auth.getToken
 > sign-in
 account signed out
+lastfm: idle, Not connected
 account requesting token
+lastfm: idle, Connecting...
 sent POST method=auth.getToken
 > answer 1 | {"token":"tok1"}
-account waiting for approval
-browser https://www.last.fm/api/auth/?api_key=testkey&token=tok1
 > answer 2 | {"token":"tok2"}
+account waiting for approval
+lastfm: idle, Approve in the browser
 browser https://www.last.fm/api/auth/?api_key=testkey&token=tok2
 > advance 3
 account exchanging token
 sent POST method=auth.getSession&token=tok2
 > answer 3 | {"session":{"name":"quietfox","key":"k9","subscriber":0}}
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k9
 sign-in succeeded
+lastfm: idle, Connected as quietfox
 > advance 596
 > advance 1
-service unauthenticated
-account error
 > who
-user quietfox, error Authentication timed out. Please try again., link -, not signed in, stored lastfm_session=k9 lastfm_username=quietfox
+user quietfox, error -, link -, signed in, stored lastfm_session=k9 lastfm_username=quietfox
 > queue Vela Norn | One | 200 | 900
-queue changed
+lastfm: processing, Connected as quietfox, 1 queued
+sent scrobbles One
+lastfm queue changed
 
 == signing in again while signed in
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > sign-in
-service unauthenticated
 account requesting token
+lastfm: idle, Connecting...
 sent POST method=auth.getToken
 > cancel-sign-in
 account signed out
+lastfm: idle, Sign-in needed
 > who
 user quietfox, error -, link -, not signed in, stored lastfm_session=k1 lastfm_username=quietfox
 > process
 > queue Vela Norn | One | 200 | 900
-queue changed
+lastfm queue changed
 > sign-out
 > who
 user -, error -, link -, not signed in, stored
@@ -1529,15 +1600,15 @@ sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
 sent GET from=1803855600&limit=1&method=user.getRecentTracks&page=1&to=1803942000&user=quietfox
 > answer 2 | {}
 streak 0, 0 checked
-> advance 0
 sent GET from=1803769200&limit=1&method=user.getRecentTracks&page=1&to=1803855600&user=quietfox
+> advance 0
 
 == playback
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > track Vela Norn | Slow Tide | Low Water | Vela Norn & Co | 3/12 | 200.9
 log [Scrobble] on_playback_new_track called
@@ -1546,16 +1617,15 @@ log [Scrobble] New track: Vela Norn - Slow Tide (duration: 200s)
 > listen 2 | 99
 log [Scrobble] Sending Now Playing: Vela Norn - Slow Tide
 now playing Vela Norn - Slow Tide
-log [Scrobble] Sending Now Playing to API: Vela Norn - Slow Tide
 sent POST album=Low%20Water&albumArtist=Vela%20Norn%20%26%20Co&artist=Vela%20Norn&duration=200&method=track.updateNowPlaying&sk=k1&track=Slow%20Tide&trackNumber=3
 > pause 1
 > pause 0
 > listen 99 | 101
 > pause 1
 log [Scrobble] Finalizing on pause
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles Slow%20Tide
-queue changed
+lastfm queue changed
 > pause 0
 > raw 4
 POST https://ws.audioscrobbler.com/2.0/
@@ -1563,10 +1633,11 @@ Content-Type: application/x-www-form-urlencoded
 User-Agent: foo_scrobble_mac/1.0
 albumArtist%5B0%5D=Vela%20Norn%20%26%20Co&album%5B0%5D=Low%20Water&api_key=testkey&api_sig=78728a1294bc1a04ea0d962a497bbc16&artist%5B0%5D=Vela%20Norn&duration%5B0%5D=200&format=json&method=track.scrobble&sk=k1&timestamp%5B0%5D=1803902400&trackNumber%5B0%5D=3&track%5B0%5D=Slow%20Tide
 > accept 4 | 1 | 0
+log [Scrobble] Last.fm: 1 accepted, 0 ignored
 scrobbled 1, ignored 0
-submitted
-service idle
-queue changed
+lastfm: processing, Connected as quietfox, 1 sent
+lastfm: idle, Connected as quietfox, 1 sent
+lastfm queue changed
 > listen 101 | 110
 > stopped 2
 > track Ada Rook | Salt | - | - | - | 60
@@ -1575,16 +1646,15 @@ log [Scrobble] New track: Ada Rook - Salt (duration: 60s)
 > listen 0 | 40
 log [Scrobble] Sending Now Playing: Ada Rook - Salt
 now playing Ada Rook - Salt
-log [Scrobble] Sending Now Playing to API: Ada Rook - Salt
 sent POST artist=Ada%20Rook&duration=60&method=track.updateNowPlaying&sk=k1&track=Salt
 > stopped 2
 > track Ada Rook | Salt II | - | - | x | 60
 log [Scrobble] on_playback_new_track called
 log [Scrobble] Finalizing previous track
 log [Scrobble] New track: Ada Rook - Salt II (duration: 60s)
-service processing
+lastfm: processing, Connected as quietfox, 1 sent, 1 queued
 sent scrobbles Salt
-queue changed
+lastfm queue changed
 > raw 6
 POST https://ws.audioscrobbler.com/2.0/
 Content-Type: application/x-www-form-urlencoded
@@ -1593,7 +1663,6 @@ api_key=testkey&api_sig=65df62c9ec1dcbd0488244eda7658377&artist%5B0%5D=Ada%20Roo
 > listen 0 | 10
 log [Scrobble] Sending Now Playing: Ada Rook - Salt II
 now playing Ada Rook - Salt II
-log [Scrobble] Sending Now Playing to API: Ada Rook - Salt II
 sent POST artist=Ada%20Rook&duration=60&method=track.updateNowPlaying&sk=k1&track=Salt%20II
 > stopped 0
 nothing playing
@@ -1603,9 +1672,9 @@ pending 0, in flight 1, accepted 1
 == playback of what doesn't count
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > track - | Slow Tide | - | - | - | 200
 log [Scrobble] on_playback_new_track called
@@ -1635,7 +1704,6 @@ log [Scrobble] New track: Vela Norn - Slow Tide (duration: 200s)
 > listen 0 | 5
 log [Scrobble] Sending Now Playing: Vela Norn - Slow Tide
 now playing Vela Norn - Slow Tide
-log [Scrobble] Sending Now Playing to API: Vela Norn - Slow Tide
 sent POST artist=Vela%20Norn&duration=200&method=track.updateNowPlaying&sk=k1&track=Slow%20Tide
 > seek 150
 > listen 150 | 199
@@ -1647,9 +1715,9 @@ pending 0, in flight 0, accepted 0
 == playback with tags edited
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > track Vela Norn | Slwo Tide | - | - | - | 200
 log [Scrobble] on_playback_new_track called
@@ -1657,15 +1725,14 @@ log [Scrobble] New track: Vela Norn - Slwo Tide (duration: 200s)
 > listen 0 | 60
 log [Scrobble] Sending Now Playing: Vela Norn - Slwo Tide
 now playing Vela Norn - Slwo Tide
-log [Scrobble] Sending Now Playing to API: Vela Norn - Slwo Tide
 sent POST artist=Vela%20Norn&duration=200&method=track.updateNowPlaying&sk=k1&track=Slwo%20Tide
 > edited Vela Norn | Slow Tide | Low Water | - | 2 | 100
 > edited - | Nothing | - | - | - | 100
 > stopped 1
-service processing
+lastfm: processing, Connected as quietfox, 1 queued
 sent scrobbles Slow%20Tide
 nothing playing
-queue changed
+lastfm queue changed
 > raw 4
 POST https://ws.audioscrobbler.com/2.0/
 Content-Type: application/x-www-form-urlencoded
@@ -1679,9 +1746,9 @@ nothing playing
 == playback stops with foobar2000
 > account k1 | quietfox
 > start
-service idle
 account signed in
 sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
 sent POST method=user.getInfo&sk=k1
 > track Vela Norn | Slow Tide | Low Water | - | 1 | 200
 log [Scrobble] on_playback_new_track called
@@ -1689,15 +1756,22 @@ log [Scrobble] New track: Vela Norn - Slow Tide (duration: 200s)
 > listen 0 | 120
 log [Scrobble] Sending Now Playing: Vela Norn - Slow Tide
 now playing Vela Norn - Slow Tide
-log [Scrobble] Sending Now Playing to API: Vela Norn - Slow Tide
 sent POST album=Low%20Water&artist=Vela%20Norn&duration=200&method=track.updateNowPlaying&sk=k1&track=Slow%20Tide&trackNumber=1
 > stopped 3
 log [Scrobble] Saving scrobble at shutdown
-queue changed
+lastfm queue changed
 nothing playing
 > stop
-service shutting down
-service shut down
+lastfm: stopped, Connected as quietfox, 1 queued
+librefm: stopped, Not connected
+listenbrainz: stopped, Not connected
+rocksky: stopped, Not connected
+tealfm: stopped, Not connected
+maloja: stopped, Not connected
+koito: stopped, Not connected
+pleroma: stopped, Not connected
+customlb: stopped, Not connected
+customgnufm: stopped, Not connected
 > file
 file Slow Tide
 
@@ -1708,27 +1782,25 @@ log [Scrobble] on_playback_new_track called
 log [Scrobble] New track: Vela Norn - Slow Tide (duration: 200s)
 > listen 0 | 120
 log [Scrobble] Sending Now Playing: Vela Norn - Slow Tide
-log [Scrobble] Now Playing: not authenticated
 > stopped 1
 nothing playing
-queue changed
 > counts
-pending 1, in flight 0, accepted 0
+pending 0, in flight 0, accepted 0
 > sign-in
 account requesting token
+lastfm: idle, Connecting...
 sent POST method=auth.getToken
 > answer 1 | {"token":"tok1"}
 account waiting for approval
+lastfm: idle, Approve in the browser
 browser https://www.last.fm/api/auth/?api_key=testkey&token=tok1
 > advance 3
 account exchanging token
 sent POST method=auth.getSession&token=tok1
 > answer 2 | {"session":{"name":"quietfox","key":"k9","subscriber":0}}
-service idle
-service processing
-sent scrobbles Slow%20Tide
 account signed in
 sent POST method=user.getInfo&sk=k9
 sign-in succeeded
+lastfm: idle, Connected as quietfox
 > counts
-pending 0, in flight 1, accepted 0
+pending 0, in flight 0, accepted 0

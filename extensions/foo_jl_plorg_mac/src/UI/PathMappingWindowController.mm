@@ -6,6 +6,14 @@
 #import "PathMappingWindowController.h"
 #import <objc/runtime.h>
 
+#include "Bridge.h"
+#include "Services.h"
+#include "plorg/DriveScan.h"
+
+#include <optional>
+
+using namespace jl::plorg;
+
 static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
 
 @interface PathMappingWindowController () <NSWindowDelegate>
@@ -19,37 +27,34 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
 @property (nonatomic, strong) NSTextField *defaultMappingField;
 @property (nonatomic, strong) NSScrollView *scrollView;
 
-@property (nonatomic, copy) NSString *playlistsDir;  // Directory containing .fplite files
-@property (nonatomic, copy) NSString *themeFilePath; // Path to theme.fth for tree structure
-
-@property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *discoveredDrives;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSTextField *> *mappingFields;
-@property (nonatomic, strong) NSMutableArray<NSString *> *fpliteFiles;
-
-@property (nonatomic, assign) BOOL isScanning;
-@property (nonatomic, assign) BOOL shouldStop;
 @property (nonatomic, assign) BOOL didNotifyDelegate;
-@property (nonatomic, assign) NSInteger scannedCount;
-@property (nonatomic, assign) NSInteger totalCount;
 
 @end
 
-@implementation PathMappingWindowController
+@implementation PathMappingWindowController {
+    std::optional<DriveScan> _scan;
+    std::string _playlistsDir;
+}
 
 - (instancetype)init {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 500, 400)
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, drive_window::kSize.w, drive_window::kSize.h)
                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                      backing:NSBackingStoreBuffered
                                                        defer:NO];
-    window.title = @"Import Path Mapping";
+    window.title = @(drive_window::kTitle);
     [window center];
 
     self = [super initWithWindow:window];
     if (self) {
         window.delegate = self;
-        _discoveredDrives = [NSMutableDictionary dictionary];
         _mappingFields = [NSMutableDictionary dictionary];
-        _fpliteFiles = [NSMutableArray array];
+        __weak PathMappingWindowController *weakSelf = self;
+        _scan.emplace(DriveScan::Services{jl::makeFiles(), jl::makeExecutor()},
+                      DriveScan::View{[weakSelf](const std::string &drive, const std::string &folder) {
+                                          [weakSelf addMappingRowForDrive:jl::ns(drive) suggestion:jl::ns(folder)];
+                                      },
+                                      [weakSelf] { [weakSelf scanChanged]; }});
         [self setupUI];
     }
     return self;
@@ -60,7 +65,7 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
     contentView.wantsLayer = YES;
 
     // Title label
-    NSTextField *titleLabel = [NSTextField labelWithString:@"Scanning playlists for path mappings..."];
+    NSTextField *titleLabel = [NSTextField labelWithString:@(drive_window::kHeading)];
     titleLabel.font = [NSFont boldSystemFontOfSize:13];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:titleLabel];
@@ -75,19 +80,19 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
     [contentView addSubview:self.progressBar];
 
     // Status label
-    self.statusLabel = [NSTextField labelWithString:@"Preparing..."];
+    self.statusLabel = [NSTextField labelWithString:jl::ns(_scan->state().text)];
     self.statusLabel.font = [NSFont systemFontOfSize:11];
     self.statusLabel.textColor = [NSColor secondaryLabelColor];
     self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:self.statusLabel];
 
     // Stop button
-    self.stopButton = [NSButton buttonWithTitle:@"Stop Scan" target:self action:@selector(stopScan:)];
+    self.stopButton = [NSButton buttonWithTitle:@(drive_window::kStop) target:self action:@selector(stopScan:)];
     self.stopButton.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:self.stopButton];
 
     // Mappings section label
-    NSTextField *mappingsLabel = [NSTextField labelWithString:@"Drive Mappings:"];
+    NSTextField *mappingsLabel = [NSTextField labelWithString:@(drive_window::kDrives)];
     mappingsLabel.font = [NSFont boldSystemFontOfSize:12];
     mappingsLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:mappingsLabel];
@@ -116,23 +121,23 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
     [contentView addSubview:self.scrollView];
 
     // Default mapping section
-    NSTextField *defaultLabel = [NSTextField labelWithString:@"Default base path (for unmatched drives):"];
+    NSTextField *defaultLabel = [NSTextField labelWithString:@(drive_window::defaultLabel())];
     defaultLabel.font = [NSFont systemFontOfSize:11];
     defaultLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:defaultLabel];
 
     self.defaultMappingField = [[NSTextField alloc] init];
-    self.defaultMappingField.placeholderString = @"/Volumes/music";
-    self.defaultMappingField.stringValue = @"/Volumes/music";
+    self.defaultMappingField.placeholderString = jl::ns(defaultMusicFolder());
+    self.defaultMappingField.stringValue = jl::ns(defaultMusicFolder());
     self.defaultMappingField.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:self.defaultMappingField];
 
     // Buttons
-    self.cancelButton = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancel:)];
+    self.cancelButton = [NSButton buttonWithTitle:@(drive_window::kCancel) target:self action:@selector(cancel:)];
     self.cancelButton.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:self.cancelButton];
 
-    self.importButton = [NSButton buttonWithTitle:@"Import" target:self action:@selector(doImport:)];
+    self.importButton = [NSButton buttonWithTitle:@(drive_window::kImport) target:self action:@selector(doImport:)];
     self.importButton.bezelStyle = NSBezelStyleRounded;
     self.importButton.keyEquivalent = @"\r";
     self.importButton.enabled = NO;
@@ -186,181 +191,38 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
     ]];
 }
 
-- (void)beginScanningWithPlaylistsDir:(NSString *)playlistsDir themeFilePath:(NSString *)themeFilePath {
-    self.playlistsDir = playlistsDir;
-    self.themeFilePath = themeFilePath;
-
+- (void)beginScanningWithPlaylistsDir:(NSString *)playlistsDir {
+    _playlistsDir = jl::str(playlistsDir);
     [self.window makeKeyAndOrderFront:nil];
-    [self startScanning];
+    _scan->start(_playlistsDir);
 }
 
-- (void)startScanning {
-    self.isScanning = YES;
-    self.shouldStop = NO;
-    self.scannedCount = 0;
-    self.importButton.enabled = NO;
-    self.stopButton.title = @"Stop Scan";
-
-    // Find all .fplite files
-    __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
-
-        NSFileManager *fm = [NSFileManager defaultManager];
-        NSArray *contents = [fm contentsOfDirectoryAtPath:strongSelf.playlistsDir error:nil];
-
-        NSMutableArray<NSString *> *files = [NSMutableArray array];
-        for (NSString *file in contents) {
-            if ([file hasSuffix:@".fplite"]) {
-                [files addObject:[strongSelf.playlistsDir stringByAppendingPathComponent:file]];
-            }
-        }
-
-        NSInteger totalCount = files.count;
-        NSMutableDictionary<NSString *, NSString *> *drives = [NSMutableDictionary dictionary];
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) mainSelf = weakSelf;
-            if (!mainSelf) return;
-            mainSelf.progressBar.maxValue = totalCount;
-            mainSelf.statusLabel.stringValue = [NSString stringWithFormat:@"Found %ld playlist files", (long)totalCount];
-        });
-
-        // Scan each file for unique paths
-        NSInteger scanned = 0;
-        NSInteger lastReported = 0;
-        for (NSString *fplitePath in files) {
-            if (strongSelf.shouldStop) break;
-
-            @autoreleasepool {
-                [strongSelf scanFpliteFile:fplitePath intoDrives:drives];
-                scanned++;
-
-                if (scanned - lastReported >= 25 || scanned == totalCount) {
-                    lastReported = scanned;
-                    NSInteger scannedSnapshot = scanned;
-                    NSInteger drivesSnapshot = drives.count;
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        __strong typeof(weakSelf) mainSelf = weakSelf;
-                        if (!mainSelf) return;
-                        mainSelf.progressBar.doubleValue = scannedSnapshot;
-                        mainSelf.statusLabel.stringValue = [NSString stringWithFormat:@"Scanned %ld / %ld files, found %ld drives",
-                            (long)scannedSnapshot, (long)totalCount, (long)drivesSnapshot];
-                    });
-                }
-            }
-        }
-
-        NSInteger finalScanned = scanned;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) mainSelf = weakSelf;
-            if (!mainSelf) return;
-            mainSelf.fpliteFiles = files;
-            mainSelf.discoveredDrives = drives;
-            mainSelf.totalCount = totalCount;
-            mainSelf.scannedCount = finalScanned;
-            mainSelf.isScanning = NO;
-            mainSelf.importButton.enabled = YES;
-            mainSelf.stopButton.title = @"Rescan";
-            mainSelf.stopButton.enabled = YES;
-
-            if (mainSelf.shouldStop) {
-                mainSelf.statusLabel.stringValue = [NSString stringWithFormat:@"Scan stopped. Scanned %ld / %ld files, found %ld drives",
-                    (long)finalScanned, (long)totalCount, (long)drives.count];
-            } else {
-                mainSelf.statusLabel.stringValue = [NSString stringWithFormat:@"Scan complete. Found %ld drives in %ld playlists",
-                    (long)drives.count, (long)totalCount];
-            }
-        });
-    });
-}
-
-- (void)scanFpliteFile:(NSString *)path intoDrives:(NSMutableDictionary<NSString *, NSString *> *)drives {
-    NSString *content = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
-    if (!content) return;
-
-    NSArray *lines = [content componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
-
-    for (NSString *line in lines) {
-        if (line.length == 0) continue;
-
-        NSString *filePath = line;
-
-        // Handle file:// URLs
-        if ([filePath hasPrefix:@"file://"]) {
-            filePath = [filePath substringFromIndex:7];
-            filePath = [filePath stringByRemovingPercentEncoding];
-        }
-
-        // Extract drive letter or network path
-        NSString *driveKey = nil;
-
-        if (filePath.length > 2 && [filePath characterAtIndex:1] == ':') {
-            // Windows drive letter (e.g., "A:\")
-            driveKey = [[filePath substringToIndex:2] uppercaseString];
-        } else if ([filePath hasPrefix:@"\\\\"]) {
-            // UNC network path (e.g., "\\server\share")
-            NSRange secondSlash = [filePath rangeOfString:@"\\" options:0 range:NSMakeRange(2, filePath.length - 2)];
-            if (secondSlash.location != NSNotFound) {
-                NSRange thirdSlash = [filePath rangeOfString:@"\\" options:0 range:NSMakeRange(secondSlash.location + 1, filePath.length - secondSlash.location - 1)];
-                if (thirdSlash.location != NSNotFound) {
-                    driveKey = [filePath substringToIndex:thirdSlash.location];
-                } else {
-                    driveKey = filePath;
-                }
-            }
-        } else if ([filePath hasPrefix:@"//"]) {
-            // Unix-style network path
-            NSArray *components = [filePath pathComponents];
-            if (components.count >= 3) {
-                driveKey = [NSString stringWithFormat:@"//%@/%@", components[1], components[2]];
-            }
-        }
-
-        if (driveKey && !drives[driveKey]) {
-            // Suggest a default mapping
-            NSString *suggestion = @"";
-            if (driveKey.length == 2 && [driveKey characterAtIndex:1] == ':') {
-                // Drive letter - suggest /Volumes/drivename or common mapping
-                NSString *letter = [[driveKey substringToIndex:1] lowercaseString];
-                if ([letter isEqualToString:@"a"]) {
-                    suggestion = @"/Volumes/music";
-                } else if ([letter isEqualToString:@"c"]) {
-                    suggestion = @"";  // Usually not needed
-                } else {
-                    suggestion = [NSString stringWithFormat:@"/Volumes/%@", letter];
-                }
-            }
-
-            drives[driveKey] = suggestion;
-
-            __weak typeof(self) weakSelf = self;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf addMappingRowForDrive:driveKey suggestion:suggestion];
-            });
-        }
-    }
+- (void)scanChanged {
+    const DriveScan::State &state = _scan->state();
+    if (!state.running || state.total > 0) self.progressBar.maxValue = state.total;
+    self.progressBar.doubleValue = state.scanned;
+    self.statusLabel.stringValue = jl::ns(state.text);
+    self.importButton.enabled = !state.running;
+    self.stopButton.title = state.running ? @(drive_window::kStop) : @(drive_window::kRescan);
+    self.stopButton.enabled = !state.stopping;
 }
 
 - (void)addMappingRowForDrive:(NSString *)drive suggestion:(NSString *)suggestion {
-    if (self.mappingFields[drive]) return;  // Already added
-
     NSStackView *row = [[NSStackView alloc] init];
     row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     row.spacing = 8;
     row.alignment = NSLayoutAttributeCenterY;
 
-    NSTextField *driveLabel = [NSTextField labelWithString:[NSString stringWithFormat:@"%@ ->", drive]];
+    NSTextField *driveLabel = [NSTextField labelWithString:jl::ns(drive_window::driveLabel(jl::str(drive)))];
     driveLabel.font = [NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightRegular];
     [driveLabel setContentHuggingPriority:NSLayoutPriorityDefaultHigh forOrientation:NSLayoutConstraintOrientationHorizontal];
 
     NSTextField *pathField = [[NSTextField alloc] init];
     pathField.stringValue = suggestion;
-    pathField.placeholderString = @"/Volumes/...";
+    pathField.placeholderString = @(drive_window::folderPrompt());
     [pathField setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
 
-    NSButton *browseButton = [NSButton buttonWithTitle:@"..." target:self action:@selector(browseForPath:)];
+    NSButton *browseButton = [NSButton buttonWithTitle:@(drive_window::kChoose) target:self action:@selector(browseForPath:)];
     objc_setAssociatedObject(browseButton, kDriveKeyAssocKey, drive, OBJC_ASSOCIATION_COPY_NONATOMIC);
 
     [row addArrangedSubview:driveLabel];
@@ -385,7 +247,7 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
     panel.canChooseFiles = NO;
     panel.canChooseDirectories = YES;
     panel.allowsMultipleSelection = NO;
-    panel.message = [NSString stringWithFormat:@"Select folder to map %@ to:", driveKey];
+    panel.message = jl::ns(drive_window::chooseMessage(jl::str(driveKey)));
 
     if ([panel runModal] == NSModalResponseOK) {
         field.stringValue = panel.URL.path;
@@ -393,17 +255,12 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
 }
 
 - (void)stopScan:(id)sender {
-    if (self.isScanning) {
-        self.shouldStop = YES;
-        self.stopButton.enabled = NO;
-    } else {
-        // Rescan
-        [self startScanning];
-    }
+    if (_scan->state().running) _scan->stop();
+    else _scan->start(_playlistsDir);
 }
 
 - (void)cancel:(id)sender {
-    self.shouldStop = YES;
+    _scan->stop();
     BOOL shouldNotify = !self.didNotifyDelegate;
     self.didNotifyDelegate = YES;
     [self.window close];
@@ -413,20 +270,14 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
 }
 
 - (void)doImport:(id)sender {
-    // Collect all mappings
-    NSMutableDictionary<NSString *, NSString *> *mappings = [NSMutableDictionary dictionary];
     for (NSString *drive in self.mappingFields) {
-        NSTextField *field = self.mappingFields[drive];
-        if (field.stringValue.length > 0) {
-            mappings[drive] = field.stringValue;
-        }
+        _scan->setFolder(jl::str(drive), jl::str(self.mappingFields[drive].stringValue));
     }
-
-    NSString *defaultMapping = self.defaultMappingField.stringValue;
+    const FolderMapping mapping = _scan->mapping(jl::str(self.defaultMappingField.stringValue));
 
     self.didNotifyDelegate = YES;
     [self.window close];
-    [self.delegate pathMappingDidComplete:self mappings:mappings defaultMapping:defaultMapping];
+    [self.delegate pathMappingDidComplete:self mapping:mapping];
 }
 
 #pragma mark - NSWindowDelegate
@@ -434,7 +285,7 @@ static void *kDriveKeyAssocKey = &kDriveKeyAssocKey;
 - (void)windowWillClose:(NSNotification *)notification {
     if (self.didNotifyDelegate) return;
     self.didNotifyDelegate = YES;
-    self.shouldStop = YES;
+    _scan->stop();
     [self.delegate pathMappingDidCancel:self];
 }
 

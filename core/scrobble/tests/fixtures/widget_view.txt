@@ -1,0 +1,3302 @@
+# Recorded once. See tests/WidgetScript.h.
+== nothing yet
+> draw
+text 59.38,141.88 13 secondary: Loading...
+> map 200 300 40
+.....
+.....
+.....
+.....
+.....
+.....
+.....
+.....
+> right 20 30
+context menu 20,30
+== signed out
+> size 260 200
+> state signed-out
+> user vela
+> albums 4
+> draw
+text 32.5,91.88 13 secondary: Not signed in to Last.fm
+> map 260 200 40
+.......
+.......
+.......
+.......
+.......
+== charts as a grid
+> size 420 360
+> state ready
+> user vela
+> picture 1
+> albums 10
+> today 7
+> updated 1
+> streak 15 0 0
+> queued 2
+> draw
+clip 8,8 28x28
+image 8,8 28x28 of 0,0 0x0
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+image 144.67,315.33 130.67x130.67 of 60,0 200x200
+fill 146.67,317.33 11.62x13.25 grey 0/0.6
+text 149.67,318.33 9 bold grey 1/1: 8
+text 285.33,339.33 122.67x102.67 10 centred secondary: Glass
+fill 283.33,317.33 11.62x13.25 grey 0/0.6
+text 286.33,318.33 9 bold grey 1/1: 9
+image 8,452 130.67x130.67 of 0,80 100x100
+fill 10,454 17.25x13.25 grey 0/0.6
+text 13,455 9 bold grey 1/1: 10
+text 8,332 404x14 10 tertiary: 15 day streak | 7 scrobbles today | 2 queued
+text 330.75,332 81.25x14 10 tertiary: Updated 14:32
+> map 420 360 13
+.................................
+.......1111122222233333....*.$@@.
+.......1111122222233333....*.$@@.
+.................................
+.<<aaaaaaaa.bbbbbbbbbbcccccccc>>.
+.<<aaaaaaaa.bbbbbbbbbbcccccccc>>.
+.<<aaaaaaaa.bbbbbbbbbbcccccccc>>.
+.<<aaaaaaaa.bbbbbbbbbbcccccccc>>.
+.<<aaaaaaaa.bbbbbbbbbbcccccccc>>.
+.<<aaaaaaaa.bbbbbbbbbbcccccccc>>.
+.<<aaaaaaaa.bbbbbbbbbbcccccccc>>.
+.<<aaaaaaaa.bbbbbbbbbbcccccccc>>.
+.<<aaaaaaaa.bbbbbbbbbbcccccccc>>.
+.<<aaaaaaaa.bbbbbbbbbbcccccccc>>.
+.<<dddddddd.eeeeeeeeeeffffffff>>.
+.<<dddddddd.eeeeeeeeeeffffffff>>.
+.<<dddddddd.eeeeeeeeeeffffffff>>.
+.<<dddddddd.eeeeeeeeeeffffffff>>.
+.<<dddddddd.eeeeeeeeeeffffffff>>.
+.<<dddddddd.eeeeeeeeeeffffffff>>.
+.<<dddddddd.eeeeeeeeeeffffffff>>.
+.<<dddddddd.eeeeeeeeeeffffffff>>.
+.<<dddddddd.eeeeeeeeeeffffffff>>.
+.<<dddddddd.eeeeeeeeeeffffffff>>.
+.<<...........................>>.
+.gggggggggg.hhhhhhhhhhiiiiiiiiii.
+.gggggggggg.hhhhhhhhhhiiiiiiiiii.
+.gggggggggg.hhhhhhhhhhiiiiiiiiii.
+> late-picture 1
+> draw
+clip 8,8 28x28
+image 8,8 28x28 of 0,0 0x0
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+image 144.67,42 130.67x130.67 of 0,0 300x300
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+image 144.67,315.33 130.67x130.67 of 60,0 200x200
+fill 146.67,317.33 11.62x13.25 grey 0/0.6
+text 149.67,318.33 9 bold grey 1/1: 8
+text 285.33,339.33 122.67x102.67 10 centred secondary: Glass
+fill 283.33,317.33 11.62x13.25 grey 0/0.6
+text 286.33,318.33 9 bold grey 1/1: 9
+image 8,452 130.67x130.67 of 0,80 100x100
+fill 10,454 17.25x13.25 grey 0/0.6
+text 13,455 9 bold grey 1/1: 10
+text 8,332 404x14 10 tertiary: 15 day streak | 7 scrobbles today | 2 queued
+text 330.75,332 81.25x14 10 tertiary: Updated 14:32
+== grid with the mouse over it
+> size 420 360
+> state ready
+> user vela
+> albums 7
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+> enter
+> arrows 0.8
+> move 200 100
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+shade 24,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 18.67,175 10.67x16 2.5 round grey 1/0.45
+shade 396,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 390.67,175 10.67x16 2.5 round grey 1/0.45
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 160,176.67 100x51.5 grey 0.15/0.95
+line 160,176.67 100x51.5 1 grey 0.3/1
+text 168,182.67 84x13.75 11 semibold grey 1/1: Glass
+text 168,198.42 84x12.5 10 grey 0.85/1: Kožich
+text 168,212.92 84x11.25 9 grey 0.7/1: 126 plays
+> move 201 100
+> move 80 60
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+shade 24,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 18.67,175 10.67x16 2.5 round grey 1/0.45
+shade 396,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 390.67,175 10.67x16 2.5 round grey 1/0.45
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 23.33,176.67 100x51.5 grey 0.15/0.95
+line 23.33,176.67 100x51.5 1 grey 0.3/1
+text 31.33,182.67 84x13.75 11 semibold grey 1/1: Slow Tide
+text 31.33,198.42 84x12.5 10 grey 0.85/1: Vela Norn
+text 31.33,212.92 84x11.25 9 grey 0.7/1: 137 plays
+> move 414 100
+redraw
+> move 409 100
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+shade 24,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 18.67,175 10.67x16 2.5 round grey 1/0.45
+shade 396,183 24 0 grey 0/0.39 0.5 grey 0/0.2 1 grey 0/0
+line 390.67,175 10.67x16 2.5 round grey 1/0.56
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 294.92,176.67 103.5x51.5 grey 0.15/0.95
+line 294.92,176.67 103.5x51.5 1 grey 0.3/1
+text 302.92,182.67 87.5x13.75 11 semibold grey 1/1: Břehy
+text 302.92,198.42 87.5x12.5 10 grey 0.85/1: Unknown Artist
+text 302.92,212.92 87.5x11.25 9 grey 0.7/1: 115 plays
+> move 20 20
+redraw
+> move 380 20
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+shade 24,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 18.67,175 10.67x16 2.5 round grey 1/0.45
+shade 396,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 390.67,175 10.67x16 2.5 round grey 1/0.45
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+> move 355 20
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+shade 24,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 18.67,175 10.67x16 2.5 round grey 1/0.45
+shade 396,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 390.67,175 10.67x16 2.5 round grey 1/0.45
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+> move 350 20
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+shade 24,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 18.67,175 10.67x16 2.5 round grey 1/0.45
+shade 396,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 390.67,175 10.67x16 2.5 round grey 1/0.45
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+> move 110 20
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.2
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round accent
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+shade 24,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 18.67,175 10.67x16 2.5 round grey 1/0.45
+shade 396,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 390.67,175 10.67x16 2.5 round grey 1/0.45
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+> move 185 20
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.2
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round accent
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+shade 24,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 18.67,175 10.67x16 2.5 round grey 1/0.45
+shade 396,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 390.67,175 10.67x16 2.5 round grey 1/0.45
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+> move 260 20
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.2
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round accent
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+shade 24,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 18.67,175 10.67x16 2.5 round grey 1/0.45
+shade 396,183 24 0 grey 0/0.28 0.5 grey 0/0.14 1 grey 0/0
+line 390.67,175 10.67x16 2.5 round grey 1/0.45
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+> leave
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+== tooltips
+> size 320 420
+> state ready
+> user vela
+> albums 10
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 295,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 304x342
+image 8,42 97.33x97.33 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 115.33,66 89.33x69.33 10 centred secondary: Glass
+fill 113.33,44 11.62x13.25 grey 0/0.6
+text 116.33,45 9 bold grey 1/1: 2
+image 214.67,42 97.33x97.33 of 60,0 200x200
+fill 216.67,44 11.62x13.25 grey 0/0.6
+text 219.67,45 9 bold grey 1/1: 3
+text 12,169.33 89.33x69.33 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,147.33 11.62x13.25 grey 0/0.6
+text 13,148.33 9 bold grey 1/1: 4
+image 111.33,145.33 97.33x97.33 of 0,80 100x100
+fill 113.33,147.33 11.62x13.25 grey 0/0.6
+text 116.33,148.33 9 bold grey 1/1: 5
+image 214.67,145.33 97.33x97.33 of 0,0 300x300
+fill 216.67,147.33 11.62x13.25 grey 0/0.6
+text 219.67,148.33 9 bold grey 1/1: 6
+text 12,272.67 89.33x69.33 10 centred secondary: 7
+fill 10,250.67 11.62x13.25 grey 0/0.6
+text 13,251.67 9 bold grey 1/1: 0
+image 111.33,248.67 97.33x97.33 of 60,0 200x200
+fill 113.33,250.67 11.62x13.25 grey 0/0.6
+text 116.33,251.67 9 bold grey 1/1: 8
+text 218.67,272.67 89.33x69.33 10 centred secondary: Glass
+fill 216.67,250.67 11.62x13.25 grey 0/0.6
+text 219.67,251.67 9 bold grey 1/1: 9
+image 8,352 97.33x97.33 of 0,80 100x100
+fill 10,354 17.25x13.25 grey 0/0.6
+text 13,355 9 bold grey 1/1: 10
+text 8,392 304x14 10 tertiary: 0 scrobbles today
+> move 60 70
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 295,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 304x342
+image 8,42 97.33x97.33 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 115.33,66 89.33x69.33 10 centred secondary: Glass
+fill 113.33,44 11.62x13.25 grey 0/0.6
+text 116.33,45 9 bold grey 1/1: 2
+image 214.67,42 97.33x97.33 of 60,0 200x200
+fill 216.67,44 11.62x13.25 grey 0/0.6
+text 219.67,45 9 bold grey 1/1: 3
+text 12,169.33 89.33x69.33 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,147.33 11.62x13.25 grey 0/0.6
+text 13,148.33 9 bold grey 1/1: 4
+image 111.33,145.33 97.33x97.33 of 0,80 100x100
+fill 113.33,147.33 11.62x13.25 grey 0/0.6
+text 116.33,148.33 9 bold grey 1/1: 5
+image 214.67,145.33 97.33x97.33 of 0,0 300x300
+fill 216.67,147.33 11.62x13.25 grey 0/0.6
+text 219.67,148.33 9 bold grey 1/1: 6
+text 12,272.67 89.33x69.33 10 centred secondary: 7
+fill 10,250.67 11.62x13.25 grey 0/0.6
+text 13,251.67 9 bold grey 1/1: 0
+image 111.33,248.67 97.33x97.33 of 60,0 200x200
+fill 113.33,250.67 11.62x13.25 grey 0/0.6
+text 116.33,251.67 9 bold grey 1/1: 8
+text 218.67,272.67 89.33x69.33 10 centred secondary: Glass
+fill 216.67,250.67 11.62x13.25 grey 0/0.6
+text 219.67,251.67 9 bold grey 1/1: 9
+image 8,352 97.33x97.33 of 0,80 100x100
+fill 10,354 17.25x13.25 grey 0/0.6
+text 13,355 9 bold grey 1/1: 10
+text 8,392 304x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 8,143.33 100x51.5 grey 0.15/0.95
+line 8,143.33 100x51.5 1 grey 0.3/1
+text 16,149.33 84x13.75 11 semibold grey 1/1: Slow Tide
+text 16,165.08 84x12.5 10 grey 0.85/1: Vela Norn
+text 16,179.58 84x11.25 9 grey 0.7/1: 137 plays
+> move 160 80
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 295,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 304x342
+image 8,42 97.33x97.33 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 115.33,66 89.33x69.33 10 centred secondary: Glass
+fill 113.33,44 11.62x13.25 grey 0/0.6
+text 116.33,45 9 bold grey 1/1: 2
+image 214.67,42 97.33x97.33 of 60,0 200x200
+fill 216.67,44 11.62x13.25 grey 0/0.6
+text 219.67,45 9 bold grey 1/1: 3
+text 12,169.33 89.33x69.33 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,147.33 11.62x13.25 grey 0/0.6
+text 13,148.33 9 bold grey 1/1: 4
+image 111.33,145.33 97.33x97.33 of 0,80 100x100
+fill 113.33,147.33 11.62x13.25 grey 0/0.6
+text 116.33,148.33 9 bold grey 1/1: 5
+image 214.67,145.33 97.33x97.33 of 0,0 300x300
+fill 216.67,147.33 11.62x13.25 grey 0/0.6
+text 219.67,148.33 9 bold grey 1/1: 6
+text 12,272.67 89.33x69.33 10 centred secondary: 7
+fill 10,250.67 11.62x13.25 grey 0/0.6
+text 13,251.67 9 bold grey 1/1: 0
+image 111.33,248.67 97.33x97.33 of 60,0 200x200
+fill 113.33,250.67 11.62x13.25 grey 0/0.6
+text 116.33,251.67 9 bold grey 1/1: 8
+text 218.67,272.67 89.33x69.33 10 centred secondary: Glass
+fill 216.67,250.67 11.62x13.25 grey 0/0.6
+text 219.67,251.67 9 bold grey 1/1: 9
+image 8,352 97.33x97.33 of 0,80 100x100
+fill 10,354 17.25x13.25 grey 0/0.6
+text 13,355 9 bold grey 1/1: 10
+text 8,392 304x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 110,143.33 100x51.5 grey 0.15/0.95
+line 110,143.33 100x51.5 1 grey 0.3/1
+text 118,149.33 84x13.75 11 semibold grey 1/1: Glass
+text 118,165.08 84x12.5 10 grey 0.85/1: Kožich
+text 118,179.58 84x11.25 9 grey 0.7/1: 126 plays
+> move 60 200
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 295,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 304x342
+image 8,42 97.33x97.33 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 115.33,66 89.33x69.33 10 centred secondary: Glass
+fill 113.33,44 11.62x13.25 grey 0/0.6
+text 116.33,45 9 bold grey 1/1: 2
+image 214.67,42 97.33x97.33 of 60,0 200x200
+fill 216.67,44 11.62x13.25 grey 0/0.6
+text 219.67,45 9 bold grey 1/1: 3
+text 12,169.33 89.33x69.33 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,147.33 11.62x13.25 grey 0/0.6
+text 13,148.33 9 bold grey 1/1: 4
+image 111.33,145.33 97.33x97.33 of 0,80 100x100
+fill 113.33,147.33 11.62x13.25 grey 0/0.6
+text 116.33,148.33 9 bold grey 1/1: 5
+image 214.67,145.33 97.33x97.33 of 0,0 300x300
+fill 216.67,147.33 11.62x13.25 grey 0/0.6
+text 219.67,148.33 9 bold grey 1/1: 6
+text 12,272.67 89.33x69.33 10 centred secondary: 7
+fill 10,250.67 11.62x13.25 grey 0/0.6
+text 13,251.67 9 bold grey 1/1: 0
+image 111.33,248.67 97.33x97.33 of 60,0 200x200
+fill 113.33,250.67 11.62x13.25 grey 0/0.6
+text 116.33,251.67 9 bold grey 1/1: 8
+text 218.67,272.67 89.33x69.33 10 centred secondary: Glass
+fill 216.67,250.67 11.62x13.25 grey 0/0.6
+text 219.67,251.67 9 bold grey 1/1: 9
+image 8,352 97.33x97.33 of 0,80 100x100
+fill 10,354 17.25x13.25 grey 0/0.6
+text 13,355 9 bold grey 1/1: 10
+text 8,392 304x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 8,246.67 250x51.5 grey 0.15/0.95
+line 8,246.67 250x51.5 1 grey 0.3/1
+text 16,252.67 234x13.75 11 semibold grey 1/1: A Rather Long Name That Has to Go Over Several Lines
+text 16,268.42 234x12.5 10 grey 0.85/1: The Quite Extraordinarily Long Orchestra of Lower Something
+text 16,282.92 234x11.25 9 grey 0.7/1: 104 plays
+> move 160 330
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 295,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 304x342
+image 8,42 97.33x97.33 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 115.33,66 89.33x69.33 10 centred secondary: Glass
+fill 113.33,44 11.62x13.25 grey 0/0.6
+text 116.33,45 9 bold grey 1/1: 2
+image 214.67,42 97.33x97.33 of 60,0 200x200
+fill 216.67,44 11.62x13.25 grey 0/0.6
+text 219.67,45 9 bold grey 1/1: 3
+text 12,169.33 89.33x69.33 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,147.33 11.62x13.25 grey 0/0.6
+text 13,148.33 9 bold grey 1/1: 4
+image 111.33,145.33 97.33x97.33 of 0,80 100x100
+fill 113.33,147.33 11.62x13.25 grey 0/0.6
+text 116.33,148.33 9 bold grey 1/1: 5
+image 214.67,145.33 97.33x97.33 of 0,0 300x300
+fill 216.67,147.33 11.62x13.25 grey 0/0.6
+text 219.67,148.33 9 bold grey 1/1: 6
+text 12,272.67 89.33x69.33 10 centred secondary: 7
+fill 10,250.67 11.62x13.25 grey 0/0.6
+text 13,251.67 9 bold grey 1/1: 0
+image 111.33,248.67 97.33x97.33 of 60,0 200x200
+fill 113.33,250.67 11.62x13.25 grey 0/0.6
+text 116.33,251.67 9 bold grey 1/1: 8
+text 218.67,272.67 89.33x69.33 10 centred secondary: Glass
+fill 216.67,250.67 11.62x13.25 grey 0/0.6
+text 219.67,251.67 9 bold grey 1/1: 9
+image 8,352 97.33x97.33 of 0,80 100x100
+fill 10,354 17.25x13.25 grey 0/0.6
+text 13,355 9 bold grey 1/1: 10
+text 8,392 304x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 35,350 250x51.5 grey 0.15/0.95
+line 35,350 250x51.5 1 grey 0.3/1
+text 43,356 234x13.75 11 semibold grey 1/1: Slow Tide
+text 43,371.75 234x12.5 10 grey 0.85/1: The Quite Extraordinarily Long Orchestra of Lower Something
+text 43,386.25 234x11.25 9 grey 0.7/1: 60 plays
+> albums 1
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 295,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 304x342
+image 8,42 97.33x97.33 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 8,392 304x14 10 tertiary: 0 scrobbles today
+> albums 0
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 295,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 304x342
+text 8,392 304x14 10 tertiary: 0 scrobbles today
+== tooltip at the bottom and in bubbles
+> size 520 300
+> state ready
+> user vela
+> style bubbles
+> albums 10
+> draw
+fill 8,8 28x28 tertiary
+fill 131.12,12 69.25x20 grey 0.5/0.12
+text 139.12,15.12 11 medium text: Charts
+line 184.38,20 8x4 1.2 round secondary
+fill 204.38,12 69.25x20 grey 0.5/0.12
+text 212.38,15.12 11 medium text: Weekly
+line 257.62,20 8x4 1.2 round secondary
+fill 277.62,12 69.25x20 grey 0.5/0.12
+text 285.62,15.12 11 medium text: Albums
+line 330.88,20 8x4 1.2 round secondary
+line 495,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 504x222
+clip 269.52,48.15 95.33x95.33
+image 269.52,48.15 95.33x95.33 of 0,0 300x300
+line 269.52,48.15 95.33x95.33 1 grey 0.5/0.2
+fill 237.58,165.3 79.96x79.96 tertiary
+text 249.57,189.29 55.98x31.99 10 centred secondary: Glass
+line 237.58,165.3 79.96x79.96 1 grey 0.5/0.2
+clip 180.83,157.17 58.43x58.43
+image 180.83,157.17 58.43x58.43 of 60,0 200x200
+line 180.83,157.17 58.43x58.43 1 grey 0.5/0.2
+fill 155.15,107.71 55.37x55.37 tertiary
+text 163.45,124.32 38.76x22.15 8 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+line 155.15,107.71 55.37x55.37 1 grey 0.5/0.2
+clip 189.09,71.19 44.27x44.27
+image 189.09,71.19 44.27x44.27 of 0,80 100x100
+line 189.09,71.19 44.27x44.27 1 grey 0.5/0.2
+clip 231.18,57.3 39.96x39.96
+image 231.18,57.3 39.96x39.96 of 0,0 300x300
+line 231.18,57.3 39.96x39.96 1 grey 0.5/0.2
+fill 234.47,98.14 37.52x37.52 tertiary
+text 240.1,109.4 26.26x15.01 8 centred secondary: 7
+line 234.47,98.14 37.52x37.52 1 grey 0.5/0.2
+clip 257.69,129.36 35.08x35.08
+image 257.69,129.36 35.08x35.08 of 60,0 200x200
+line 257.69,129.36 35.08x35.08 1 grey 0.5/0.2
+fill 223.79,134.22 33.21x33.21 tertiary
+text 228.77,144.18 23.25x13.28 8 centred secondary: Glass
+line 223.79,134.22 33.21x33.21 1 grey 0.5/0.2
+clip 210.49,114.44 24.6x24.6
+image 210.49,114.44 24.6x24.6 of 0,80 100x100
+line 210.49,114.44 24.6x24.6 1 grey 0.5/0.2
+text 8,272 504x14 10 tertiary: 0 scrobbles today
+> map 520 300 17
+...............................
+........1111222223333.....**$@@
+...............................
+.<<.............aaaaaa.......>>
+.<<...........ffaaaaaa.......>>
+.<<.........eeffaaaaaa.......>>
+.<<.........eeggaaaaaa.......>>
+.<<.......dddjggaaaaaa.......>>
+.<<.......dddjiiaaaaaa.......>>
+.<<.......ddd.iihh...........>>
+.<<........cccbbbbb..........>>
+.<<........cccbbbbb..........>>
+.<<........cccbbbbb..........>>
+.<<...........bbbbb..........>>
+.<<...........bbbbb..........>>
+.<<..........................>>
+...............................
+...............................
+> move 380 100
+> draw
+fill 8,8 28x28 tertiary
+fill 131.12,12 69.25x20 grey 0.5/0.12
+text 139.12,15.12 11 medium text: Charts
+line 184.38,20 8x4 1.2 round secondary
+fill 204.38,12 69.25x20 grey 0.5/0.12
+text 212.38,15.12 11 medium text: Weekly
+line 257.62,20 8x4 1.2 round secondary
+fill 277.62,12 69.25x20 grey 0.5/0.12
+text 285.62,15.12 11 medium text: Albums
+line 330.88,20 8x4 1.2 round secondary
+line 495,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 504x222
+clip 269.52,48.15 95.33x95.33
+image 269.52,48.15 95.33x95.33 of 0,0 300x300
+line 269.52,48.15 95.33x95.33 1 grey 0.5/0.2
+fill 237.58,165.3 79.96x79.96 tertiary
+text 249.57,189.29 55.98x31.99 10 centred secondary: Glass
+line 237.58,165.3 79.96x79.96 1 grey 0.5/0.2
+clip 180.83,157.17 58.43x58.43
+image 180.83,157.17 58.43x58.43 of 60,0 200x200
+line 180.83,157.17 58.43x58.43 1 grey 0.5/0.2
+fill 155.15,107.71 55.37x55.37 tertiary
+text 163.45,124.32 38.76x22.15 8 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+line 155.15,107.71 55.37x55.37 1 grey 0.5/0.2
+clip 189.09,71.19 44.27x44.27
+image 189.09,71.19 44.27x44.27 of 0,80 100x100
+line 189.09,71.19 44.27x44.27 1 grey 0.5/0.2
+clip 231.18,57.3 39.96x39.96
+image 231.18,57.3 39.96x39.96 of 0,0 300x300
+line 231.18,57.3 39.96x39.96 1 grey 0.5/0.2
+fill 234.47,98.14 37.52x37.52 tertiary
+text 240.1,109.4 26.26x15.01 8 centred secondary: 7
+line 234.47,98.14 37.52x37.52 1 grey 0.5/0.2
+clip 257.69,129.36 35.08x35.08
+image 257.69,129.36 35.08x35.08 of 60,0 200x200
+line 257.69,129.36 35.08x35.08 1 grey 0.5/0.2
+fill 223.79,134.22 33.21x33.21 tertiary
+text 228.77,144.18 23.25x13.28 8 centred secondary: Glass
+line 223.79,134.22 33.21x33.21 1 grey 0.5/0.2
+clip 210.49,114.44 24.6x24.6
+image 210.49,114.44 24.6x24.6 of 0,80 100x100
+line 210.49,114.44 24.6x24.6 1 grey 0.5/0.2
+text 8,272 504x14 10 tertiary: 0 scrobbles today
+> move 260 220
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 131.12,12 69.25x20 grey 0.5/0.12
+text 139.12,15.12 11 medium text: Charts
+line 184.38,20 8x4 1.2 round secondary
+fill 204.38,12 69.25x20 grey 0.5/0.12
+text 212.38,15.12 11 medium text: Weekly
+line 257.62,20 8x4 1.2 round secondary
+fill 277.62,12 69.25x20 grey 0.5/0.12
+text 285.62,15.12 11 medium text: Albums
+line 330.88,20 8x4 1.2 round secondary
+line 495,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 504x222
+clip 269.52,48.15 95.33x95.33
+image 269.52,48.15 95.33x95.33 of 0,0 300x300
+line 269.52,48.15 95.33x95.33 1 grey 0.5/0.2
+fill 237.58,165.3 79.96x79.96 tertiary
+text 249.57,189.29 55.98x31.99 10 centred secondary: Glass
+line 237.58,165.3 79.96x79.96 1 grey 0.5/0.2
+clip 180.83,157.17 58.43x58.43
+image 180.83,157.17 58.43x58.43 of 60,0 200x200
+line 180.83,157.17 58.43x58.43 1 grey 0.5/0.2
+fill 155.15,107.71 55.37x55.37 tertiary
+text 163.45,124.32 38.76x22.15 8 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+line 155.15,107.71 55.37x55.37 1 grey 0.5/0.2
+clip 189.09,71.19 44.27x44.27
+image 189.09,71.19 44.27x44.27 of 0,80 100x100
+line 189.09,71.19 44.27x44.27 1 grey 0.5/0.2
+clip 231.18,57.3 39.96x39.96
+image 231.18,57.3 39.96x39.96 of 0,0 300x300
+line 231.18,57.3 39.96x39.96 1 grey 0.5/0.2
+fill 234.47,98.14 37.52x37.52 tertiary
+text 240.1,109.4 26.26x15.01 8 centred secondary: 7
+line 234.47,98.14 37.52x37.52 1 grey 0.5/0.2
+clip 257.69,129.36 35.08x35.08
+image 257.69,129.36 35.08x35.08 of 60,0 200x200
+line 257.69,129.36 35.08x35.08 1 grey 0.5/0.2
+fill 223.79,134.22 33.21x33.21 tertiary
+text 228.77,144.18 23.25x13.28 8 centred secondary: Glass
+line 223.79,134.22 33.21x33.21 1 grey 0.5/0.2
+clip 210.49,114.44 24.6x24.6
+image 210.49,114.44 24.6x24.6 of 0,80 100x100
+line 210.49,114.44 24.6x24.6 1 grey 0.5/0.2
+text 8,272 504x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 227.56,109.8 100x51.5 grey 0.15/0.95
+line 227.56,109.8 100x51.5 1 grey 0.3/1
+text 235.56,115.8 84x13.75 11 semibold grey 1/1: Glass
+text 235.56,131.55 84x12.5 10 grey 0.85/1: Kožich
+text 235.56,146.05 84x11.25 9 grey 0.7/1: #2 - 126 plays
+> move 165 175
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 131.12,12 69.25x20 grey 0.5/0.12
+text 139.12,15.12 11 medium text: Charts
+line 184.38,20 8x4 1.2 round secondary
+fill 204.38,12 69.25x20 grey 0.5/0.12
+text 212.38,15.12 11 medium text: Weekly
+line 257.62,20 8x4 1.2 round secondary
+fill 277.62,12 69.25x20 grey 0.5/0.12
+text 285.62,15.12 11 medium text: Albums
+line 330.88,20 8x4 1.2 round secondary
+line 495,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 504x222
+clip 269.52,48.15 95.33x95.33
+image 269.52,48.15 95.33x95.33 of 0,0 300x300
+line 269.52,48.15 95.33x95.33 1 grey 0.5/0.2
+fill 237.58,165.3 79.96x79.96 tertiary
+text 249.57,189.29 55.98x31.99 10 centred secondary: Glass
+line 237.58,165.3 79.96x79.96 1 grey 0.5/0.2
+clip 180.83,157.17 58.43x58.43
+image 180.83,157.17 58.43x58.43 of 60,0 200x200
+line 180.83,157.17 58.43x58.43 1 grey 0.5/0.2
+fill 155.15,107.71 55.37x55.37 tertiary
+text 163.45,124.32 38.76x22.15 8 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+line 155.15,107.71 55.37x55.37 1 grey 0.5/0.2
+clip 189.09,71.19 44.27x44.27
+image 189.09,71.19 44.27x44.27 of 0,80 100x100
+line 189.09,71.19 44.27x44.27 1 grey 0.5/0.2
+clip 231.18,57.3 39.96x39.96
+image 231.18,57.3 39.96x39.96 of 0,0 300x300
+line 231.18,57.3 39.96x39.96 1 grey 0.5/0.2
+fill 234.47,98.14 37.52x37.52 tertiary
+text 240.1,109.4 26.26x15.01 8 centred secondary: 7
+line 234.47,98.14 37.52x37.52 1 grey 0.5/0.2
+clip 257.69,129.36 35.08x35.08
+image 257.69,129.36 35.08x35.08 of 60,0 200x200
+line 257.69,129.36 35.08x35.08 1 grey 0.5/0.2
+fill 223.79,134.22 33.21x33.21 tertiary
+text 228.77,144.18 23.25x13.28 8 centred secondary: Glass
+line 223.79,134.22 33.21x33.21 1 grey 0.5/0.2
+clip 210.49,114.44 24.6x24.6
+image 210.49,114.44 24.6x24.6 of 0,80 100x100
+line 210.49,114.44 24.6x24.6 1 grey 0.5/0.2
+text 8,272 504x14 10 tertiary: 0 scrobbles today
+== few albums, one row
+> size 700 250
+> state ready
+> user vela
+> albums 3
+> draw
+fill 8,8 28x28 tertiary
+fill 221.12,12 69.25x20 grey 0.5/0.12
+text 229.12,15.12 11 medium text: Charts
+line 274.38,20 8x4 1.2 round secondary
+fill 294.38,12 69.25x20 grey 0.5/0.12
+text 302.38,15.12 11 medium text: Weekly
+line 347.62,20 8x4 1.2 round secondary
+fill 367.62,12 69.25x20 grey 0.5/0.12
+text 375.62,15.12 11 medium text: Albums
+line 420.88,20 8x4 1.2 round secondary
+line 675,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 684x172
+image 8,42 132x132 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 150,66 124x104 10 centred secondary: Glass
+fill 148,44 11.62x13.25 grey 0/0.6
+text 151,45 9 bold grey 1/1: 2
+image 284,42 132x132 of 60,0 200x200
+fill 286,44 11.62x13.25 grey 0/0.6
+text 289,45 9 bold grey 1/1: 3
+text 8,222 684x14 10 tertiary: 0 scrobbles today
+> wheel 300 100 -5 precise
+> wheel 300 5 -5 precise
+passed on
+== scrolling the grid
+> size 300 260
+> state ready
+> user vela
+> albums 10
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 275,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 284x182
+image 8,42 90.67x90.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 108.67,66 82.67x62.67 10 centred secondary: Glass
+fill 106.67,44 11.62x13.25 grey 0/0.6
+text 109.67,45 9 bold grey 1/1: 2
+image 201.33,42 90.67x90.67 of 60,0 200x200
+fill 203.33,44 11.62x13.25 grey 0/0.6
+text 206.33,45 9 bold grey 1/1: 3
+text 12,162.67 82.67x62.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,140.67 11.62x13.25 grey 0/0.6
+text 13,141.67 9 bold grey 1/1: 4
+image 104.67,138.67 90.67x90.67 of 0,80 100x100
+fill 106.67,140.67 11.62x13.25 grey 0/0.6
+text 109.67,141.67 9 bold grey 1/1: 5
+image 201.33,138.67 90.67x90.67 of 0,0 300x300
+fill 203.33,140.67 11.62x13.25 grey 0/0.6
+text 206.33,141.67 9 bold grey 1/1: 6
+text 12,259.33 82.67x62.67 10 centred secondary: 7
+fill 10,237.33 11.62x13.25 grey 0/0.6
+text 13,238.33 9 bold grey 1/1: 0
+image 104.67,235.33 90.67x90.67 of 60,0 200x200
+fill 106.67,237.33 11.62x13.25 grey 0/0.6
+text 109.67,238.33 9 bold grey 1/1: 8
+text 205.33,259.33 82.67x62.67 10 centred secondary: Glass
+fill 203.33,237.33 11.62x13.25 grey 0/0.6
+text 206.33,238.33 9 bold grey 1/1: 9
+image 8,332 90.67x90.67 of 0,80 100x100
+fill 10,334 17.25x13.25 grey 0/0.6
+text 13,335 9 bold grey 1/1: 10
+text 8,232 284x14 10 tertiary: 0 scrobbles today
+> wheel 100 100 -30 precise
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 275,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 284x182
+image 8,12 90.67x90.67 of 0,0 300x300
+fill 10,14 11.62x13.25 grey 0/0.6
+text 13,15 9 bold grey 1/1: 1
+text 108.67,36 82.67x62.67 10 centred secondary: Glass
+fill 106.67,14 11.62x13.25 grey 0/0.6
+text 109.67,15 9 bold grey 1/1: 2
+image 201.33,12 90.67x90.67 of 60,0 200x200
+fill 203.33,14 11.62x13.25 grey 0/0.6
+text 206.33,15 9 bold grey 1/1: 3
+text 12,132.67 82.67x62.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,110.67 11.62x13.25 grey 0/0.6
+text 13,111.67 9 bold grey 1/1: 4
+image 104.67,108.67 90.67x90.67 of 0,80 100x100
+fill 106.67,110.67 11.62x13.25 grey 0/0.6
+text 109.67,111.67 9 bold grey 1/1: 5
+image 201.33,108.67 90.67x90.67 of 0,0 300x300
+fill 203.33,110.67 11.62x13.25 grey 0/0.6
+text 206.33,111.67 9 bold grey 1/1: 6
+text 12,229.33 82.67x62.67 10 centred secondary: 7
+fill 10,207.33 11.62x13.25 grey 0/0.6
+text 13,208.33 9 bold grey 1/1: 0
+image 104.67,205.33 90.67x90.67 of 60,0 200x200
+fill 106.67,207.33 11.62x13.25 grey 0/0.6
+text 109.67,208.33 9 bold grey 1/1: 8
+text 205.33,229.33 82.67x62.67 10 centred secondary: Glass
+fill 203.33,207.33 11.62x13.25 grey 0/0.6
+text 206.33,208.33 9 bold grey 1/1: 9
+image 8,302 90.67x90.67 of 0,80 100x100
+fill 10,304 17.25x13.25 grey 0/0.6
+text 13,305 9 bold grey 1/1: 10
+text 8,232 284x14 10 tertiary: 0 scrobbles today
+> map 300 260 23
+.............
+.a111222b3*$@
+.<aaabbbbccc>
+.<aaabbbbccc>
+.<aaabbbbccc>
+.<dddeeeefff>
+.<dddeeeefff>
+.<dddeeeefff>
+.<dddeeeefff>
+.<ggghhhhiii>
+.gggghhhhiiii
+.gggghhhhiiii
+> wheel 100 100 -3 lines
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 275,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 284x182
+image 8,-48 90.67x90.67 of 0,0 300x300
+fill 10,-46 11.62x13.25 grey 0/0.6
+text 13,-45 9 bold grey 1/1: 1
+text 108.67,-24 82.67x62.67 10 centred secondary: Glass
+fill 106.67,-46 11.62x13.25 grey 0/0.6
+text 109.67,-45 9 bold grey 1/1: 2
+image 201.33,-48 90.67x90.67 of 60,0 200x200
+fill 203.33,-46 11.62x13.25 grey 0/0.6
+text 206.33,-45 9 bold grey 1/1: 3
+text 12,72.67 82.67x62.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,50.67 11.62x13.25 grey 0/0.6
+text 13,51.67 9 bold grey 1/1: 4
+image 104.67,48.67 90.67x90.67 of 0,80 100x100
+fill 106.67,50.67 11.62x13.25 grey 0/0.6
+text 109.67,51.67 9 bold grey 1/1: 5
+image 201.33,48.67 90.67x90.67 of 0,0 300x300
+fill 203.33,50.67 11.62x13.25 grey 0/0.6
+text 206.33,51.67 9 bold grey 1/1: 6
+text 12,169.33 82.67x62.67 10 centred secondary: 7
+fill 10,147.33 11.62x13.25 grey 0/0.6
+text 13,148.33 9 bold grey 1/1: 0
+image 104.67,145.33 90.67x90.67 of 60,0 200x200
+fill 106.67,147.33 11.62x13.25 grey 0/0.6
+text 109.67,148.33 9 bold grey 1/1: 8
+text 205.33,169.33 82.67x62.67 10 centred secondary: Glass
+fill 203.33,147.33 11.62x13.25 grey 0/0.6
+text 206.33,148.33 9 bold grey 1/1: 9
+image 8,242 90.67x90.67 of 0,80 100x100
+fill 10,244 17.25x13.25 grey 0/0.6
+text 13,245 9 bold grey 1/1: 10
+text 8,232 284x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 192,89.83 100x51.5 grey 0.15/0.95
+line 192,89.83 100x51.5 1 grey 0.3/1
+text 200,95.83 84x13.75 11 semibold grey 1/1: Glass
+text 200,111.58 84x12.5 10 grey 0.85/1: Vela Norn
+text 200,126.08 84x11.25 9 grey 0.7/1: 49 plays
+> wheel 100 100 -5000 precise
+redraw
+> wheel 100 100 7.5 precise
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 275,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 284x182
+image 8,-149.17 90.67x90.67 of 0,0 300x300
+fill 10,-147.17 11.62x13.25 grey 0/0.6
+text 13,-146.17 9 bold grey 1/1: 1
+text 108.67,-125.17 82.67x62.67 10 centred secondary: Glass
+fill 106.67,-147.17 11.62x13.25 grey 0/0.6
+text 109.67,-146.17 9 bold grey 1/1: 2
+image 201.33,-149.17 90.67x90.67 of 60,0 200x200
+fill 203.33,-147.17 11.62x13.25 grey 0/0.6
+text 206.33,-146.17 9 bold grey 1/1: 3
+text 12,-28.5 82.67x62.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,-50.5 11.62x13.25 grey 0/0.6
+text 13,-49.5 9 bold grey 1/1: 4
+image 104.67,-52.5 90.67x90.67 of 0,80 100x100
+fill 106.67,-50.5 11.62x13.25 grey 0/0.6
+text 109.67,-49.5 9 bold grey 1/1: 5
+image 201.33,-52.5 90.67x90.67 of 0,0 300x300
+fill 203.33,-50.5 11.62x13.25 grey 0/0.6
+text 206.33,-49.5 9 bold grey 1/1: 6
+text 12,68.17 82.67x62.67 10 centred secondary: 7
+fill 10,46.17 11.62x13.25 grey 0/0.6
+text 13,47.17 9 bold grey 1/1: 0
+image 104.67,44.17 90.67x90.67 of 60,0 200x200
+fill 106.67,46.17 11.62x13.25 grey 0/0.6
+text 109.67,47.17 9 bold grey 1/1: 8
+text 205.33,68.17 82.67x62.67 10 centred secondary: Glass
+fill 203.33,46.17 11.62x13.25 grey 0/0.6
+text 206.33,47.17 9 bold grey 1/1: 9
+image 8,140.83 90.67x90.67 of 0,80 100x100
+fill 10,142.83 17.25x13.25 grey 0/0.6
+text 13,143.83 9 bold grey 1/1: 10
+text 8,232 284x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 192,138.83 100x51.5 grey 0.15/0.95
+line 192,138.83 100x51.5 1 grey 0.3/1
+text 200,144.83 84x13.75 11 semibold grey 1/1: Glass
+text 200,160.58 84x12.5 10 grey 0.85/1: Vela Norn
+text 200,175.08 84x11.25 9 grey 0.7/1: 49 plays
+> wheel 100 10 -30 precise
+passed on
+> size 300 400
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 275,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 284x322
+image 8,-16.67 90.67x90.67 of 0,0 300x300
+fill 10,-14.67 11.62x13.25 grey 0/0.6
+text 13,-13.67 9 bold grey 1/1: 1
+text 108.67,7.33 82.67x62.67 10 centred secondary: Glass
+fill 106.67,-14.67 11.62x13.25 grey 0/0.6
+text 109.67,-13.67 9 bold grey 1/1: 2
+image 201.33,-16.67 90.67x90.67 of 60,0 200x200
+fill 203.33,-14.67 11.62x13.25 grey 0/0.6
+text 206.33,-13.67 9 bold grey 1/1: 3
+text 12,104 82.67x62.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,82 11.62x13.25 grey 0/0.6
+text 13,83 9 bold grey 1/1: 4
+image 104.67,80 90.67x90.67 of 0,80 100x100
+fill 106.67,82 11.62x13.25 grey 0/0.6
+text 109.67,83 9 bold grey 1/1: 5
+image 201.33,80 90.67x90.67 of 0,0 300x300
+fill 203.33,82 11.62x13.25 grey 0/0.6
+text 206.33,83 9 bold grey 1/1: 6
+text 12,200.67 82.67x62.67 10 centred secondary: 7
+fill 10,178.67 11.62x13.25 grey 0/0.6
+text 13,179.67 9 bold grey 1/1: 0
+image 104.67,176.67 90.67x90.67 of 60,0 200x200
+fill 106.67,178.67 11.62x13.25 grey 0/0.6
+text 109.67,179.67 9 bold grey 1/1: 8
+text 205.33,200.67 82.67x62.67 10 centred secondary: Glass
+fill 203.33,178.67 11.62x13.25 grey 0/0.6
+text 206.33,179.67 9 bold grey 1/1: 9
+image 8,273.33 90.67x90.67 of 0,80 100x100
+fill 10,275.33 17.25x13.25 grey 0/0.6
+text 13,276.33 9 bold grey 1/1: 10
+text 8,372 284x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 192,271.33 100x51.5 grey 0.15/0.95
+line 192,271.33 100x51.5 1 grey 0.3/1
+text 200,277.33 84x13.75 11 semibold grey 1/1: Glass
+text 200,293.08 84x12.5 10 grey 0.85/1: Vela Norn
+text 200,307.58 84x11.25 9 grey 0.7/1: 49 plays
+> period 1
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 76.12x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Monthly
+line 175.38,20 8x4 1.2 round secondary
+fill 195.38,12 69.25x20 grey 0.5/0.12
+text 203.38,15.12 11 medium text: Albums
+line 248.62,20 8x4 1.2 round secondary
+line 275,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 284x322
+image 8,42 90.67x90.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 108.67,66 82.67x62.67 10 centred secondary: Glass
+fill 106.67,44 11.62x13.25 grey 0/0.6
+text 109.67,45 9 bold grey 1/1: 2
+image 201.33,42 90.67x90.67 of 60,0 200x200
+fill 203.33,44 11.62x13.25 grey 0/0.6
+text 206.33,45 9 bold grey 1/1: 3
+text 12,162.67 82.67x62.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,140.67 11.62x13.25 grey 0/0.6
+text 13,141.67 9 bold grey 1/1: 4
+image 104.67,138.67 90.67x90.67 of 0,80 100x100
+fill 106.67,140.67 11.62x13.25 grey 0/0.6
+text 109.67,141.67 9 bold grey 1/1: 5
+image 201.33,138.67 90.67x90.67 of 0,0 300x300
+fill 203.33,140.67 11.62x13.25 grey 0/0.6
+text 206.33,141.67 9 bold grey 1/1: 6
+text 12,259.33 82.67x62.67 10 centred secondary: 7
+fill 10,237.33 11.62x13.25 grey 0/0.6
+text 13,238.33 9 bold grey 1/1: 0
+image 104.67,235.33 90.67x90.67 of 60,0 200x200
+fill 106.67,237.33 11.62x13.25 grey 0/0.6
+text 109.67,238.33 9 bold grey 1/1: 8
+text 205.33,259.33 82.67x62.67 10 centred secondary: Glass
+fill 203.33,237.33 11.62x13.25 grey 0/0.6
+text 206.33,238.33 9 bold grey 1/1: 9
+image 8,332 90.67x90.67 of 0,80 100x100
+fill 10,334 17.25x13.25 grey 0/0.6
+text 13,335 9 bold grey 1/1: 10
+text 8,372 284x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 192,330 100x51.5 grey 0.15/0.95
+line 192,330 100x51.5 1 grey 0.3/1
+text 200,336 84x13.75 11 semibold grey 1/1: Glass
+text 200,351.75 84x12.5 10 grey 0.85/1: Vela Norn
+text 200,366.25 84x11.25 9 grey 0.7/1: 49 plays
+> wheel 100 100 -30 precise
+redraw
+> type 2
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 76.12x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Monthly
+line 175.38,20 8x4 1.2 round secondary
+fill 195.38,12 69.25x20 grey 0.5/0.12
+text 203.38,15.12 11 medium text: Tracks
+line 248.62,20 8x4 1.2 round secondary
+line 275,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 284x322
+image 8,42 90.67x90.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 108.67,66 82.67x62.67 10 centred secondary: Glass
+fill 106.67,44 11.62x13.25 grey 0/0.6
+text 109.67,45 9 bold grey 1/1: 2
+image 201.33,42 90.67x90.67 of 60,0 200x200
+fill 203.33,44 11.62x13.25 grey 0/0.6
+text 206.33,45 9 bold grey 1/1: 3
+text 12,162.67 82.67x62.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,140.67 11.62x13.25 grey 0/0.6
+text 13,141.67 9 bold grey 1/1: 4
+image 104.67,138.67 90.67x90.67 of 0,80 100x100
+fill 106.67,140.67 11.62x13.25 grey 0/0.6
+text 109.67,141.67 9 bold grey 1/1: 5
+image 201.33,138.67 90.67x90.67 of 0,0 300x300
+fill 203.33,140.67 11.62x13.25 grey 0/0.6
+text 206.33,141.67 9 bold grey 1/1: 6
+text 12,259.33 82.67x62.67 10 centred secondary: 7
+fill 10,237.33 11.62x13.25 grey 0/0.6
+text 13,238.33 9 bold grey 1/1: 0
+image 104.67,235.33 90.67x90.67 of 60,0 200x200
+fill 106.67,237.33 11.62x13.25 grey 0/0.6
+text 109.67,238.33 9 bold grey 1/1: 8
+text 205.33,259.33 82.67x62.67 10 centred secondary: Glass
+fill 203.33,237.33 11.62x13.25 grey 0/0.6
+text 206.33,238.33 9 bold grey 1/1: 9
+image 8,332 90.67x90.67 of 0,80 100x100
+fill 10,334 17.25x13.25 grey 0/0.6
+text 13,335 9 bold grey 1/1: 10
+text 8,372 284x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 192,330 100x51.5 grey 0.15/0.95
+line 192,330 100x51.5 1 grey 0.3/1
+text 200,336 84x13.75 11 semibold grey 1/1: Glass
+text 200,351.75 84x12.5 10 grey 0.85/1: Vela Norn
+text 200,366.25 84x11.25 9 grey 0.7/1: 49 plays
+> wheel 100 100 -30 precise
+redraw
+> albums 10
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 76.12x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Monthly
+line 175.38,20 8x4 1.2 round secondary
+fill 195.38,12 69.25x20 grey 0.5/0.12
+text 203.38,15.12 11 medium text: Tracks
+line 248.62,20 8x4 1.2 round secondary
+line 275,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 284x322
+image 8,42 90.67x90.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 108.67,66 82.67x62.67 10 centred secondary: Glass
+fill 106.67,44 11.62x13.25 grey 0/0.6
+text 109.67,45 9 bold grey 1/1: 2
+image 201.33,42 90.67x90.67 of 60,0 200x200
+fill 203.33,44 11.62x13.25 grey 0/0.6
+text 206.33,45 9 bold grey 1/1: 3
+text 12,162.67 82.67x62.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,140.67 11.62x13.25 grey 0/0.6
+text 13,141.67 9 bold grey 1/1: 4
+image 104.67,138.67 90.67x90.67 of 0,80 100x100
+fill 106.67,140.67 11.62x13.25 grey 0/0.6
+text 109.67,141.67 9 bold grey 1/1: 5
+image 201.33,138.67 90.67x90.67 of 0,0 300x300
+fill 203.33,140.67 11.62x13.25 grey 0/0.6
+text 206.33,141.67 9 bold grey 1/1: 6
+text 12,259.33 82.67x62.67 10 centred secondary: 7
+fill 10,237.33 11.62x13.25 grey 0/0.6
+text 13,238.33 9 bold grey 1/1: 0
+image 104.67,235.33 90.67x90.67 of 60,0 200x200
+fill 106.67,237.33 11.62x13.25 grey 0/0.6
+text 109.67,238.33 9 bold grey 1/1: 8
+text 205.33,259.33 82.67x62.67 10 centred secondary: Glass
+fill 203.33,237.33 11.62x13.25 grey 0/0.6
+text 206.33,238.33 9 bold grey 1/1: 9
+image 8,332 90.67x90.67 of 0,80 100x100
+fill 10,334 17.25x13.25 grey 0/0.6
+text 13,335 9 bold grey 1/1: 10
+text 8,372 284x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 192,330 100x51.5 grey 0.15/0.95
+line 192,330 100x51.5 1 grey 0.3/1
+text 200,336 84x13.75 11 semibold grey 1/1: Glass
+text 200,351.75 84x12.5 10 grey 0.85/1: Vela Norn
+text 200,366.25 84x11.25 9 grey 0.7/1: 49 plays
+> wheel 100 100 -30 precise
+redraw
+> period 1
+> type 2
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 76.12x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Monthly
+line 175.38,20 8x4 1.2 round secondary
+fill 195.38,12 69.25x20 grey 0.5/0.12
+text 203.38,15.12 11 medium text: Tracks
+line 248.62,20 8x4 1.2 round secondary
+line 275,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 284x322
+image 8,12 90.67x90.67 of 0,0 300x300
+fill 10,14 11.62x13.25 grey 0/0.6
+text 13,15 9 bold grey 1/1: 1
+text 108.67,36 82.67x62.67 10 centred secondary: Glass
+fill 106.67,14 11.62x13.25 grey 0/0.6
+text 109.67,15 9 bold grey 1/1: 2
+image 201.33,12 90.67x90.67 of 60,0 200x200
+fill 203.33,14 11.62x13.25 grey 0/0.6
+text 206.33,15 9 bold grey 1/1: 3
+text 12,132.67 82.67x62.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,110.67 11.62x13.25 grey 0/0.6
+text 13,111.67 9 bold grey 1/1: 4
+image 104.67,108.67 90.67x90.67 of 0,80 100x100
+fill 106.67,110.67 11.62x13.25 grey 0/0.6
+text 109.67,111.67 9 bold grey 1/1: 5
+image 201.33,108.67 90.67x90.67 of 0,0 300x300
+fill 203.33,110.67 11.62x13.25 grey 0/0.6
+text 206.33,111.67 9 bold grey 1/1: 6
+text 12,229.33 82.67x62.67 10 centred secondary: 7
+fill 10,207.33 11.62x13.25 grey 0/0.6
+text 13,208.33 9 bold grey 1/1: 0
+image 104.67,205.33 90.67x90.67 of 60,0 200x200
+fill 106.67,207.33 11.62x13.25 grey 0/0.6
+text 109.67,208.33 9 bold grey 1/1: 8
+text 205.33,229.33 82.67x62.67 10 centred secondary: Glass
+fill 203.33,207.33 11.62x13.25 grey 0/0.6
+text 206.33,208.33 9 bold grey 1/1: 9
+image 8,302 90.67x90.67 of 0,80 100x100
+fill 10,304 17.25x13.25 grey 0/0.6
+text 13,305 9 bold grey 1/1: 10
+text 8,372 284x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 192,300 100x51.5 grey 0.15/0.95
+line 192,300 100x51.5 1 grey 0.3/1
+text 200,306 84x13.75 11 semibold grey 1/1: Glass
+text 200,321.75 84x12.5 10 grey 0.85/1: Vela Norn
+text 200,336.25 84x11.25 9 grey 0.7/1: 49 plays
+> wheel 100 100 5000 precise
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 76.12x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Monthly
+line 175.38,20 8x4 1.2 round secondary
+fill 195.38,12 69.25x20 grey 0.5/0.12
+text 203.38,15.12 11 medium text: Tracks
+line 248.62,20 8x4 1.2 round secondary
+line 275,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 284x322
+image 8,42 90.67x90.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 108.67,66 82.67x62.67 10 centred secondary: Glass
+fill 106.67,44 11.62x13.25 grey 0/0.6
+text 109.67,45 9 bold grey 1/1: 2
+image 201.33,42 90.67x90.67 of 60,0 200x200
+fill 203.33,44 11.62x13.25 grey 0/0.6
+text 206.33,45 9 bold grey 1/1: 3
+text 12,162.67 82.67x62.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,140.67 11.62x13.25 grey 0/0.6
+text 13,141.67 9 bold grey 1/1: 4
+image 104.67,138.67 90.67x90.67 of 0,80 100x100
+fill 106.67,140.67 11.62x13.25 grey 0/0.6
+text 109.67,141.67 9 bold grey 1/1: 5
+image 201.33,138.67 90.67x90.67 of 0,0 300x300
+fill 203.33,140.67 11.62x13.25 grey 0/0.6
+text 206.33,141.67 9 bold grey 1/1: 6
+text 12,259.33 82.67x62.67 10 centred secondary: 7
+fill 10,237.33 11.62x13.25 grey 0/0.6
+text 13,238.33 9 bold grey 1/1: 0
+image 104.67,235.33 90.67x90.67 of 60,0 200x200
+fill 106.67,237.33 11.62x13.25 grey 0/0.6
+text 109.67,238.33 9 bold grey 1/1: 8
+text 205.33,259.33 82.67x62.67 10 centred secondary: Glass
+fill 203.33,237.33 11.62x13.25 grey 0/0.6
+text 206.33,238.33 9 bold grey 1/1: 9
+image 8,332 90.67x90.67 of 0,80 100x100
+fill 10,334 17.25x13.25 grey 0/0.6
+text 13,335 9 bold grey 1/1: 10
+text 8,372 284x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill 192,330 100x51.5 grey 0.15/0.95
+line 192,330 100x51.5 1 grey 0.3/1
+text 200,336 84x13.75 11 semibold grey 1/1: Glass
+text 200,351.75 84x12.5 10 grey 0.85/1: Vela Norn
+text 200,366.25 84x11.25 9 grey 0.7/1: 49 plays
+== recent tracks
+> size 360 300
+> state ready
+> user vela
+> mode 1
+> plays 12 now
+> count 30
+> today 212
+> updated 1
+> streak 42 0 1
+> draw
+fill 8,8 28x28 tertiary
+fill 80.88,12 69.25x20 grey 0.5/0.12
+text 88.88,15.12 11 medium text: Tracks
+line 134.12,20 8x4 1.2 round secondary
+fill 154.12,12 83x20 grey 0.5/0.12
+text 162.12,15.12 11 medium text: Show: 30
+line 221.12,20 8x4 1.2 round secondary
+line 335,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 344x222
+clip 18,46 36x36
+image 18,46 36x36 of 0,0 0x0
+text 62,50 213.25x16 12 medium cut text: Slow Tide
+text 62,65 213.25x14 11 cut secondary: Vela Norn
+text 283.25,57.75 10 medium accent: Now Playing
+line 62,86 290x0 0.5 separator
+fill 12,90 36x36 tertiary
+text 56,94 250.5x16 12 medium cut text: Glass
+text 56,109 250.5x14 11 cut secondary: Kožich
+text 314.5,101.75 10 tertiary: 2m ago
+line 56,130 296x0 0.5 separator
+clip 12,134 36x36
+image 12,134 36x36 of 0,0 0x0
+text 56,138 244.25x16 12 medium cut text: Břehy
+text 56,153 244.25x14 11 cut secondary: 
+text 308.25,145.75 10 tertiary: 30m ago
+line 56,174 296x0 0.5 separator
+fill 12,178 36x36 tertiary
+text 56,182 250.5x16 12 medium cut text: A Rather Long Name That Has to Go Over Several Lines
+text 56,197 250.5x14 11 cut secondary: The Quite Extraordinarily Long Orchestra of Lower Something
+text 314.5,189.75 10 tertiary: 2h ago
+line 56,218 296x0 0.5 separator
+clip 12,222 36x36
+image 12,222 36x36 of 0,0 0x0
+text 56,226 250.5x16 12 medium cut text: 
+text 56,241 250.5x14 11 cut secondary: Vela Norn
+text 314.5,233.75 10 tertiary: 1d ago
+line 56,262 296x0 0.5 separator
+clip 12,266 36x36
+image 12,266 36x36 of 0,0 0x0
+text 56,270 250.5x16 12 medium cut text: 🎵 Low Water
+text 56,285 250.5x14 11 cut secondary: Kožich
+text 314.5,277.75 10 tertiary: 4d ago
+line 56,306 296x0 0.5 separator
+text 8,272 344x14 10 tertiary: 42+ day streak... | 200+ scrobbles today
+text 270.75,272 81.25x14 10 tertiary: Updated 14:32
+> map 360 300 13
+............................
+.......111114444444...**$$@.
+.......111114444444...**$$@.
+............................
+.<<aaaaaaaaaaaaaaaaaaaaaa>>.
+.<<aaaaaaaaaaaaaaaaaaaaaa>>.
+.<<aaaaaaaaaaaaaaaaaaaaaa>>.
+.<<bbbbbbbbbbbbbbbbbbbbbb>>.
+.<<bbbbbbbbbbbbbbbbbbbbbb>>.
+.<<bbbbbbbbbbbbbbbbbbbbbb>>.
+.<<cccccccccccccccccccccc>>.
+.<<cccccccccccccccccccccc>>.
+.<<cccccccccccccccccccccc>>.
+.<<cccccccccccccccccccccc>>.
+.<<dddddddddddddddddddddd>>.
+.<<dddddddddddddddddddddd>>.
+.<<dddddddddddddddddddddd>>.
+.<<eeeeeeeeeeeeeeeeeeeeee>>.
+.<<eeeeeeeeeeeeeeeeeeeeee>>.
+.<<eeeeeeeeeeeeeeeeeeeeee>>.
+.<<eeeeeeeeeeeeeeeeeeeeee>>.
+.ffffffffffffffffffffffffff.
+.ffffffffffffffffffffffffff.
+> enter
+> arrows 1
+> move 100 100
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 80.88,12 69.25x20 grey 0.5/0.12
+text 88.88,15.12 11 medium text: Tracks
+line 134.12,20 8x4 1.2 round secondary
+fill 154.12,12 83x20 grey 0.5/0.12
+text 162.12,15.12 11 medium text: Show: 30
+line 221.12,20 8x4 1.2 round secondary
+line 335,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 344x222
+clip 18,46 36x36
+image 18,46 36x36 of 0,0 0x0
+text 62,50 213.25x16 12 medium cut text: Slow Tide
+text 62,65 213.25x14 11 cut secondary: Vela Norn
+text 283.25,57.75 10 medium accent: Now Playing
+line 62,86 290x0 0.5 separator
+fill 8,86 344x44 grey 0.5/0.08
+fill 12,90 36x36 tertiary
+text 56,94 250.5x16 12 medium cut text: Glass
+text 56,109 250.5x14 11 cut secondary: Kožich
+text 314.5,101.75 10 tertiary: 2m ago
+line 56,130 296x0 0.5 separator
+clip 12,134 36x36
+image 12,134 36x36 of 0,0 0x0
+text 56,138 244.25x16 12 medium cut text: Břehy
+text 56,153 244.25x14 11 cut secondary: 
+text 308.25,145.75 10 tertiary: 30m ago
+line 56,174 296x0 0.5 separator
+fill 12,178 36x36 tertiary
+text 56,182 250.5x16 12 medium cut text: A Rather Long Name That Has to Go Over Several Lines
+text 56,197 250.5x14 11 cut secondary: The Quite Extraordinarily Long Orchestra of Lower Something
+text 314.5,189.75 10 tertiary: 2h ago
+line 56,218 296x0 0.5 separator
+clip 12,222 36x36
+image 12,222 36x36 of 0,0 0x0
+text 56,226 250.5x16 12 medium cut text: 
+text 56,241 250.5x14 11 cut secondary: Vela Norn
+text 314.5,233.75 10 tertiary: 1d ago
+line 56,262 296x0 0.5 separator
+clip 12,266 36x36
+image 12,266 36x36 of 0,0 0x0
+text 56,270 250.5x16 12 medium cut text: 🎵 Low Water
+text 56,285 250.5x14 11 cut secondary: Kožich
+text 314.5,277.75 10 tertiary: 4d ago
+line 56,306 296x0 0.5 separator
+shade 24,153 24 0 grey 0/0.35 0.5 grey 0/0.17 1 grey 0/0
+line 18.67,145 10.67x16 2.5 round grey 1/0.56
+shade 336,153 24 0 grey 0/0.35 0.5 grey 0/0.17 1 grey 0/0
+line 330.67,145 10.67x16 2.5 round grey 1/0.56
+text 8,272 344x14 10 tertiary: 42+ day streak... | 200+ scrobbles today
+text 270.75,272 81.25x14 10 tertiary: Updated 14:32
+> wheel 100 100 -70 precise
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 80.88,12 69.25x20 grey 0.5/0.12
+text 88.88,15.12 11 medium text: Tracks
+line 134.12,20 8x4 1.2 round secondary
+fill 154.12,12 83x20 grey 0.5/0.12
+text 162.12,15.12 11 medium text: Show: 30
+line 221.12,20 8x4 1.2 round secondary
+line 335,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 344x222
+fill 8,16 344x44 grey 0.5/0.08
+fill 12,20 36x36 tertiary
+text 56,24 250.5x16 12 medium cut text: Glass
+text 56,39 250.5x14 11 cut secondary: Kožich
+text 314.5,31.75 10 tertiary: 2m ago
+line 56,60 296x0 0.5 separator
+clip 12,64 36x36
+image 12,64 36x36 of 0,0 0x0
+text 56,68 244.25x16 12 medium cut text: Břehy
+text 56,83 244.25x14 11 cut secondary: 
+text 308.25,75.75 10 tertiary: 30m ago
+line 56,104 296x0 0.5 separator
+fill 12,108 36x36 tertiary
+text 56,112 250.5x16 12 medium cut text: A Rather Long Name That Has to Go Over Several Lines
+text 56,127 250.5x14 11 cut secondary: The Quite Extraordinarily Long Orchestra of Lower Something
+text 314.5,119.75 10 tertiary: 2h ago
+line 56,148 296x0 0.5 separator
+clip 12,152 36x36
+image 12,152 36x36 of 0,0 0x0
+text 56,156 250.5x16 12 medium cut text: 
+text 56,171 250.5x14 11 cut secondary: Vela Norn
+text 314.5,163.75 10 tertiary: 1d ago
+line 56,192 296x0 0.5 separator
+clip 12,196 36x36
+image 12,196 36x36 of 0,0 0x0
+text 56,200 250.5x16 12 medium cut text: 🎵 Low Water
+text 56,215 250.5x14 11 cut secondary: Kožich
+text 314.5,207.75 10 tertiary: 4d ago
+line 56,236 296x0 0.5 separator
+fill 12,240 36x36 tertiary
+text 56,244 269.25x16 12 medium cut text: 7
+text 56,259 269.25x14 11 cut secondary: 
+text 333.25,251.75 10 tertiary: now
+line 56,280 296x0 0.5 separator
+shade 24,153 24 0 grey 0/0.35 0.5 grey 0/0.17 1 grey 0/0
+line 18.67,145 10.67x16 2.5 round grey 1/0.56
+shade 336,153 24 0 grey 0/0.35 0.5 grey 0/0.17 1 grey 0/0
+line 330.67,145 10.67x16 2.5 round grey 1/0.56
+text 8,272 344x14 10 tertiary: 42+ day streak... | 200+ scrobbles today
+text 270.75,272 81.25x14 10 tertiary: Updated 14:32
+> map 360 300 29
+.aaaaaaaaaaaa
+.bb111444b*$@
+.<bbbbbbbbbb>
+.<cccccccccc>
+.<dddddddddd>
+.<dddddddddd>
+.<eeeeeeeeee>
+.<ffffffffff>
+.<ffffffffff>
+.<gggggggggg>
+.hhhhhhhhhhhh
+> wheel 100 100 -1000 precise
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 80.88,12 69.25x20 grey 0.5/0.12
+text 88.88,15.12 11 medium text: Tracks
+line 134.12,20 8x4 1.2 round secondary
+fill 154.12,12 83x20 grey 0.5/0.12
+text 162.12,15.12 11 medium text: Show: 30
+line 221.12,20 8x4 1.2 round secondary
+line 335,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 344x222
+fill 12,4 36x36 tertiary
+text 56,8 269.25x16 12 medium cut text: 7
+text 56,23 269.25x14 11 cut secondary: 
+text 333.25,15.75 10 tertiary: now
+line 56,44 296x0 0.5 separator
+fill 8,44 344x44 grey 0.5/0.08
+clip 12,48 36x36
+image 12,48 36x36 of 0,0 0x0
+text 56,52 250.5x16 12 medium cut text: Slow Tide
+text 56,67 250.5x14 11 cut secondary: The Quite Extraordinarily Long Orchestra of Lower Something
+text 314.5,59.75 10 tertiary: 2m ago
+line 56,88 296x0 0.5 separator
+fill 12,92 36x36 tertiary
+text 56,96 244.25x16 12 medium cut text: Glass
+text 56,111 244.25x14 11 cut secondary: Vela Norn
+text 308.25,103.75 10 tertiary: 30m ago
+line 56,132 296x0 0.5 separator
+clip 12,136 36x36
+image 12,136 36x36 of 0,0 0x0
+text 56,140 250.5x16 12 medium cut text: Břehy
+text 56,155 250.5x14 11 cut secondary: Kožich
+text 314.5,147.75 10 tertiary: 2h ago
+line 56,176 296x0 0.5 separator
+clip 12,180 36x36
+image 12,180 36x36 of 0,0 0x0
+text 56,184 250.5x16 12 medium cut text: A Rather Long Name That Has to Go Over Several Lines
+text 56,199 250.5x14 11 cut secondary: 
+text 314.5,191.75 10 tertiary: 1d ago
+line 56,220 296x0 0.5 separator
+fill 12,224 36x36 tertiary
+text 56,228 250.5x16 12 medium cut text: 
+text 56,243 250.5x14 11 cut secondary: The Quite Extraordinarily Long Orchestra of Lower Something
+text 314.5,235.75 10 tertiary: 4d ago
+shade 24,153 24 0 grey 0/0.35 0.5 grey 0/0.17 1 grey 0/0
+line 18.67,145 10.67x16 2.5 round grey 1/0.56
+shade 336,153 24 0 grey 0/0.35 0.5 grey 0/0.17 1 grey 0/0
+line 330.67,145 10.67x16 2.5 round grey 1/0.56
+text 8,272 344x14 10 tertiary: 42+ day streak... | 200+ scrobbles today
+text 270.75,272 81.25x14 10 tertiary: Updated 14:32
+> mode 0
+> draw
+fill 8,8 28x28 tertiary
+fill 51.12,12 69.25x20 grey 0.5/0.12
+text 59.12,15.12 11 medium text: Charts
+line 104.38,20 8x4 1.2 round secondary
+fill 124.38,12 69.25x20 grey 0.5/0.12
+text 132.38,15.12 11 medium text: Weekly
+line 177.62,20 8x4 1.2 round secondary
+fill 197.62,12 69.25x20 grey 0.5/0.12
+text 205.62,15.12 11 medium text: Albums
+line 250.88,20 8x4 1.2 round secondary
+line 335,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 344x222
+shade 24,153 24 0 grey 0/0.35 0.5 grey 0/0.17 1 grey 0/0
+line 18.67,145 10.67x16 2.5 round grey 1/0.56
+shade 336,153 24 0 grey 0/0.35 0.5 grey 0/0.17 1 grey 0/0
+line 330.67,145 10.67x16 2.5 round grey 1/0.56
+text 8,272 344x14 10 tertiary: 42+ day streak... | 200+ scrobbles today
+text 270.75,272 81.25x14 10 tertiary: Updated 14:32
+> mode 1
+> draw
+fill 8,8 28x28 tertiary
+fill 80.88,12 69.25x20 grey 0.5/0.12
+text 88.88,15.12 11 medium text: Tracks
+line 134.12,20 8x4 1.2 round secondary
+fill 154.12,12 83x20 grey 0.5/0.12
+text 162.12,15.12 11 medium text: Show: 30
+line 221.12,20 8x4 1.2 round secondary
+line 335,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 344x222
+clip 18,46 36x36
+image 18,46 36x36 of 0,0 0x0
+text 62,50 213.25x16 12 medium cut text: Slow Tide
+text 62,65 213.25x14 11 cut secondary: Vela Norn
+text 283.25,57.75 10 medium accent: Now Playing
+line 62,86 290x0 0.5 separator
+fill 12,90 36x36 tertiary
+text 56,94 250.5x16 12 medium cut text: Glass
+text 56,109 250.5x14 11 cut secondary: Kožich
+text 314.5,101.75 10 tertiary: 2m ago
+line 56,130 296x0 0.5 separator
+clip 12,134 36x36
+image 12,134 36x36 of 0,0 0x0
+text 56,138 244.25x16 12 medium cut text: Břehy
+text 56,153 244.25x14 11 cut secondary: 
+text 308.25,145.75 10 tertiary: 30m ago
+line 56,174 296x0 0.5 separator
+fill 12,178 36x36 tertiary
+text 56,182 250.5x16 12 medium cut text: A Rather Long Name That Has to Go Over Several Lines
+text 56,197 250.5x14 11 cut secondary: The Quite Extraordinarily Long Orchestra of Lower Something
+text 314.5,189.75 10 tertiary: 2h ago
+line 56,218 296x0 0.5 separator
+clip 12,222 36x36
+image 12,222 36x36 of 0,0 0x0
+text 56,226 250.5x16 12 medium cut text: 
+text 56,241 250.5x14 11 cut secondary: Vela Norn
+text 314.5,233.75 10 tertiary: 1d ago
+line 56,262 296x0 0.5 separator
+clip 12,266 36x36
+image 12,266 36x36 of 0,0 0x0
+text 56,270 250.5x16 12 medium cut text: 🎵 Low Water
+text 56,285 250.5x14 11 cut secondary: Kožich
+text 314.5,277.75 10 tertiary: 4d ago
+line 56,306 296x0 0.5 separator
+shade 24,153 24 0 grey 0/0.35 0.5 grey 0/0.17 1 grey 0/0
+line 18.67,145 10.67x16 2.5 round grey 1/0.56
+shade 336,153 24 0 grey 0/0.35 0.5 grey 0/0.17 1 grey 0/0
+line 330.67,145 10.67x16 2.5 round grey 1/0.56
+text 8,272 344x14 10 tertiary: 42+ day streak... | 200+ scrobbles today
+text 270.75,272 81.25x14 10 tertiary: Updated 14:32
+== recent tracks, none
+> size 360 300
+> state ready
+> user vela
+> mode 1
+> streak 5 1 0
+> draw
+fill 8,8 28x28 tertiary
+fill 80.88,12 69.25x20 grey 0.5/0.12
+text 88.88,15.12 11 medium text: Tracks
+line 134.12,20 8x4 1.2 round secondary
+fill 154.12,12 83x20 grey 0.5/0.12
+text 162.12,15.12 11 medium text: Show: 10
+line 221.12,20 8x4 1.2 round secondary
+line 335,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 344x222
+text 120,145.5 12 secondary: No recent tracks
+text 8,272 344x14 10 tertiary: 5 day streak (continue today) | 0 scrobbles today
+> plays 1
+> draw
+fill 8,8 28x28 tertiary
+fill 80.88,12 69.25x20 grey 0.5/0.12
+text 88.88,15.12 11 medium text: Tracks
+line 134.12,20 8x4 1.2 round secondary
+fill 154.12,12 83x20 grey 0.5/0.12
+text 162.12,15.12 11 medium text: Show: 10
+line 221.12,20 8x4 1.2 round secondary
+line 335,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 344x222
+clip 12,46 36x36
+image 12,46 36x36 of 0,0 0x0
+text 56,50 269.25x16 12 medium cut text: Slow Tide
+text 56,65 269.25x14 11 cut secondary: Vela Norn
+text 333.25,57.75 10 tertiary: now
+text 8,272 344x14 10 tertiary: 5 day streak (continue today) | 0 scrobbles today
+== narrow
+> size 170 220
+> state ready
+> user vela
+> picture 1
+> albums 5
+> period 2
+> draw
+clip 8,8 28x28
+image 8,8 28x28 of 0,0 0x0
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 83x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: All Time
+line 182.25,20 8x4 1.2 round secondary
+fill 202.25,12 69.25x20 grey 0.5/0.12
+text 210.25,15.12 11 medium text: Albums
+line 255.5,20 8x4 1.2 round secondary
+line 145,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 154x142
+image 18,42 64x64 of 0,0 300x300
+fill 20,44 11.62x13.25 grey 0/0.6
+text 23,45 9 bold grey 1/1: 1
+text 92,66 56x36 10 centred secondary: Glass
+fill 90,44 11.62x13.25 grey 0/0.6
+text 93,45 9 bold grey 1/1: 2
+image 18,112 64x64 of 60,0 200x200
+fill 20,114 11.62x13.25 grey 0/0.6
+text 23,115 9 bold grey 1/1: 3
+text 92,136 56x36 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 90,114 11.62x13.25 grey 0/0.6
+text 93,115 9 bold grey 1/1: 4
+image 18,182 64x64 of 0,80 100x100
+fill 20,184 11.62x13.25 grey 0/0.6
+text 23,185 9 bold grey 1/1: 5
+text 8,192 154x14 10 tertiary: 0 scrobbles today
+> map 170 220 7
+.........................
+.........................
+......1111111****$$$@@@22
+......1111111****$$$@@@22
+......1111111****$$$@@@22
+.........................
+.<<<<<aaaaaa.bbbbbb>>>>..
+.<<<<<aaaaaa.bbbbbb>>>>..
+.<<<<<aaaaaa.bbbbbb>>>>..
+.<<<<<aaaaaa.bbbbbb>>>>..
+.<<<<<aaaaaa.bbbbbb>>>>..
+.<<<<<aaaaaa.bbbbbb>>>>..
+.<<<<<aaaaaa.bbbbbb>>>>..
+.<<<<<aaaaaa.bbbbbb>>>>..
+.<<<<<aaaaaa.bbbbbb>>>>..
+.<<<<<.............>>>>..
+.<<<<<cccccc.dddddd>>>>..
+.<<<<<cccccc.dddddd>>>>..
+.<<<<<cccccc.dddddd>>>>..
+.<<<<<cccccc.dddddd>>>>..
+.<<<<<cccccc.dddddd>>>>..
+.<<<<<cccccc.dddddd>>>>..
+.<<<<<cccccc.dddddd>>>>..
+.<<<<<cccccc.dddddd>>>>..
+.<<<<<cccccc.dddddd>>>>..
+.<<<<<.............>>>>..
+.<<<<<eeeeee.......>>>>..
+...eeeeeeeee.............
+...eeeeeeeee.............
+...eeeeeeeee.............
+...eeeeeeeee.............
+...eeeeeeeee.............
+> mode 1
+> count 50
+> plays 3
+> draw
+clip 8,8 28x28
+image 8,8 28x28 of 0,0 0x0
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Tracks
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 83x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Show: 50
+line 182.25,20 8x4 1.2 round secondary
+line 145,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 154x142
+clip 12,46 36x36
+image 12,46 36x36 of 0,0 0x0
+text 56,50 79.25x16 12 medium cut text: Slow Tide
+text 56,65 79.25x14 11 cut secondary: Vela Norn
+text 143.25,57.75 10 tertiary: now
+line 56,86 106x0 0.5 separator
+fill 12,90 36x36 tertiary
+text 56,94 60.5x16 12 medium cut text: Glass
+text 56,109 60.5x14 11 cut secondary: Kožich
+text 124.5,101.75 10 tertiary: 2m ago
+line 56,130 106x0 0.5 separator
+clip 12,134 36x36
+image 12,134 36x36 of 0,0 0x0
+text 56,138 54.25x16 12 medium cut text: Břehy
+text 56,153 54.25x14 11 cut secondary: 
+text 118.25,145.75 10 tertiary: 30m ago
+text 8,192 154x14 10 tertiary: 0 scrobbles today
+> map 170 220 7
+.........................
+.........................
+......1111111****$$$@@@44
+......1111111****$$$@@@44
+......1111111****$$$@@@44
+.........................
+.<<<<<aaaaaaaaaaaaa>>>>..
+.<<<<<aaaaaaaaaaaaa>>>>..
+.<<<<<aaaaaaaaaaaaa>>>>..
+.<<<<<aaaaaaaaaaaaa>>>>..
+.<<<<<aaaaaaaaaaaaa>>>>..
+.<<<<<aaaaaaaaaaaaa>>>>..
+.<<<<<aaaaaaaaaaaaa>>>>..
+.<<<<<bbbbbbbbbbbbb>>>>..
+.<<<<<bbbbbbbbbbbbb>>>>..
+.<<<<<bbbbbbbbbbbbb>>>>..
+.<<<<<bbbbbbbbbbbbb>>>>..
+.<<<<<bbbbbbbbbbbbb>>>>..
+.<<<<<bbbbbbbbbbbbb>>>>..
+.<<<<<ccccccccccccc>>>>..
+.<<<<<ccccccccccccc>>>>..
+.<<<<<ccccccccccccc>>>>..
+.<<<<<ccccccccccccc>>>>..
+.<<<<<ccccccccccccc>>>>..
+.<<<<<ccccccccccccc>>>>..
+.<<<<<.............>>>>..
+.<<<<<.............>>>>..
+.........................
+.........................
+.........................
+.........................
+.........................
+== tiny
+> size 40 60
+> state ready
+> user vela
+> albums 2
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 15,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,24 24x18
+image -12,42 64x64 of 0,0 300x300
+fill -10,44 11.62x13.25 grey 0/0.6
+text -7,45 9 bold grey 1/1: 1
+text -8,136 56x36 10 centred secondary: Glass
+fill -10,114 11.62x13.25 grey 0/0.6
+text -7,115 9 bold grey 1/1: 2
+text 8,32 24x14 10 tertiary: 0 scrobbles today
+> map 40 60 6
+.......
+.......
+$$@@@@.
+$$@@@@.
+$$@@@@.
+$$@@@@.
+.......
+aaaaaaa
+aaaaaaa
+aaaaaaa
+> style bubbles
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 15,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,24 24x18
+clip 21.03,42.66 10.31x10.31
+image 21.03,42.66 10.31x10.31 of 0,0 300x300
+line 21.03,42.66 10.31x10.31 1 grey 0.5/0.2
+fill 17.58,55.33 8.64x8.64 tertiary
+text 18.87,57.92 6.05x3.46 8 centred secondary: Glass
+line 17.58,55.33 8.64x8.64 1 grey 0.5/0.2
+text 8,32 24x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill -68,-12.84 100x51.5 grey 0.15/0.95
+line -68,-12.84 100x51.5 1 grey 0.3/1
+text -60,-6.84 84x13.75 11 semibold grey 1/1: Slow Tide
+text -60,8.91 84x12.5 10 grey 0.85/1: Vela Norn
+text -60,23.41 84x11.25 9 grey 0.7/1: #1 - 137 plays
+> size 0 0
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line -25,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip -8,-36 16x78
+clip -7.56,34.69 6.87x6.87
+image -0.69,41.56 -6.87x-6.87 of 0,0 300x300
+line -7.56,34.69 6.87x6.87 1 grey 0.5/0.2
+fill -4.15,27.35 5.76x5.76 tertiary
+text 0.75,31.38 -4.03x-2.31 8 centred secondary: Glass
+line -4.15,27.35 5.76x5.76 1 grey 0.5/0.2
+text 8,-28 -16x14 10 tertiary: 0 scrobbles today
+shadow 0,-2 6 grey 0/0.4
+fill -108,-13.94 100x51.5 grey 0.15/0.95
+line -108,-13.94 100x51.5 1 grey 0.3/1
+text -100,-7.94 84x13.75 11 semibold grey 1/1: Slow Tide
+text -100,7.81 84x12.5 10 grey 0.85/1: Vela Norn
+text -100,22.31 84x11.25 9 grey 0.7/1: #1 - 137 plays
+> map 40 60 13
+...
+...
+...
+...
+...
+== empty and errors
+> size 340 240
+> user vela
+> albums 4
+> state empty
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 315,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+text 84.69,114.88 13 secondary: No listening data yet
+> map 340 240 19
+..................
+...111.2223333*$$@
+..................
+..................
+..................
+..................
+..................
+..................
+..................
+..................
+..................
+..................
+..................
+> state error
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 315,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+text 96.88,114.88 13 red: Error loading data
+> message The request timed out.
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 315,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+text 80.62,114.88 13 red: The request timed out.
+> user
+> draw
+text 80.62,111.88 13 red: The request timed out.
+> map 340 240 40
+.........
+.........
+.........
+.........
+.........
+.........
+> user vela
+> state ready
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 315,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 324x162
+image 8,42 104x104 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 122,66 96x76 10 centred secondary: Glass
+fill 120,44 11.62x13.25 grey 0/0.6
+text 123,45 9 bold grey 1/1: 2
+image 228,42 104x104 of 60,0 200x200
+fill 230,44 11.62x13.25 grey 0/0.6
+text 233,45 9 bold grey 1/1: 3
+text 12,176 96x76 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,154 11.62x13.25 grey 0/0.6
+text 13,155 9 bold grey 1/1: 4
+text 8,212 324x14 10 orange: The request timed out. (click refresh)
+> message Refresh failed: a very long answer from the server that will not fit into the footer
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 315,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 324x162
+image 8,42 104x104 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 122,66 96x76 10 centred secondary: Glass
+fill 120,44 11.62x13.25 grey 0/0.6
+text 123,45 9 bold grey 1/1: 2
+image 228,42 104x104 of 60,0 200x200
+fill 230,44 11.62x13.25 grey 0/0.6
+text 233,45 9 bold grey 1/1: 3
+text 12,176 96x76 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,154 11.62x13.25 grey 0/0.6
+text 13,155 9 bold grey 1/1: 4
+text 8,212 324x14 10 orange: Refresh failed: a very long answer from the server that w... (click refresh)
+> message
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 315,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 324x162
+image 8,42 104x104 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 122,66 96x76 10 centred secondary: Glass
+fill 120,44 11.62x13.25 grey 0/0.6
+text 123,45 9 bold grey 1/1: 2
+image 228,42 104x104 of 60,0 200x200
+fill 230,44 11.62x13.25 grey 0/0.6
+text 233,45 9 bold grey 1/1: 3
+text 12,176 96x76 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,154 11.62x13.25 grey 0/0.6
+text 13,155 9 bold grey 1/1: 4
+text 8,212 324x14 10 tertiary: 0 scrobbles today
+> streak 1 0 0
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 315,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 324x162
+image 8,42 104x104 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 122,66 96x76 10 centred secondary: Glass
+fill 120,44 11.62x13.25 grey 0/0.6
+text 123,45 9 bold grey 1/1: 2
+image 228,42 104x104 of 60,0 200x200
+fill 230,44 11.62x13.25 grey 0/0.6
+text 233,45 9 bold grey 1/1: 3
+text 12,176 96x76 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,154 11.62x13.25 grey 0/0.6
+text 13,155 9 bold grey 1/1: 4
+text 8,212 324x14 10 tertiary: 0 scrobbles today
+> mode 1
+> state empty
+> draw
+fill 8,8 28x28 tertiary
+fill 70.88,12 69.25x20 grey 0.5/0.12
+text 78.88,15.12 11 medium text: Tracks
+line 124.12,20 8x4 1.2 round secondary
+fill 144.12,12 83x20 grey 0.5/0.12
+text 152.12,15.12 11 medium text: Show: 10
+line 211.12,20 8x4 1.2 round secondary
+line 315,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+text 84.69,114.88 13 secondary: No listening data yet
+> map 340 240 19
+..................
+....11114444..*$$@
+..................
+..................
+..................
+..................
+..................
+..................
+..................
+..................
+..................
+..................
+..................
+== refreshing
+> size 300 240
+> user vela
+> albums 4
+> state ready
+> refreshing 1
+> draw
+fill 8,8 28x28 tertiary
+fill 42,12 69.25x20 grey 0.5/0.12
+text 50,15.12 11 medium text: Charts
+line 95.25,20 8x4 1.2 round secondary
+fill 115.25,12 69.25x20 grey 0.5/0.12
+text 123.25,15.12 11 medium text: Weekly
+line 168.5,20 8x4 1.2 round secondary
+fill 188.5,12 69.25x20 grey 0.5/0.12
+text 196.5,15.12 11 medium text: Albums
+line 241.75,20 8x4 1.2 round secondary
+line 275,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 284x162
+image 8,42 90.67x90.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 108.67,66 82.67x62.67 10 centred secondary: Glass
+fill 106.67,44 11.62x13.25 grey 0/0.6
+text 109.67,45 9 bold grey 1/1: 2
+image 201.33,42 90.67x90.67 of 60,0 200x200
+fill 203.33,44 11.62x13.25 grey 0/0.6
+text 206.33,45 9 bold grey 1/1: 3
+text 12,162.67 82.67x62.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,140.67 11.62x13.25 grey 0/0.6
+text 13,141.67 9 bold grey 1/1: 4
+text 8,212 284x14 10 tertiary: 0 scrobbles today
+fill 147,104 6x6 grey 1/0.3
+fill 156.19,107.81 6x6 grey 1/0.39
+fill 160,117 6x6 grey 1/0.47
+fill 156.19,126.19 6x6 grey 1/0.56
+fill 147,130 6x6 grey 1/0.65
+fill 137.81,126.19 6x6 grey 1/0.74
+fill 134,117 6x6 grey 1/0.82
+fill 137.81,107.81 6x6 grey 1/0.91
+> state loading
+> draw
+text 109.38,111.88 13 secondary: Loading...
+fill 147,104 6x6 grey 1/0.3
+fill 156.19,107.81 6x6 grey 1/0.39
+fill 160,117 6x6 grey 1/0.47
+fill 156.19,126.19 6x6 grey 1/0.56
+fill 147,130 6x6 grey 1/0.65
+fill 137.81,126.19 6x6 grey 1/0.74
+fill 134,117 6x6 grey 1/0.82
+fill 137.81,107.81 6x6 grey 1/0.91
+> refreshing 0
+> draw
+text 109.38,111.88 13 secondary: Loading...
+== menus in charts mode
+> size 420 300
+> user vela
+> state ready
+> albums 4
+> period 1
+> type 2
+> draw
+fill 8,8 28x28 tertiary
+fill 77.69,12 69.25x20 grey 0.5/0.12
+text 85.69,15.12 11 medium text: Charts
+line 130.94,20 8x4 1.2 round secondary
+fill 150.94,12 76.12x20 grey 0.5/0.12
+text 158.94,15.12 11 medium text: Monthly
+line 211.06,20 8x4 1.2 round secondary
+fill 231.06,12 69.25x20 grey 0.5/0.12
+text 239.06,15.12 11 medium text: Tracks
+line 284.31,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x222
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+text 8,272 404x14 10 tertiary: 0 scrobbles today
+> click 145 20
+menu 77.69,32: *[Charts] [Tracks]
+> choose 0
+mode 0
+> choose 1
+mode 1
+> click 215 20
+menu 150.94,32: [Weekly] *[Monthly] [All Time]
+> choose 0
+period 0
+> choose 1
+period 1
+> choose 2
+period 2
+> click 290 20
+menu 231.06,32: [Albums] [Artists] *[Tracks]
+> choose 0
+type 0
+> choose 1
+type 1
+> choose 2
+type 2
+> right 350 20
+menu 342,33: (Interval) [5 s] [10 s] [15 s] [20 s] *[30 s] [1 min] [2 min] [3 min] [4 min] [5 min] [10 min] [1 hour] --- (Screens) *[Recent Tracks] *[Top Albums] *[Top Artists] *[Top Tracks]
+> choose 0
+disabled
+> choose 1
+interval 5
+> choose 7
+interval 120
+> choose 12
+interval 3600
+> choose 14
+disabled
+> choose 15
+screen 0
+> choose 18
+screen 3
+> slideshow 1 60 9
+> draw
+fill 8,8 28x28 tertiary
+fill 77.69,12 69.25x20 grey 0.5/0.12
+text 85.69,15.12 11 medium text: Charts
+line 130.94,20 8x4 1.2 round secondary
+fill 150.94,12 76.12x20 grey 0.5/0.12
+text 158.94,15.12 11 medium text: Monthly
+line 211.06,20 8x4 1.2 round secondary
+fill 231.06,12 69.25x20 grey 0.5/0.2
+text 239.06,15.12 11 medium text: Tracks
+line 284.31,20 8x4 1.2 round accent
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Stop slideshow
+clip 8,42 404x222
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+text 8,272 404x14 10 tertiary: 0 scrobbles today
+> right 350 20
+menu 342,33: (Interval) [5 s] [10 s] [15 s] [20 s] [30 s] *[1 min] [2 min] [3 min] [4 min] [5 min] [10 min] [1 hour] --- (Screens) *[Recent Tracks] [Top Albums] [Top Artists] *[Top Tracks]
+> slideshow 1 3600 4
+> draw
+fill 8,8 28x28 tertiary
+fill 77.69,12 69.25x20 grey 0.5/0.12
+text 85.69,15.12 11 medium text: Charts
+line 130.94,20 8x4 1.2 round secondary
+fill 150.94,12 76.12x20 grey 0.5/0.12
+text 158.94,15.12 11 medium text: Monthly
+line 211.06,20 8x4 1.2 round secondary
+fill 231.06,12 69.25x20 grey 0.5/0.2
+text 239.06,15.12 11 medium text: Tracks
+line 284.31,20 8x4 1.2 round accent
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Stop slideshow
+clip 8,42 404x222
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+text 8,272 404x14 10 tertiary: 0 scrobbles today
+> right 350 20
+menu 342,33: (Interval) [5 s] [10 s] [15 s] [20 s] [30 s] [1 min] [2 min] [3 min] [4 min] [5 min] [10 min] *[1 hour] --- (Screens) [Recent Tracks] [Top Albums] *(Top Artists) [Top Tracks]
+> choose 17
+disabled
+> choose 16
+screen 1
+> right 100 120
+context menu 100,120
+> click 350 20
+toggle slideshow
+== menus in tracks mode
+> size 420 300
+> user vela
+> state ready
+> mode 1
+> plays 3
+> draw
+fill 8,8 28x28 tertiary
+fill 110.88,12 69.25x20 grey 0.5/0.12
+text 118.88,15.12 11 medium text: Tracks
+line 164.12,20 8x4 1.2 round secondary
+fill 184.12,12 83x20 grey 0.5/0.12
+text 192.12,15.12 11 medium text: Show: 10
+line 251.12,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x222
+clip 12,46 36x36
+image 12,46 36x36 of 0,0 0x0
+text 56,50 329.25x16 12 medium cut text: Slow Tide
+text 56,65 329.25x14 11 cut secondary: Vela Norn
+text 393.25,57.75 10 tertiary: now
+line 56,86 356x0 0.5 separator
+fill 12,90 36x36 tertiary
+text 56,94 310.5x16 12 medium cut text: Glass
+text 56,109 310.5x14 11 cut secondary: Kožich
+text 374.5,101.75 10 tertiary: 2m ago
+line 56,130 356x0 0.5 separator
+clip 12,134 36x36
+image 12,134 36x36 of 0,0 0x0
+text 56,138 304.25x16 12 medium cut text: Břehy
+text 56,153 304.25x14 11 cut secondary: 
+text 368.25,145.75 10 tertiary: 30m ago
+text 8,272 404x14 10 tertiary: 0 scrobbles today
+> move 245 20
+redraw
+> draw
+fill 8,8 28x28 tertiary
+fill 110.88,12 69.25x20 grey 0.5/0.12
+text 118.88,15.12 11 medium text: Tracks
+line 164.12,20 8x4 1.2 round secondary
+fill 184.12,12 83x20 grey 0.5/0.2
+text 192.12,15.12 11 medium text: Show: 10
+line 251.12,20 8x4 1.2 round accent
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x222
+clip 12,46 36x36
+image 12,46 36x36 of 0,0 0x0
+text 56,50 329.25x16 12 medium cut text: Slow Tide
+text 56,65 329.25x14 11 cut secondary: Vela Norn
+text 393.25,57.75 10 tertiary: now
+line 56,86 356x0 0.5 separator
+fill 12,90 36x36 tertiary
+text 56,94 310.5x16 12 medium cut text: Glass
+text 56,109 310.5x14 11 cut secondary: Kožich
+text 374.5,101.75 10 tertiary: 2m ago
+line 56,130 356x0 0.5 separator
+clip 12,134 36x36
+image 12,134 36x36 of 0,0 0x0
+text 56,138 304.25x16 12 medium cut text: Břehy
+text 56,153 304.25x14 11 cut secondary: 
+text 368.25,145.75 10 tertiary: 30m ago
+text 8,272 404x14 10 tertiary: 0 scrobbles today
+> click 172 20
+menu 110.88,32: [Charts] *[Tracks]
+> choose 0
+mode 0
+> click 245 20
+menu 184.12,32: *[10] [30] [50]
+> choose 0
+count 10
+> choose 1
+count 30
+> choose 2
+count 50
+> count 50
+> draw
+fill 8,8 28x28 tertiary
+fill 110.88,12 69.25x20 grey 0.5/0.12
+text 118.88,15.12 11 medium text: Tracks
+line 164.12,20 8x4 1.2 round secondary
+fill 184.12,12 83x20 grey 0.5/0.2
+text 192.12,15.12 11 medium text: Show: 50
+line 251.12,20 8x4 1.2 round accent
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x222
+clip 12,46 36x36
+image 12,46 36x36 of 0,0 0x0
+text 56,50 329.25x16 12 medium cut text: Slow Tide
+text 56,65 329.25x14 11 cut secondary: Vela Norn
+text 393.25,57.75 10 tertiary: now
+line 56,86 356x0 0.5 separator
+fill 12,90 36x36 tertiary
+text 56,94 310.5x16 12 medium cut text: Glass
+text 56,109 310.5x14 11 cut secondary: Kožich
+text 374.5,101.75 10 tertiary: 2m ago
+line 56,130 356x0 0.5 separator
+clip 12,134 36x36
+image 12,134 36x36 of 0,0 0x0
+text 56,138 304.25x16 12 medium cut text: Břehy
+text 56,153 304.25x14 11 cut secondary: 
+text 368.25,145.75 10 tertiary: 30m ago
+text 8,272 404x14 10 tertiary: 0 scrobbles today
+> click 245 20
+menu 184.12,32: [10] [30] *[50]
+> count 7
+> draw
+fill 8,8 28x28 tertiary
+fill 114.31,12 69.25x20 grey 0.5/0.12
+text 122.31,15.12 11 medium text: Tracks
+line 167.56,20 8x4 1.2 round secondary
+fill 187.56,12 76.12x20 grey 0.5/0.2
+text 195.56,15.12 11 medium text: Show: 7
+line 247.69,20 8x4 1.2 round accent
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x222
+clip 12,46 36x36
+image 12,46 36x36 of 0,0 0x0
+text 56,50 329.25x16 12 medium cut text: Slow Tide
+text 56,65 329.25x14 11 cut secondary: Vela Norn
+text 393.25,57.75 10 tertiary: now
+line 56,86 356x0 0.5 separator
+fill 12,90 36x36 tertiary
+text 56,94 310.5x16 12 medium cut text: Glass
+text 56,109 310.5x14 11 cut secondary: Kožich
+text 374.5,101.75 10 tertiary: 2m ago
+line 56,130 356x0 0.5 separator
+clip 12,134 36x36
+image 12,134 36x36 of 0,0 0x0
+text 56,138 304.25x16 12 medium cut text: Břehy
+text 56,153 304.25x14 11 cut secondary: 
+text 368.25,145.75 10 tertiary: 30m ago
+text 8,272 404x14 10 tertiary: 0 scrobbles today
+> click 245 20
+menu 187.56,32: [10] [30] [50]
+== where the mouse was counts for pills and arrows
+> size 420 300
+> user vela
+> state ready
+> albums 4
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x222
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+text 8,272 404x14 10 tertiary: 0 scrobbles today
+> press 145 20
+> press 12 100
+album 0
+> press 100 100
+album 0
+> move 145 20
+redraw
+> press 5 295
+menu 81.12,32: *[Charts] [Tracks]
+> press 215 20
+menu 81.12,32: *[Charts] [Tracks]
+> move 12 100
+redraw
+> press 215 20
+previous mode
+> state loading
+> draw
+text 169.38,141.88 13 secondary: Loading...
+> press 215 20
+previous mode
+> press 390 20
+previous mode
+> move 215 100
+redraw
+> press 215 100
+> state ready
+> move 100 100
+> press 100 100
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x222
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+text 8,272 404x14 10 tertiary: 0 scrobbles today
+> press 100 100
+album 0
+> move 245 20
+redraw
+> mode 1
+> plays 2
+> draw
+fill 8,8 28x28 tertiary
+fill 110.88,12 69.25x20 grey 0.5/0.12
+text 118.88,15.12 11 medium text: Tracks
+line 164.12,20 8x4 1.2 round secondary
+fill 184.12,12 83x20 grey 0.5/0.12
+text 192.12,15.12 11 medium text: Show: 10
+line 251.12,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x222
+clip 12,46 36x36
+image 12,46 36x36 of 0,0 0x0
+text 56,50 329.25x16 12 medium cut text: Slow Tide
+text 56,65 329.25x14 11 cut secondary: Vela Norn
+text 393.25,57.75 10 tertiary: now
+line 56,86 356x0 0.5 separator
+fill 12,90 36x36 tertiary
+text 56,94 310.5x16 12 medium cut text: Glass
+text 56,109 310.5x14 11 cut secondary: Kožich
+text 374.5,101.75 10 tertiary: 2m ago
+text 8,272 404x14 10 tertiary: 0 scrobbles today
+> press 245 20
+> press 100 60
+track 0
+== changing the style
+> size 420 360
+> user vela
+> state ready
+> albums 7
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+image 8,42 130.67x130.67 of 0,0 300x300
+fill 10,44 11.62x13.25 grey 0/0.6
+text 13,45 9 bold grey 1/1: 1
+text 148.67,66 122.67x102.67 10 centred secondary: Glass
+fill 146.67,44 11.62x13.25 grey 0/0.6
+text 149.67,45 9 bold grey 1/1: 2
+image 281.33,42 130.67x130.67 of 60,0 200x200
+fill 283.33,44 11.62x13.25 grey 0/0.6
+text 286.33,45 9 bold grey 1/1: 3
+text 12,202.67 122.67x102.67 10 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+fill 10,180.67 11.62x13.25 grey 0/0.6
+text 13,181.67 9 bold grey 1/1: 4
+image 144.67,178.67 130.67x130.67 of 0,80 100x100
+fill 146.67,180.67 11.62x13.25 grey 0/0.6
+text 149.67,181.67 9 bold grey 1/1: 5
+image 281.33,178.67 130.67x130.67 of 0,0 300x300
+fill 283.33,180.67 11.62x13.25 grey 0/0.6
+text 286.33,181.67 9 bold grey 1/1: 6
+text 12,339.33 122.67x102.67 10 centred secondary: 7
+fill 10,317.33 11.62x13.25 grey 0/0.6
+text 13,318.33 9 bold grey 1/1: 0
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+> animate grid
+> animate bubbles
+8,42 130.67x130.67 round 4 to 222.1,49.81 121.09x121.09 round 60.55 picture
+144.67,42 130.67x130.67 round 4 to 181.52,198.62 101.58x101.58 round 50.79
+281.33,42 130.67x130.67 round 4 to 109.44,188.3 74.22x74.22 round 37.11 picture
+8,178.67 130.67x130.67 round 4 to 76.81,125.47 70.33x70.33 round 35.17
+144.67,178.67 130.67x130.67 round 4 to 119.93,79.08 56.23x56.23 round 28.12 picture
+281.33,178.67 130.67x130.67 round 4 to 173.4,61.43 50.76x50.76 round 25.38 picture
+8,315.33 130.67x130.67 round 4 to 177.57,113.32 47.66x47.66 round 23.83
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+> animation-ends
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+clip 222.1,49.81 121.09x121.09
+image 222.1,49.81 121.09x121.09 of 0,0 300x300
+line 222.1,49.81 121.09x121.09 1 grey 0.5/0.2
+fill 181.52,198.62 101.58x101.58 tertiary
+text 196.75,229.1 71.1x40.63 12.7 centred secondary: Glass
+line 181.52,198.62 101.58x101.58 1 grey 0.5/0.2
+clip 109.44,188.3 74.22x74.22
+image 109.44,188.3 74.22x74.22 of 60,0 200x200
+line 109.44,188.3 74.22x74.22 1 grey 0.5/0.2
+fill 76.81,125.47 70.33x70.33 tertiary
+text 87.36,146.57 49.23x28.13 8.79 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+line 76.81,125.47 70.33x70.33 1 grey 0.5/0.2
+clip 119.93,79.08 56.23x56.23
+image 119.93,79.08 56.23x56.23 of 0,80 100x100
+line 119.93,79.08 56.23x56.23 1 grey 0.5/0.2
+clip 173.4,61.43 50.76x50.76
+image 173.4,61.43 50.76x50.76 of 0,0 300x300
+line 173.4,61.43 50.76x50.76 1 grey 0.5/0.2
+fill 177.57,113.32 47.66x47.66 tertiary
+text 184.72,127.62 33.36x19.06 8 centred secondary: 7
+line 177.57,113.32 47.66x47.66 1 grey 0.5/0.2
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+> animate grid
+222.1,49.81 121.09x121.09 round 60.55 to 8,42 130.67x130.67 round 4 picture
+181.52,198.62 101.58x101.58 round 50.79 to 144.67,42 130.67x130.67 round 4
+109.44,188.3 74.22x74.22 round 37.11 to 281.33,42 130.67x130.67 round 4 picture
+76.81,125.47 70.33x70.33 round 35.17 to 8,178.67 130.67x130.67 round 4
+119.93,79.08 56.23x56.23 round 28.12 to 144.67,178.67 130.67x130.67 round 4 picture
+173.4,61.43 50.76x50.76 round 25.38 to 281.33,178.67 130.67x130.67 round 4 picture
+177.57,113.32 47.66x47.66 round 23.83 to 8,315.33 130.67x130.67 round 4
+> animation-ends
+> mode 1
+> plays 3
+> draw
+fill 8,8 28x28 tertiary
+fill 110.88,12 69.25x20 grey 0.5/0.12
+text 118.88,15.12 11 medium text: Tracks
+line 164.12,20 8x4 1.2 round secondary
+fill 184.12,12 83x20 grey 0.5/0.12
+text 192.12,15.12 11 medium text: Show: 10
+line 251.12,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+clip 12,46 36x36
+image 12,46 36x36 of 0,0 0x0
+text 56,50 329.25x16 12 medium cut text: Slow Tide
+text 56,65 329.25x14 11 cut secondary: Vela Norn
+text 393.25,57.75 10 tertiary: now
+line 56,86 356x0 0.5 separator
+fill 12,90 36x36 tertiary
+text 56,94 310.5x16 12 medium cut text: Glass
+text 56,109 310.5x14 11 cut secondary: Kožich
+text 374.5,101.75 10 tertiary: 2m ago
+line 56,130 356x0 0.5 separator
+clip 12,134 36x36
+image 12,134 36x36 of 0,0 0x0
+text 56,138 304.25x16 12 medium cut text: Břehy
+text 56,153 304.25x14 11 cut secondary: 
+text 368.25,145.75 10 tertiary: 30m ago
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+> animate bubbles
+> draw
+fill 8,8 28x28 tertiary
+fill 110.88,12 69.25x20 grey 0.5/0.12
+text 118.88,15.12 11 medium text: Tracks
+line 164.12,20 8x4 1.2 round secondary
+fill 184.12,12 83x20 grey 0.5/0.12
+text 192.12,15.12 11 medium text: Show: 10
+line 251.12,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+clip 12,46 36x36
+image 12,46 36x36 of 0,0 0x0
+text 56,50 329.25x16 12 medium cut text: Slow Tide
+text 56,65 329.25x14 11 cut secondary: Vela Norn
+text 393.25,57.75 10 tertiary: now
+line 56,86 356x0 0.5 separator
+fill 12,90 36x36 tertiary
+text 56,94 310.5x16 12 medium cut text: Glass
+text 56,109 310.5x14 11 cut secondary: Kožich
+text 374.5,101.75 10 tertiary: 2m ago
+line 56,130 356x0 0.5 separator
+clip 12,134 36x36
+image 12,134 36x36 of 0,0 0x0
+text 56,138 304.25x16 12 medium cut text: Břehy
+text 56,153 304.25x14 11 cut secondary: 
+text 368.25,145.75 10 tertiary: 30m ago
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+> mode 0
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+clip 222.1,49.81 121.09x121.09
+image 222.1,49.81 121.09x121.09 of 0,0 300x300
+line 222.1,49.81 121.09x121.09 1 grey 0.5/0.2
+fill 181.52,198.62 101.58x101.58 tertiary
+text 196.75,229.1 71.1x40.63 12.7 centred secondary: Glass
+line 181.52,198.62 101.58x101.58 1 grey 0.5/0.2
+clip 109.44,188.3 74.22x74.22
+image 109.44,188.3 74.22x74.22 of 60,0 200x200
+line 109.44,188.3 74.22x74.22 1 grey 0.5/0.2
+fill 76.81,125.47 70.33x70.33 tertiary
+text 87.36,146.57 49.23x28.13 8.79 centred secondary: A Rather Long Name That Has to Go Over Several Lines
+line 76.81,125.47 70.33x70.33 1 grey 0.5/0.2
+clip 119.93,79.08 56.23x56.23
+image 119.93,79.08 56.23x56.23 of 0,80 100x100
+line 119.93,79.08 56.23x56.23 1 grey 0.5/0.2
+clip 173.4,61.43 50.76x50.76
+image 173.4,61.43 50.76x50.76 of 0,0 300x300
+line 173.4,61.43 50.76x50.76 1 grey 0.5/0.2
+fill 177.57,113.32 47.66x47.66 tertiary
+text 184.72,127.62 33.36x19.06 8 centred secondary: 7
+line 177.57,113.32 47.66x47.66 1 grey 0.5/0.2
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+> albums 0
+> animate grid
+> draw
+fill 8,8 28x28 tertiary
+fill 81.12,12 69.25x20 grey 0.5/0.12
+text 89.12,15.12 11 medium text: Charts
+line 134.38,20 8x4 1.2 round secondary
+fill 154.38,12 69.25x20 grey 0.5/0.12
+text 162.38,15.12 11 medium text: Weekly
+line 207.62,20 8x4 1.2 round secondary
+fill 227.62,12 69.25x20 grey 0.5/0.12
+text 235.62,15.12 11 medium text: Albums
+line 280.88,20 8x4 1.2 round secondary
+line 395,16 12x12 1.5 round secondary
+symbol Reload
+symbol Start slideshow
+clip 8,42 404x282
+text 8,332 404x14 10 tertiary: 0 scrobbles today
+== changing the style while it loads
+> size 420 360
+> user vela
+> albums 7
+> draw
+text 169.38,171.88 13 secondary: Loading...
+> animate bubbles
+> press 210 100
+album 5
+> click 380 20
+refresh
+> draw
+text 169.38,171.88 13 secondary: Loading...
+> click 380 20

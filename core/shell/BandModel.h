@@ -43,6 +43,20 @@ struct BandModel {
 /// The band `plan` has on `edge`, if any.
 std::optional<BandModel> bandOn(const ShellPlan& plan, Edge edge);
 
+/// The bands of `plan` from the ones there are. One that already has the
+/// regions `plan` puts on its edge stays: the top band outlives a move of
+/// the controls (P13b). The others go before any new one comes, so Playback
+/// Controls is never there twice.
+struct BandChanges {
+    std::vector<std::size_t> remove;  // first, in this order
+    std::vector<BandModel> create;    // then these: the top one, the bottom one
+};
+BandChanges reconcileBands(const std::vector<BandModel>& there, const ShellPlan& plan);
+
+/// Whether nothing plays, given what foobar2000 says. No answer counts as
+/// playing: the seekbar stays visible.
+constexpr bool playerStopped(std::optional<bool> playing) { return !playing.value_or(true); }
+
 /// "liquid glass", "liquid glass, clear, radius 18".
 std::string bandStyleText(const BandStyle& style);
 

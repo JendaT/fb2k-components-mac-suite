@@ -146,6 +146,7 @@ struct BuildState {
 struct SetupModel {
     SetupMode mode = SetupMode::Full;
     SetupPage page = SetupPage::Checking;
+    path::Style style = path::kNative;  // how the paths below are written
     std::string checkFailedText;   // CheckFailed
 
     CliVersionInfo cliInfo;        // from the sheet's own `version` call
@@ -213,7 +214,7 @@ std::optional<SetupPage> previousPage(const SetupModel &model);
 
 // The inputs a dry run answers for: the cleaned spec's JSON and the cleaned
 // rules folder.
-std::string dryRunKey(const SetupSpec &spec, const std::string &rulesDir);
+std::string dryRunKey(const SetupSpec &spec, const std::string &rulesDir, path::Style style = path::kNative);
 
 // The fields MapsOnly builds from: {library, hi-res library ("" = same)}.
 std::vector<std::string> mapsOnlyTrees(const SetupModel &model);
@@ -255,12 +256,13 @@ std::string setupCliCannotRunText(const std::string &rendered);
 // "Intake will write structure.yaml, styles.yaml, income.yaml in <dir>."
 // plus " The collection maps already there are kept." when `found` lists a
 // map.
-std::string dryRunOkText(const InitData &data, const std::string &rulesDir);
+std::string dryRunOkText(const InitData &data, const std::string &rulesDir, path::Style style = path::kNative);
 
 // The page 5 lines for a failed dry run or init (doc 04 "Error texts"):
 // one line per entry, E_BAD_ARGS lines followed by "Change them here or go
 // Back.", one line per unmounted volume, one E_EXISTS line for all files.
-std::vector<std::string> initErrorTexts(const EnvelopeResult &result, const std::string &rulesDir);
+std::vector<std::string> initErrorTexts(const EnvelopeResult &result, const std::string &rulesDir,
+                                        path::Style style = path::kNative);
 
 // "Intake is busy (<why>). Try again when it ends."
 std::string setupLaneBusyText(const std::string &why);

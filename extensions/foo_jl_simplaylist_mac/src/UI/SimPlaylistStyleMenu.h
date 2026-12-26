@@ -36,6 +36,8 @@
 //  and choosing it commits it like any option. The live preview works as on any panel. With jl_style the layout's menu
 //  wins and no kind title shows.
 //
+//  The items and the preview's timing are core/simplaylist/StyleMenu.h's.
+//
 //  SDK-free (Scripts/check_sdk_free.sh), and tested window-less by Tests/SimPlaylistStyleMenuTests.mm.
 //
 

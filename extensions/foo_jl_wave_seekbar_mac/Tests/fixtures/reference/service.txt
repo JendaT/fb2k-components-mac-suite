@@ -1,5 +1,6 @@
 # start
   cache: open
+  cache: indexes
   cache: older than 180 days go
   cache: at most 2048 MB
 # one track after the other, then from the cache
@@ -110,7 +111,7 @@ ask for detail of Mono.flac
   cache: asked for detail of Mono.flac, none
   detail of Mono.flac: 250 blocks, sums -2047900.00 0.00, 2054454.00 0.00
   cache: detail of Mono.flac
-  cache: at most 64 MB
+  cache: at most 64 MB, but Mono.flac stays
   console: [WaveSeek] Analysed file:///Example/Mono.flac in time (1 pass): I -8.2 LUFS, LRA 1.3 LU, TP 1.6 dBTP, PLR 9.8, 1 clip runs
   console: [WaveSeek] Fine detail: 250 blocks of 160 frames
 ask for detail of Mono.flac
@@ -134,7 +135,7 @@ ask for a long one with its detail
   first hears of Long.flac:1: 2 ch, 80.00 s, I -5.34, LRA 15.56, TP 1.65, 8 clips
     sums -280.00 -280.00, 285.20 285.20, 198.49 198.49
   cache: detail of Long.flac:1
-  cache: at most 64 MB
+  cache: at most 64 MB, but Long.flac:1 stays
   console: [WaveSeek] Analysed file:///Example/Long.flac in time (3 segments): I -5.3 LUFS, LRA 15.6 LU, TP 1.6 dBTP, PLR 7.0, 8 clip runs
   console: [WaveSeek] Fine detail: 4000 blocks of 160 frames
 while another is decoded
@@ -161,6 +162,7 @@ ask for without the second
   cache: asked for Mono.flac, there
   caller gets Mono.flac: 1 ch, 5.00 s, I -8.17, LRA 1.30, TP 1.65, 1 clips
 # the cache's own
+  cache: indexes
   cache: at most 64 MB
   cache: cleared
 removed 3, 4000 bytes; 5 entries, 6000 bytes, 2 with detail, 7.5 days
@@ -169,6 +171,7 @@ asked directly: there
 # quitting
   cache: close
   cache: open
-  cache: at most 64 MB
   cache: close
+  cache: indexes
+  cache: at most 64 MB
   console: Error: [WaveSeek] Failed to initialize waveform cache

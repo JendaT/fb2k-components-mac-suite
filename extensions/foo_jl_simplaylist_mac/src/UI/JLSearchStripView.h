@@ -2,25 +2,13 @@
 //  JLSearchStripView.h
 //  foo_simplaylist_mac
 //
-//  The jl_search element's strip (unified-search design 2.3, 3.5; U2-1): one line per source as the host words it
-//  ("Local — 1,204 tracks ↵"), then at most one notice (what Return came to), each with an optional button after its
-//  text, and a spinner on the first line while a Show's resolve runs. U3 adds the sections below the lines.
+//  The jl_search element's strip (unified-search design 2.3, 3.5) as controls: labels, buttons, a spinner and the style
+//  icons. What its lines look like, where everything is and what a click on a line means: core/simplaylist/SearchStrip.h.
 //
-//  A prompt line (U2-2, design 3.2: Browsing's prompt) wraps its text over as many lines as the strip's width needs, and
-//  puts its buttons on a row of their own under it, at the right: the second action left of the first, so the first is
-//  where macOS puts the default button.
-//
-//  The search view's style icons (display-profiles design A.5, H6): List, Rows and Grid as one small segmented control at
-//  the right end of the first line, the spinner and the line's button left of them; on a first line that is a prompt,
-//  its text wraps short of them. One segment is lit (litStyle); a click on a segment hands its style to onStyleClick and
-//  lights the one the element says next. Hidden unless styleIconsShown.
-//
-//  A left-click on a line that isn't a prompt and whose tag is a source's (0 or more) hands that tag to onLineClick
-//  (U3-1 M4: the element marks that source); a click on a button or the icons is theirs, anywhere else nothing.
-//
-//  A right-click anywhere on the strip opens its menu (U3-1 P6, D17; S43, K5): menuItems, each with its title, its tooltip
-//  and a check mark while it is on, and separators between; choosing one hands its tag to onMenuItem. No menu with no
-//  items.
+//  - A click on a line hands its source to onLineClick (U3-1 M4); a button's and the style icons' clicks are theirs.
+//  - One style icon is lit (litStyle); a click on another hands its style to onStyleClick and lights the one the element
+//    says next. Hidden unless styleIconsShown.
+//  - A right-click anywhere on the strip opens menuItems; choosing one hands its tag to onMenuItem. No menu with no items.
 //
 //  Its height is its content's at a width (preferredHeightForWidth:), which the element reads when it places the strip;
 //  the strip itself sets no constraint, so it never sizes the element (S19). Frames only.

@@ -32,7 +32,7 @@ bool same(const std::string& s) {
     std::string key;
     const std::string want = composed(s);
     const bool ok = jl::intake::nfcText(s) == want
-        && jl::intake::normalizePath("/a/" + s, key) == jl::intake::PathStatus::Ok && key == composed("/a/" + s);
+        && jl::intake::normalizePath("/a/" + s, key, jl::path::Style::Posix) == jl::intake::PathStatus::Ok && key == composed("/a/" + s);
     if (!ok && ++shownCount <= 20) std::printf("differs: %s-> %s, expected %s\n", hex(s).c_str(), hex(jl::intake::nfcText(s)).c_str(), hex(want).c_str());
     return ok;
 }

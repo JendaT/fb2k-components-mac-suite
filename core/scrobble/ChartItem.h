@@ -11,6 +11,8 @@
 
 JL_COMPONENT_BEGIN(scrobble)
 
+enum class ChartKind { Albums, Artists, Tracks };
+
 struct ChartItem {
     std::string name;
     std::string artist;

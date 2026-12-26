@@ -18,7 +18,7 @@
 //    section 9: playlists may load late, and a re-made one would be a duplicate). "Browser was removed" with [Create].
 //
 //  The router's own rule (jl_router::mayCreate) answers the same for PanelOpen; this says when the panel asks at all, so
-//  that mode 0 asks nothing. Pure C++. Tested by Tests/RolePanelPlanTests.cpp.
+//  that mode 0 asks nothing. Pure C++. Tested by tests/RolePanelPlanTests.cpp.
 //
 
 #pragma once

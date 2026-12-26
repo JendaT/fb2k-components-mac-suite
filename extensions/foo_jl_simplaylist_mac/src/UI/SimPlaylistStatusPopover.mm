@@ -7,42 +7,22 @@
 
 #import "SimPlaylistStatusPopover.h"
 
-#import "IconGlyphs.h"
 #import "SimPlaylistStatusPill.h"
-#import "../../../../shared/UIStyles.h"
+#include "../../../../shared/mac/Bridge.h"
+#include "../../../../shared/mac/Services.h"
 
-#include <algorithm>
-#include <cmath>
-#include <string>
-
+using jl::cg, jl::ns;
 using simplaylist::status::Item;
+using simplaylist::status::kListInset;
+using simplaylist::status::kListRowHeight;
+using simplaylist::status::kListWidth;
+using simplaylist::status::ListRow;
 using simplaylist::status::State;
+using simplaylist::status::TextPiece;
 
 namespace {
 
-const CGFloat kWidth = 340;
-const CGFloat kRowHeight = 36;
-const CGFloat kVerticalInset = 6;  // above the first row and below the last: 12 in all
-const CGFloat kMaxHeight = 360;
-
-// A row: 12 points in from each side, the glyph's 16-point slot, then 6 before the title and the detail; the right
-// column (progress over time) no wider than half the row, 8 points clear of the title.
-const CGFloat kSideInset = 12;
-const CGFloat kGlyphSlot = 16;
-const CGFloat kGlyphGap = 6;
-const CGFloat kColumnGap = 8;
-const CGFloat kMaxColumnShare = 0.5;
-const CGFloat kTitleTop = 2;
-const CGFloat kDetailTop = 17;
-const CGFloat kBarHeight = 2;
-const CGFloat kBarBottom = 2;
-
 NSString *const kCellIdentifier = @"SimPlaylistStatusRow";
-NSString *const kNoOperations = @"No operations to show.";
-
-NSString *stringFrom(const std::string &utf8) {
-    return [[NSString alloc] initWithBytes:utf8.data() length:utf8.size() encoding:NSUTF8StringEncoding] ?: @"";
-}
 
 NSParagraphStyle *styleFor(NSTextAlignment alignment) {
     NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
@@ -51,69 +31,75 @@ NSParagraphStyle *styleFor(NSTextAlignment alignment) {
     return [style copy];
 }
 
-NSParagraphStyle *leftStyle() {
-    static NSParagraphStyle *style = styleFor(NSTextAlignmentLeft);
-    return style;
+NSParagraphStyle *styleFor(jl::Align align) {
+    static NSParagraphStyle *left = styleFor(NSTextAlignmentLeft);
+    static NSParagraphStyle *centre = styleFor(NSTextAlignmentCenter);
+    static NSParagraphStyle *right = styleFor(NSTextAlignmentRight);
+    return align == jl::Align::Right ? right : align == jl::Align::Centre ? centre : left;
 }
 
-NSParagraphStyle *rightStyle() {
-    static NSParagraphStyle *style = styleFor(NSTextAlignmentRight);
-    return style;
+NSDictionary *attributesOf(const TextPiece &piece) {
+    return @{
+        NSFontAttributeName: jl::font(piece.font),
+        NSForegroundColorAttributeName: SimPlaylistStatusColor(piece.tint),
+        NSParagraphStyleAttributeName: styleFor(piece.align),
+    };
 }
 
-NSParagraphStyle *centreStyle() {
-    static NSParagraphStyle *style = styleFor(NSTextAlignmentCenter);
-    return style;
-}
-
-NSFont *titleFont() {
-    return [NSFont systemFontOfSize:12];
-}
-
-NSFont *smallFont() {
-    return [NSFont systemFontOfSize:11];
-}
-
-NSFont *progressFont() {
-    return [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
-}
-
-CGFloat lineHeight(NSFont *font) {
-    return std::ceil(font.ascender - font.descender) + 1;
+jl::TextMeasurer &measurer() {
+    static const std::shared_ptr<jl::TextMeasurer> shared = jl::makeTextMeasurer();
+    return *shared;
 }
 
 }  // namespace
 
 #pragma mark - A row
 
-@interface SimPlaylistStatusRow ()
-@property (nonatomic, readwrite) BOOL message;
-@property (nonatomic, readwrite) State state;
-@property (nonatomic, readwrite, copy) NSString *glyph;
-@property (nonatomic, readwrite, copy) NSString *title;
-@property (nonatomic, readwrite, copy) NSString *detail;
-@property (nonatomic, readwrite, copy) NSString *progress;
-@property (nonatomic, readwrite, copy) NSString *time;
-@property (nonatomic, readwrite) double barFraction;
-@property (nonatomic, readwrite, copy) NSString *accessibilityText;
-@property (nonatomic) BOOL centred;  // a message across the whole row ("No operations to show.")
-@end
+@implementation SimPlaylistStatusRow {
+    @package
+    ListRow _row;
+}
 
-@implementation SimPlaylistStatusRow
+- (instancetype)initWithRow:(ListRow)row {
+    self = [super init];
+    if (self) _row = std::move(row);
+    return self;
+}
 
-+ (instancetype)messageRow:(NSString *)message centred:(BOOL)centred {
-    SimPlaylistStatusRow *row = [[self alloc] init];
-    row.message = YES;
-    row.centred = centred;
-    row.state = State::Running;
-    row.glyph = @"";
-    row.title = message;
-    row.detail = @"";
-    row.progress = @"";
-    row.time = @"";
-    row.barFraction = -1;
-    row.accessibilityText = message;
-    return row;
+- (BOOL)message {
+    return _row.message;
+}
+
+- (State)state {
+    return _row.state;
+}
+
+- (NSString *)glyph {
+    return ns(_row.glyph);
+}
+
+- (NSString *)title {
+    return ns(_row.title);
+}
+
+- (NSString *)detail {
+    return ns(_row.detail);
+}
+
+- (NSString *)progress {
+    return ns(_row.progress);
+}
+
+- (NSString *)time {
+    return ns(_row.time);
+}
+
+- (double)barFraction {
+    return _row.bar.value_or(-1);
+}
+
+- (NSString *)accessibilityText {
+    return ns(_row.spoken);
 }
 
 @end
@@ -143,88 +129,11 @@ CGFloat lineHeight(NSFont *font) {
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
-    SimPlaylistStatusRow *row = _row;
-    if (!row) return;
-    const CGFloat width = NSWidth(self.bounds), height = NSHeight(self.bounds);
-    const CGFloat textX = kSideInset + kGlyphSlot + kGlyphGap;
-
-    if (row.message) {
-        NSFont *font = smallFont();
-        const BOOL centred = row.centred;
-        const CGFloat x = centred ? kSideInset : textX;
-        [row.title drawInRect:NSMakeRect(x, std::round((height - lineHeight(font)) / 2), width - kSideInset - x,
-                                         lineHeight(font))
-               withAttributes:@{
-                   NSFontAttributeName: font,
-                   NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor(),
-                   NSParagraphStyleAttributeName: centred ? centreStyle() : leftStyle(),
-               }];
-        return;
-    }
-
-    if (row.glyph.length > 0) {
-        NSFont *font = titleFont();
-        NSDictionary *attributes = @{
-            NSFontAttributeName: font,
-            NSForegroundColorAttributeName: SimPlaylistStatusGlyphColor(row.state),
-        };
-        const NSSize size = [row.glyph sizeWithAttributes:attributes];
-        [row.glyph drawAtPoint:NSMakePoint(kSideInset + std::round((kGlyphSlot - size.width) / 2),
-                                           std::round((height - size.height) / 2))
-                withAttributes:attributes];
-    }
-
-    // The right column, as wide as its wider line.
-    NSDictionary *progressAttributes = @{
-        NSFontAttributeName: progressFont(),
-        NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor(),
-        NSParagraphStyleAttributeName: rightStyle(),
-    };
-    NSDictionary *timeAttributes = @{
-        NSFontAttributeName: smallFont(),
-        NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor(),
-        NSParagraphStyleAttributeName: rightStyle(),
-    };
-    const CGFloat wanted = std::ceil(std::max(row.progress.length ? [row.progress sizeWithAttributes:progressAttributes].width : 0,
-                                              row.time.length ? [row.time sizeWithAttributes:timeAttributes].width : 0));
-    const CGFloat column = std::min(wanted, std::floor(width * kMaxColumnShare));
-    const CGFloat columnX = width - kSideInset - column;
-    if (column > 0) {
-        if (row.progress.length) {
-            [row.progress drawInRect:NSMakeRect(columnX, kTitleTop, column, lineHeight(progressFont()))
-                      withAttributes:progressAttributes];
-        }
-        if (row.time.length) {
-            [row.time drawInRect:NSMakeRect(columnX, kDetailTop, column, lineHeight(smallFont()))
-                  withAttributes:timeAttributes];
-        }
-    }
-
-    const CGFloat textRight = column > 0 ? columnX - kColumnGap : width - kSideInset;
-    if (textRight > textX) {
-        // With no detail, the title sits in the middle.
-        const BOOL hasDetail = row.detail.length > 0;
-        const CGFloat titleTop = hasDetail ? kTitleTop : std::round((height - lineHeight(titleFont())) / 2);
-        [row.title drawInRect:NSMakeRect(textX, titleTop, textRight - textX, lineHeight(titleFont()))
-               withAttributes:@{
-                   NSFontAttributeName: titleFont(),
-                   NSForegroundColorAttributeName: fb2k_ui::textColor(),
-                   NSParagraphStyleAttributeName: leftStyle(),
-               }];
-        if (hasDetail) {
-            [row.detail drawInRect:NSMakeRect(textX, kDetailTop, textRight - textX, lineHeight(smallFont()))
-                    withAttributes:@{
-                        NSFontAttributeName: smallFont(),
-                        NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor(),
-                        NSParagraphStyleAttributeName: leftStyle(),
-                    }];
-        }
-    }
-
-    if (row.barFraction >= 0) {
-        SimPlaylistStatusDrawBar(NSMakeRect(kSideInset, height - kBarBottom - kBarHeight, width - 2 * kSideInset, kBarHeight),
-                                 row.barFraction, row.state);
-    }
+    if (!_row) return;
+    const simplaylist::status::ListRowPlan plan = simplaylist::status::listRowPlan(jl::size(self.bounds.size), _row->_row, measurer());
+    if (plan.glyph) [ns(plan.glyph->text) drawAtPoint:cg(plan.glyph->box).origin withAttributes:attributesOf(*plan.glyph)];
+    for (const TextPiece &piece : plan.texts) [ns(piece.text) drawInRect:cg(piece.box) withAttributes:attributesOf(piece)];
+    if (plan.bar) SimPlaylistStatusDrawBar(*plan.bar);
 }
 
 - (BOOL)isAccessibilityElement {
@@ -262,21 +171,21 @@ CGFloat lineHeight(NSFont *font) {
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _rows = @[[SimPlaylistStatusRow messageRow:kNoOperations centred:YES]];
+        _rows = [self rowsFor:{}];
         [self makeContent];
     }
     return self;
 }
 
 - (void)makeContent {
-    _tableView = [[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, kWidth, kRowHeight)];
+    _tableView = [[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, kListWidth, kListRowHeight)];
     NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@"operation"];
-    column.width = kWidth;
+    column.width = kListWidth;
     column.resizingMask = NSTableColumnAutoresizingMask;
     [_tableView addTableColumn:column];
     _tableView.headerView = nil;
     _tableView.style = NSTableViewStylePlain;
-    _tableView.rowHeight = kRowHeight;
+    _tableView.rowHeight = kListRowHeight;
     _tableView.intercellSpacing = NSZeroSize;
     _tableView.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
     _tableView.selectionHighlightStyle = NSTableViewSelectionHighlightStyleNone;
@@ -299,7 +208,7 @@ CGFloat lineHeight(NSFont *font) {
     _scrollView.hasHorizontalScroller = NO;
     _scrollView.autohidesScrollers = YES;
     _scrollView.automaticallyAdjustsContentInsets = NO;
-    _scrollView.contentInsets = NSEdgeInsetsMake(kVerticalInset, 0, kVerticalInset, 0);
+    _scrollView.contentInsets = NSEdgeInsetsMake(kListInset, 0, kListInset, 0);
     _scrollView.documentView = _tableView;
     [_tableView reloadData];
 }
@@ -319,48 +228,21 @@ CGFloat lineHeight(NSFont *font) {
 }
 
 - (NSSize)contentSize {
-    const CGFloat rows = (CGFloat)std::max<NSUInteger>(_rows.count, 1);
-    return NSMakeSize(kWidth, std::min(rows * kRowHeight + 2 * kVerticalInset, kMaxHeight));
+    return cg(simplaylist::status::listSize(_rows.count));
 }
 
 - (void)setItems:(const std::vector<Item> &)items {
-    NSMutableArray<SimPlaylistStatusRow *> *rows = [NSMutableArray array];
-    if (items.empty()) {
-        [rows addObject:[SimPlaylistStatusRow messageRow:kNoOperations centred:YES]];
-    } else {
-        const simplaylist::status::ItemRows counts = simplaylist::status::itemRows(items.size());
-        for (size_t i = 0; i < counts.items; i++) [rows addObject:[self rowFor:items[i]]];
-        if (counts.more > 0) {
-            [rows addObject:[SimPlaylistStatusRow messageRow:stringFrom(simplaylist::status::moreRowText(counts.more))
-                                                     centred:NO]];
-        }
-    }
-    _rows = [rows copy];
+    _rows = [self rowsFor:items];
     [_tableView reloadData];
     [self applyContentSize];
 }
 
-- (SimPlaylistStatusRow *)rowFor:(const Item &)item {
-    const simplaylist::status::ItemText text = simplaylist::status::itemText(item);
-    const std::string clock = text.clockMs ? std::string([self clockText:*text.clockMs].UTF8String ?: "") : std::string();
-    SimPlaylistStatusRow *row = [[SimPlaylistStatusRow alloc] init];
-    row.message = NO;
-    row.state = item.state;
-    row.glyph = glyphForIconId(static_cast<uint32_t>(text.glyph)) ?: @"";
-    row.title = stringFrom(item.title);
-    row.detail = stringFrom(item.detail);
-    row.progress = stringFrom(text.progress);
-    row.time = stringFrom(simplaylist::status::timeLine(text, clock));
-    const auto fraction = simplaylist::status::barFraction(item.done, item.total);
-    row.barFraction = fraction ? *fraction : -1;
-    NSMutableArray<NSString *> *parts = [NSMutableArray array];
-    // With no clock time, the time line is the state word again: said once.
-    NSString *stateWord = stringFrom(text.stateWord);
-    for (NSString *part in @[row.title, row.detail, stateWord, row.progress, text.clockMs ? row.time : @""]) {
-        if (part.length > 0) [parts addObject:part];
+- (NSArray<SimPlaylistStatusRow *> *)rowsFor:(const std::vector<Item> &)items {
+    NSMutableArray<SimPlaylistStatusRow *> *rows = [NSMutableArray array];
+    for (ListRow &row : simplaylist::status::listRows(items, [&](int64_t ms) { return jl::str([self clockText:ms]); })) {
+        [rows addObject:[[SimPlaylistStatusRow alloc] initWithRow:std::move(row)]];
     }
-    row.accessibilityText = [parts componentsJoinedByString:@", "];
-    return row;
+    return [rows copy];
 }
 
 - (void)applyContentSize {
@@ -483,7 +365,7 @@ CGFloat lineHeight(NSFont *font) {
     if (row < 0 || row >= (NSInteger)_rows.count) return nil;
     SimPlaylistStatusRowCell *cell = [tableView makeViewWithIdentifier:kCellIdentifier owner:self];
     if (!cell) {
-        cell = [[SimPlaylistStatusRowCell alloc] initWithFrame:NSMakeRect(0, 0, kWidth, kRowHeight)];
+        cell = [[SimPlaylistStatusRowCell alloc] initWithFrame:NSMakeRect(0, 0, kListWidth, kListRowHeight)];
         cell.identifier = kCellIdentifier;
     }
     cell.row = _rows[(NSUInteger)row];

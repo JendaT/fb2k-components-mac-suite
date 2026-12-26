@@ -85,6 +85,13 @@ typedef void (^JLInstallProgress)(NSString *step, double fraction);
 // there are more). `done` on the main queue, with an error or not.
 - (void)listReleases:(void (^)(std::vector<jl_dep::Release> releases, BOOL complete, NSString *_Nullable error))done;
 
+// docs/<file> of the repository's main branch. `done` on the main queue;
+// `missing` when there is no such file. For an installer made only for this:
+// after a cancel it reads nothing more.
+- (void)readGuideFile:(NSString *)file
+                limit:(NSUInteger)limit
+                 done:(void (^)(NSData *_Nullable data, BOOL missing, NSString *_Nullable error))done;
+
 // Download, verify and install `release`. `done` on the main queue with nil
 // on success; `cancelled` when cancel stopped it first (a cancel once the
 // bundle is moving into place no longer stops it). Holds the install lock

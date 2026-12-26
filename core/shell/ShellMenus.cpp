@@ -76,6 +76,9 @@ std::vector<MenuItem> shellMenu(const ShellPlan& plan, const ShellMenuState& sta
     std::vector<MenuItem> visualisations, drawers;
     addPaneToggle(visualisations, state);
     addPaneModes(visualisations, plan);
+    for (MenuItem& item : visualisations) {
+        if (paneModeOf(static_cast<ShellCommand>(item.id))) item.indent = 1;  // below the pane's toggle
+    }
     addDrawer(drawers, ShellCommand::ToggleSidebarDrawer, state.sidebar);
     addDrawer(drawers, ShellCommand::ToggleInspectorDrawer, state.inspector);
     return joined({visualisations, drawers, {command(ShellCommand::Preferences, "JL Shell Preferences\xE2\x80\xA6")}});

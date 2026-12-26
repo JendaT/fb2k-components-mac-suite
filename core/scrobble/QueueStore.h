@@ -21,7 +21,7 @@ struct QueueFile {
     /// Nothing if there is no file or it can't be read
     virtual std::optional<std::vector<Track>> load() = 0;
     /// One at a time, on any thread. Without plays there is no file.
-    virtual void save(const std::vector<Track>& pending) = 0;
+    virtual void save(const std::vector<Track>& tracks) = 0;
 };
 
 class QueueStore {
@@ -31,12 +31,15 @@ public:
     /// Main thread, soon after the plays changed
     ObserverList<> changed;
 
-    /// A play that isn't valid is left out. Not saved by itself: the submission that follows does that.
+    /// A play that isn't valid is left out
     void enqueue(const Track& track);
     std::vector<Track> dequeue(std::size_t count);
     void markSubmitted(const std::vector<Track>& tracks);
     void requeue(const std::vector<Track>& tracks);
+    void requeueLast(const std::vector<Track>& tracks);
     void remove(const std::set<std::string>& submissionIds);
+    /// The plays that wait and those that are being sent
+    void discardAll();
 
     bool isDuplicate(const Track& track);
     std::vector<Track> pending() const;
@@ -48,7 +51,8 @@ public:
     void saveNow();
 
 private:
-    void notify();
+    /// `change` gets the queue, locked
+    template <class F> void update(F change);
     void saveSoon();
     void save();
 

@@ -19,6 +19,7 @@ using namespace jl::levelmeter;
 using namespace jl::levelmeter::preferences_table;
 
 extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *, NSButton *) {}
+extern "C" __attribute__((visibility("hidden"))) NSButton *JLSuiteGuideButton(NSButton *) { return [[NSButton alloc] init]; }
 
 // In place of foobar2000's.
 static RecordingStore store;

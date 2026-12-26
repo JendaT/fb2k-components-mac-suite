@@ -57,6 +57,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <cstddef>
 #include <functional>
@@ -106,7 +107,8 @@ struct ExecutePlan {
     bool unchecked = false;
 };
 
-ExecutePlan planExecute(const std::vector<ActionRoot> &roots, const EnvelopeResult &dryRun);
+ExecutePlan planExecute(const std::vector<ActionRoot> &roots, const EnvelopeResult &dryRun,
+                        path::Style style = path::kNative);
 ExecutePlan planUnchecked(const std::vector<ActionRoot> &roots);
 
 // The sheet's Execute against the records as they are now (see the top).
@@ -115,7 +117,8 @@ struct ExecuteRecheck {
     std::vector<std::pair<std::string, std::string>> dropped;  // id, why
 };
 using ExecuteRecordLookup = std::function<const IntakeRecord *(const std::string &id)>;
-ExecuteRecheck recheckPlaceable(const ExecutePlan &plan, const ExecuteRecordLookup &lookup);
+ExecuteRecheck recheckPlaceable(const ExecutePlan &plan, const ExecuteRecordLookup &lookup,
+                                path::Style style = path::kNative);
 
 // The ids of plan.placeable, in order.
 std::vector<std::string> placeableIds(const ExecutePlan &plan);

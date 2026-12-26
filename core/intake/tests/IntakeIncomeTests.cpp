@@ -18,8 +18,8 @@
 using namespace jl::intake;
 using jl::Json;
 
-static IncomeParseResult parse(const char *json) {
-    return parseIncomeFolders(parseJsonValue(json));
+static IncomeParseResult parse(const char *json, jl::path::Style style = kPosix) {
+    return parseIncomeFolders(parseJsonValue(json), style);
 }
 
 static void testValid() {
@@ -68,8 +68,21 @@ static void testNotArray() {
     CHECK(!none.ok && !none.error.empty(), "nil fails");
 }
 
+static void testAbsolute() {
+    g_context = "absolute";
+    const char *list = R"([{"path":"/fixture/income"}, {"path":"D:\\Music\\Income"}, {"path":"D:/Income"},
+                           {"path":"\\\\nas\\music\\income"}, {"path":"D:Income"}, {"path":"\\Income"}])";
+    IncomeParseResult r = parse(list);
+    CHECK(r.folders.size() == 1 && r.folders[0].path == "/fixture/income" && r.skipped == 5, "from the root folder");
+    r = parse(list, kWindows);
+    CHECK(r.folders.size() == 3 && r.skipped == 3 && r.folders[0].path == "D:\\Music\\Income" &&
+              r.folders[1].path == "D:/Income" && r.folders[2].path == "\\\\nas\\music\\income",
+          "on Windows a drive or a share, as the CLI spelled it");
+}
+
 TEST(suite) {
     testValid();
     testUnusable();
     testNotArray();
+    testAbsolute();
 }

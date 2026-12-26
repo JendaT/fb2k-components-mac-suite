@@ -577,7 +577,7 @@ public:
                     " selection=" + (selectionOnly ? "1" : "0") + (allowed ? "" : " -> refused"));
         return allowed;
     }
-    // Wait in pendingImports for completeImport. As importURLsAsync and importFb2kPathsAsync do, nothing waits when
+    // Wait in pendingImports for completeImport. As startTrackImport does, nothing waits when
     // there's nothing to read or the playlist is gone.
     void importURLs(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> urls,
                     bool keepOrder) override {
@@ -771,7 +771,7 @@ public:
     const std::vector<FakeQueueEntry> &queueEntries() const { return m_queue; }
 
     // The read of pendingImports[i] is done and found these tracks, in the order to insert them: the sort an import
-    // makes is ImportSorter's, tested on its own. Then the fake's copy of the sequence PlaylistImport.mm's
+    // makes is ImportSorter's, tested on its own. Then the fake's copy of the sequence TrackImport.cpp's
     // on_completion runs, written to match it by hand: the playlist found by ref; planImportInsert (the product's own
     // function) on its count and lock now, which refuses with nothing written when the lock refuses adds (counted in
     // importRefused, where the product logs) and otherwise gives at, or the end if at is nullopt or past it; then

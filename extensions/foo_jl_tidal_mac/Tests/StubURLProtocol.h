@@ -27,6 +27,7 @@ typedef NS_ENUM(NSInteger, StubMode) {
 @property (nonatomic) NSInteger status;
 @property (nonatomic, copy) NSData *body;
 @property (nonatomic) NSInteger errorCode;
+@property (nonatomic, copy) NSDictionary<NSString *, NSString *> *headers;  // besides Content-Type
 + (instancetype)status:(NSInteger)status json:(id)json;
 + (instancetype)hang;
 + (instancetype)failWithCode:(NSInteger)code;
@@ -101,13 +102,15 @@ static NSObject *g_stubLock;
 + (BOOL)canInitWithRequest:(NSURLRequest *)request { return YES; }
 + (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request { return request; }
 
-- (void)answerWithStatus:(NSInteger)status body:(NSData *)body {
+- (void)answerWithStatus:(NSInteger)status body:(NSData *)body headers:(NSDictionary *)headers {
     if (_finished) return;
     _finished = YES;
+    NSMutableDictionary *fields = [@{@"Content-Type": @"application/json"} mutableCopy];
+    if (headers) [fields addEntriesFromDictionary:headers];
     NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:self.request.URL
                                                               statusCode:status
                                                              HTTPVersion:@"HTTP/1.1"
-                                                            headerFields:@{@"Content-Type": @"application/json"}];
+                                                            headerFields:fields];
     [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
     if (body.length) [self.client URLProtocol:self didLoadData:body];
     [self.client URLProtocolDidFinishLoading:self];
@@ -123,7 +126,7 @@ static NSObject *g_stubLock;
         if (reply.mode == StubModeHang) [g_stubHung addObject:self];
     }
     if (!reply) reply = [StubReply status:500 json:nil];
-    if (reply.mode == StubModeRespond) [self answerWithStatus:reply.status body:reply.body];
+    if (reply.mode == StubModeRespond) [self answerWithStatus:reply.status body:reply.body headers:reply.headers];
     if (reply.mode == StubModeFail) {
         _finished = YES;
         [self.client URLProtocol:self
@@ -154,7 +157,7 @@ static NSObject *g_stubLock;
     NSData *body = json ? [NSJSONSerialization dataWithJSONObject:json options:0 error:nil] : [NSData data];
     for (StubURLProtocol *p in hung) {
         CFRunLoopPerformBlock(p->_runLoop, kCFRunLoopCommonModes, ^{
-            [p answerWithStatus:status body:body];
+            [p answerWithStatus:status body:body headers:nil];
         });
         CFRunLoopWakeUp(p->_runLoop);
     }

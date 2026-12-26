@@ -50,6 +50,7 @@ struct Bench {
         log->all.clear();
     }
     void report(const ListenerEvent& event) { network->ports.back()->changed(event); executor->runAll(); }
+    void wait(int seconds) { executor->advance(std::chrono::seconds(seconds)); executor->runAll(); }
     std::shared_ptr<FakeConnection> connect(const std::string& ip = "192.168.1.20") {
         auto connection = std::make_shared<FakeConnection>(ip);
         network->ports.back()->accepted(connection);
@@ -126,6 +127,64 @@ TEST(aFailedListenerIsTriedAgain) {
     CHECK(b.server->status().listening);
 }
 
+TEST(aBusyPortIsTriedAgainByItself) {
+    const ListenerEvent busy{ListenerEvent::Kind::Failed, true, "Address already in use"};
+    Bench b;
+    b.settings->setEnabled(true);
+    b.server->apply();
+    b.report(busy);
+    b.changes();
+    b.wait(2);
+    CHECK_EQ(b.network->ports.size(), 1);
+    b.wait(1);
+    CHECK_EQ(b.network->ports.size(), 2);
+    CHECK_EQ(b.changes(), "Off\nStarting on port 8890\xE2\x80\xA6\n");
+    b.report(busy);
+    b.wait(3);
+    CHECK_EQ(b.network->ports.size(), 3);
+    CHECK_EQ(b.log->all, "Port 8890 is in use by another app\n");   // Once, not on every try
+    b.report({ListenerEvent::Kind::Failed, false, "Permission denied"});
+    b.wait(3);
+    b.report({ListenerEvent::Kind::Ready});
+    CHECK(b.server->status().listening);
+    b.wait(60);
+    CHECK_EQ(b.network->ports.size(), 4);
+    b.report(busy);                            // After it listened it is news again
+    CHECK_EQ(b.log->all, "Port 8890 is in use by another app\nCould not listen on port 8890 (Permission denied)\n"
+                         "Listening on port 8890\nPort 8890 is in use by another app\n");
+}
+
+TEST(noTryAfterTheUserOrTheEnd) {
+    const ListenerEvent busy{ListenerEvent::Kind::Failed, true, "Address already in use"};
+    using Then = void (*)(Bench&);
+    const Then ways[] = {
+        [](Bench& b) { b.settings->setEnabled(false); b.server->apply(); },
+        [](Bench& b) { b.server->shutdown(); },
+        [](Bench& b) { b.server.reset(); },
+    };
+    for (const Then then : ways) {
+        Bench b;
+        b.settings->setEnabled(true);
+        b.server->apply();
+        b.report(busy);
+        then(b);
+        b.changes();
+        b.wait(10);
+        CHECK_EQ(b.network->ports.size(), 1);
+        CHECK_EQ(b.changes(), "");
+    }
+
+    Bench b;                                   // Tried by hand meanwhile: the new listener is left alone
+    b.settings->setEnabled(true);
+    b.server->apply();
+    b.report(busy);
+    b.settings->setPort(9000);
+    b.server->apply();
+    b.wait(10);
+    CHECK_EQ(b.network->ports.size(), 2);
+    CHECK(!b.network->ports[1]->stopped);
+}
+
 TEST(noListenerAtAll) {
     Bench b;
     b.network->refuse = true;
@@ -133,9 +192,14 @@ TEST(noListenerAtAll) {
     b.server->apply();
     CHECK_EQ(b.changes(), "Off\nCould not open port 8890\n");
     CHECK_EQ(b.store->getString(kTokenKey, "none"), "none");   // No token before the server can run
+    b.wait(3);
+    CHECK_EQ(b.changes(), "Off\nCould not open port 8890\n");
+    CHECK_EQ(b.log->all, "Could not open port 8890\n");
     b.network->refuse = false;
-    b.server->apply();
+    b.wait(3);
     CHECK_EQ(b.network->ports.size(), 1);
+    b.report({ListenerEvent::Kind::Ready});
+    CHECK(b.server->status().listening);
 }
 
 TEST(requests) {

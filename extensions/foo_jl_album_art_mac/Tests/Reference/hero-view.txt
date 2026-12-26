@@ -1,0 +1,671 @@
+== sizes
+  visibility changed
+  base 0 0 440x560 0.9,0.95,0.85,1
+  backdrop -90.5 -81.5 621x621 4
+  cover 26 35 388x388 40, radius 10, line 0.5 0,0,0,0.1
+  shadow 0 0 388x388, radius 19, down 6.65, 0.22
+  titleLabel "Song" 26 461 388x25, 20 pt weight 0.3, 1 lines, centred, 0.11,0.12,0.13,1
+  artistLabel "Band" 26 488 388x19, 15 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  albumLabel "Record" 26 509 388x16, 13 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  dots 199 433 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 36 215 28x28 hidden alpha 0
+  arrow Next Image 376 215 28x28 hidden alpha 0
+  ring 26 35 388x388
+  art, a track, showable
+- size 220x300
+  base 0 0 220x300 0.9,0.95,0.85,1
+  backdrop -45 -44.5 310.5x310.5 4
+  cover 13 13.5 194x194 40, radius 5, line 0.5 0,0,0,0.1
+  shadow 0 0 194x194, radius 10, down 3.5, 0.22
+  titleLabel "Song" 13 237.5 194x18, 14 pt weight 0.3, 1 lines, centred, 0.11,0.12,0.13,1
+  artistLabel "Band" 13 256.5 194x15, 12 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  albumLabel "Record" 13 272.5 194x14, 11 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  dots 89 215.5 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 23 96.5 28x28 hidden alpha 0
+  arrow Next Image 169 96.5 28x28 hidden alpha 0
+  ring 13 13.5 194x194
+  art, a track, showable
+- size 1100x640
+  base 0 0 1100x640 0.9,0.95,0.85,1
+  backdrop 322 -187 990x990 4
+  cover 566 57 502x502 40, radius 10, line 0.5 0,0,0,0.1
+  shadow 0 0 502x502, radius 24, down 8.4, 0.22
+  titleLabel "Song" 32 476 502x36, 30 pt weight 0.4, 1 lines, left, 0.11,0.12,0.13,1
+  artistLabel "Band" 32 516 502x23, 18 pt weight 0.23, 1 lines, left, 0.31,0.32,0.33,1
+  albumLabel "Record" 32 541 502x18, 14 pt weight 0, 1 lines, left, 0.31,0.32,0.33,1
+  dots 796 569 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 576 294 28x28 hidden alpha 0
+  arrow Next Image 1030 294 28x28 hidden alpha 0
+  ring 566 57 502x502
+  art, a track, showable
+- size 480x100
+  base 0 0 480x100 0.9,0.95,0.85,1
+  backdrop -166 -166 432x432 4
+  cover 10 10 80x80 40, radius 4, line 0.5 0,0,0,0.1
+  shadow 0 0 80x80, radius 6, down 2.1, 0.22
+  titleLabel "Song" 102 26.5 368x16, 13 pt weight 0.3, 1 lines, left, 0.11,0.12,0.13,1
+  artistLabel "Band" 102 43.5 368x15, 12 pt weight 0, 1 lines, left, 0.31,0.32,0.33,1
+  albumLabel "Record" 102 59.5 368x14, 11 pt weight 0, 1 lines, left, 0.31,0.32,0.33,1
+  no dots
+    dot 0 0 0x0 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 0 0 0x0, Back Cover, , 0.11,0.12,0.13,1
+    dot 0 0 0x0, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 10 10 80x80
+  art, a track, showable
+- size 480x60
+  base 0 0 480x60 0.9,0.95,0.85,1
+  backdrop -186 -186 432x432 4
+  cover 6 6 48x48 40, radius 4, line 0.5 0,0,0,0.1
+  shadow 0 0 48x48, radius 6, down 2.1, 0.22
+  titleLabel "Song" 66 14 408x16, 13 pt weight 0.3, 1 lines, left, 0.11,0.12,0.13,1
+  artistLabel "Band" 66 31 408x15, 12 pt weight 0, 1 lines, left, 0.31,0.32,0.33,1
+  albumLabel "Record" hidden, 0.31,0.32,0.33,1
+  no dots
+    dot 0 0 0x0 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 0 0 0x0, Back Cover, , 0.11,0.12,0.13,1
+    dot 0 0 0x0, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 6 6 48x48
+  art, a track, showable
+- size 100x100
+  base 0 0 100x100 0.9,0.95,0.85,1
+  backdrop -17 -17 134.5x134.5 4
+  cover 8 8 84x84 40, radius 4, line 0.5 0,0,0,0.1
+  shadow 0 0 84x84, radius 6, down 2.1, 0.22
+  titleLabel "Song" hidden, 0.11,0.12,0.13,1
+  artistLabel "Band" hidden, 0.31,0.32,0.33,1
+  albumLabel "Record" hidden, 0.31,0.32,0.33,1
+  no dots
+    dot 0 0 0x0 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 0 0 0x0, Back Cover, , 0.11,0.12,0.13,1
+    dot 0 0 0x0, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 8 8 84x84
+  art, a track, showable
+- size 0x0
+  base 0 0 0x0 0.9,0.95,0.85,1
+  backdrop 0 0 0x0 4
+  cover 0 0 0x0 40, radius 4, line 0.5 0,0,0,0.1
+  shadow 0 0 0x0, radius 6, down 2.1, 0.22
+  titleLabel "Song" hidden, 0.11,0.12,0.13,1
+  artistLabel "Band" hidden, 0.31,0.32,0.33,1
+  albumLabel "Record" hidden, 0.31,0.32,0.33,1
+  no dots
+    dot 0 0 0x0 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 0 0 0x0, Back Cover, , 0.11,0.12,0.13,1
+    dot 0 0 0x0, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 2 2 -4x-4
+  art, a track, showable
+- size 560x400
+  base 0 0 560x400 0.9,0.95,0.85,1
+  backdrop 162 -64 504x504 4
+  cover 292 66 244x244 40, radius 6, line 0.5 0,0,0,0.1
+  shadow 0 0 244x244, radius 12, down 4.2, 0.22
+  titleLabel "Song" 24 246 244x25, 20 pt weight 0.3, 1 lines, left, 0.11,0.12,0.13,1
+  artistLabel "Band" 24 273 244x19, 15 pt weight 0, 1 lines, left, 0.31,0.32,0.33,1
+  albumLabel "Record" 24 294 244x16, 13 pt weight 0, 1 lines, left, 0.31,0.32,0.33,1
+  dots 393 320 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 302 174 28x28 hidden alpha 0
+  arrow Next Image 498 174 28x28 hidden alpha 0
+  ring 292 66 244x244
+  art, a track, showable
+== a wide picture, a tall one, and text
+- wide
+  base 0 0 560x400 0.9,0.95,0.85,1
+  backdrop 162 -64 504x504 4
+  cover 292 127 244x122 80, radius 4, line 0.5 0,0,0,0.1
+  shadow 0 0 244x122, radius 6, down 2.1, 0.22
+  titleLabel "Song" 24 185 244x25, 20 pt weight 0.3, 1 lines, left, 0.11,0.12,0.13,1
+  artistLabel "Band" 24 212 244x19, 15 pt weight 0, 1 lines, left, 0.31,0.32,0.33,1
+  albumLabel "Record" 24 233 244x16, 13 pt weight 0, 1 lines, left, 0.31,0.32,0.33,1
+  dots 393 259 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 302 174 28x28 hidden alpha 0
+  arrow Next Image 498 174 28x28 hidden alpha 0
+  ring 292 127 244x122
+  art, a track, showable
+- tall, with another palette's track
+  base 0 0 560x400 0.9,0.95,0.85,1
+  backdrop 191.5 -74.5 525x525 4
+  cover 372 24 164x328 20, radius 4, line 0.5 0,0,0,0.1
+  shadow 0 0 164x328, radius 8, down 2.8, 0.22
+  titleLabel "Song" 24 288 324x25, 20 pt weight 0.3, 1 lines, left, 0.11,0.12,0.13,1
+  artistLabel "Band" 24 315 324x19, 15 pt weight 0, 1 lines, left, 0.31,0.32,0.33,1
+  albumLabel "Record" 24 336 324x16, 13 pt weight 0, 1 lines, left, 0.31,0.32,0.33,1
+  dots 433 362 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 382 174 28x28 hidden alpha 0
+  arrow Next Image 498 174 28x28 hidden alpha 0
+  ring 372 24 164x328
+  art, a track, showable
+- size 1100x640
+  base 0 0 1100x640 0.9,0.95,0.85,1
+  backdrop 435 -187 990x990 4
+  cover 792 32 276x552 20, radius 7, line 0.5 0,0,0,0.1
+  shadow 0 0 276x552, radius 14, down 4.9, 0.22
+  titleLabel "Song" 32 501 520x36, 30 pt weight 0.4, 1 lines, left, 0.11,0.12,0.13,1
+  artistLabel "Band" 32 541 520x23, 18 pt weight 0.23, 1 lines, left, 0.31,0.32,0.33,1
+  albumLabel "Record" 32 566 520x18, 14 pt weight 0, 1 lines, left, 0.31,0.32,0.33,1
+  dots 909 594 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 802 294 28x28 hidden alpha 0
+  arrow Next Image 1030 294 28x28 hidden alpha 0
+  ring 792 32 276x552
+  art, a track, showable
+- a title that needs two lines
+  base 0 0 1100x640 0.9,0.95,0.85,1
+  backdrop 435 -187 990x990 4
+  cover 792 32 276x552 20, radius 7, line 0.5 0,0,0,0.1
+  shadow 0 0 276x552, radius 14, down 4.9, 0.22
+  titleLabel "Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Lon" 32 485 520x72, 30 pt weight 0.4, 2 lines wrapped, left, 0.11,0.12,0.13,1
+  artistLabel "Band" 32 561 520x23, 18 pt weight 0.23, 1 lines, left, 0.31,0.32,0.33,1
+  albumLabel "" hidden, 0.31,0.32,0.33,1
+  dots 909 594 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 802 294 28x28 hidden alpha 0
+  arrow Next Image 1030 294 28x28 hidden alpha 0
+  ring 792 32 276x552
+  art, a track, showable
+- size 440x560
+  base 0 0 440x560 0.9,0.95,0.85,1
+  backdrop -119 -101 678.5x678.5 4
+  cover 114 26 212x424 20, radius 5, line 0.5 0,0,0,0.1
+  shadow 0 0 212x424, radius 11, down 3.85, 0.22
+  titleLabel "Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Long title Lon" 26 488 388x25, 20 pt weight 0.3, 1 lines, centred, 0.11,0.12,0.13,1
+  artistLabel "Band" 26 515 388x19, 15 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  albumLabel "" hidden, 0.31,0.32,0.33,1
+  dots 199 460 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 124 224 28x28 hidden alpha 0
+  arrow Next Image 288 224 28x28 hidden alpha 0
+  ring 114 26 212x424
+  art, a track, showable
+- no title, then no text
+  base 0 0 440x560 0.9,0.95,0.85,1
+  backdrop -140.5 -109.5 721.5x721.5 4
+  cover 107.5 26 225.5x451 20, radius 6, line 0.5 0,0,0,0.1
+  shadow 0 0 225.5x451, radius 11, down 3.85, 0.22
+  titleLabel "" hidden, 0.11,0.12,0.13,1
+  artistLabel "Band" 26 515 388x19, 15 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  albumLabel "" hidden, 0.31,0.32,0.33,1
+  dots 199.5 487 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 117.5 237.5 28x28 hidden alpha 0
+  arrow Next Image 295 237.5 28x28 hidden alpha 0
+  ring 107.5 26 225.5x451
+  art, a track, showable
+  base 0 0 440x560 0.9,0.95,0.85,1
+  backdrop -167 -119 774.5x774.5 4
+  cover 99 26 242x484 20, radius 6, line 0.5 0,0,0,0.1
+  shadow 0 0 242x484, radius 12, down 4.2, 0.22
+  titleLabel "" hidden, 0.11,0.12,0.13,1
+  artistLabel "" hidden, 0.31,0.32,0.33,1
+  albumLabel "" hidden, 0.31,0.32,0.33,1
+  dots 199 520 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 109 254 28x28 hidden alpha 0
+  arrow Next Image 303 254 28x28 hidden alpha 0
+  ring 99 26 242x484
+  art, a track, showable
+== nothing yet
+  visibility changed
+  base 0 0 440x560 controlBackgroundColor
+  backdrop -90.5 -56 621x621 hidden
+  cover 26 60.5 388x388 hidden, radius 10, line 0.5 0,0,0,0.1
+  shadow hidden 0 0 388x388, radius 19, down 6.65, 0.22
+  placeholder 26 60.5 388x388 quaternaryLabelColor, radius 10, symbol 124 124 140x140
+  titleLabel "Not Playing" 26 474.5 388x25, 20 pt weight 0.3, 1 lines, centred, secondaryLabelColor
+  artistLabel "" hidden, secondaryLabelColor
+  albumLabel "" hidden, secondaryLabelColor
+  no dots
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 26 60.5 388x388
+  no art, no track, showable
+- a cover without a track's art
+  no fade
+  base 0 0 440x560 controlBackgroundColor
+  backdrop -90.5 -56 621x621 hidden
+  cover 26 60.5 388x388 hidden, radius 10, line 0.5 0,0,0,0.1
+  shadow hidden 0 0 388x388, radius 19, down 6.65, 0.22
+  placeholder 26 60.5 388x388 quaternaryLabelColor, radius 10, symbol 124 124 140x140
+  titleLabel "Not Playing" 26 474.5 388x25, 20 pt weight 0.3, 1 lines, centred, secondaryLabelColor
+  artistLabel "" hidden, secondaryLabelColor
+  albumLabel "" hidden, secondaryLabelColor
+  no dots
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 26 60.5 388x388
+  no art, no track, showable
+- a track without a picture
+  fades everything for 0.3
+  base 0 0 440x560 controlBackgroundColor
+  backdrop -90.5 -75.5 621x621 hidden
+  cover 26 41 388x388 hidden, radius 10, line 0.5 0,0,0,0.1
+  shadow hidden 0 0 388x388, radius 19, down 6.65, 0.22
+  placeholder 26 41 388x388 quaternaryLabelColor, radius 10, symbol 124 124 140x140
+  titleLabel "Song" 26 455 388x25, 20 pt weight 0.3, 1 lines, centred, labelColor
+  artistLabel "Band" 26 482 388x19, 15 pt weight 0, 1 lines, centred, secondaryLabelColor
+  albumLabel "Record" 26 503 388x16, 13 pt weight 0, 1 lines, centred, secondaryLabelColor
+  no dots
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 26 41 388x388
+  no art, a track, showable
+- in the shell
+  base 0 0 440x560 0,0,0,0
+  backdrop -90.5 -75.5 621x621 hidden
+  cover 26 41 388x388 hidden, radius 10, line 0.5 0,0,0,0.1
+  shadow hidden 0 0 388x388, radius 19, down 6.65, 0.22
+  placeholder 26 41 388x388 quaternaryLabelColor, radius 10, symbol 124 124 140x140
+  titleLabel "Song" 26 455 388x25, 20 pt weight 0.3, 1 lines, centred, labelColor
+  artistLabel "Band" 26 482 388x19, 15 pt weight 0, 1 lines, centred, secondaryLabelColor
+  albumLabel "Record" 26 503 388x16, 13 pt weight 0, 1 lines, centred, secondaryLabelColor
+  no dots
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 26 41 388x388
+  no art, a track, showable
+- with pictures
+  base 0 0 440x560 0.9,0.95,0.85,1
+  backdrop -90.5 -81.5 621x621 4
+  cover 26 35 388x388 40, radius 10, line 0.5 0,0,0,0.1
+  shadow 0 0 388x388, radius 19, down 6.65, 0.22
+  titleLabel "Song" 26 461 388x25, 20 pt weight 0.3, 1 lines, centred, 0.11,0.12,0.13,1
+  artistLabel "Band" 26 488 388x19, 15 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  albumLabel "Record" 26 509 388x16, 13 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  dots 199 433 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 36 215 28x28 hidden alpha 0
+  arrow Next Image 376 215 28x28 hidden alpha 0
+  ring 26 35 388x388
+  art, a track, showable
+- art without a cover
+  base 0 0 440x560 0,0,0,0
+  backdrop -90.5 -75.5 621x621 hidden
+  cover 26 41 388x388 hidden, radius 10, line 0.5 0,0,0,0.1
+  shadow hidden 0 0 388x388, radius 19, down 6.65, 0.22
+  placeholder 26 41 388x388 quaternaryLabelColor, radius 10, symbol 124 124 140x140
+  titleLabel "Song" 26 455 388x25, 20 pt weight 0.3, 1 lines, centred, labelColor
+  artistLabel "Band" 26 482 388x19, 15 pt weight 0, 1 lines, centred, secondaryLabelColor
+  albumLabel "Record" 26 503 388x16, 13 pt weight 0, 1 lines, centred, secondaryLabelColor
+  no dots
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 26 41 388x388
+  no art, a track, showable
+- pictures, then a stop
+  fades everything for 0.3
+  base 0 0 440x560 0,0,0,0
+  backdrop -90.5 -56 621x621 hidden
+  cover 26 60.5 388x388 hidden, radius 10, line 0.5 0,0,0,0.1
+  shadow hidden 0 0 388x388, radius 19, down 6.65, 0.22
+  placeholder 26 60.5 388x388 quaternaryLabelColor, radius 10, symbol 124 124 140x140
+  titleLabel "Not Playing" 26 474.5 388x25, 20 pt weight 0.3, 1 lines, centred, secondaryLabelColor
+  artistLabel "" hidden, secondaryLabelColor
+  albumLabel "" hidden, secondaryLabelColor
+  no dots
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 26 60.5 388x388
+  no art, no track, showable
+- pages without art
+  base 0 0 440x560 0,0,0,0
+  backdrop -90.5 -56 621x621 hidden
+  cover 26 60.5 388x388 hidden, radius 10, line 0.5 0,0,0,0.1
+  shadow hidden 0 0 388x388, radius 19, down 6.65, 0.22
+  placeholder 26 60.5 388x388 quaternaryLabelColor, radius 10, symbol 124 124 140x140
+  titleLabel "Not Playing" 26 474.5 388x25, 20 pt weight 0.3, 1 lines, centred, secondaryLabelColor
+  artistLabel "" hidden, secondaryLabelColor
+  albumLabel "" hidden, secondaryLabelColor
+  no dots
+    dot 0 0 0x0, Front Cover, , 1,1,1,1
+    dot 0 0 0x0 current, Back Cover, Shown, 1,1,1,1
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 26 60.5 388x388
+  no art, no track, showable
+== dark
+  visibility changed
+- no track
+  base 0 0 440x560 controlBackgroundColor
+  backdrop -90.5 -56 621x621 hidden
+  cover 26 60.5 388x388 hidden, radius 10, line 0.5 1,1,1,0.1
+  shadow hidden 0 0 388x388, radius 19, down 6.65, 0.45
+  placeholder 26 60.5 388x388 quaternaryLabelColor, radius 10, symbol 124 124 140x140
+  titleLabel "Not Playing" 26 474.5 388x25, 20 pt weight 0.3, 1 lines, centred, secondaryLabelColor
+  artistLabel "" hidden, secondaryLabelColor
+  albumLabel "" hidden, secondaryLabelColor
+  no dots
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 26 60.5 388x388
+  no art, no track, showable
+- pictures
+  base 0 0 440x560 0.1,0.05,0.2,1
+  backdrop -90.5 -81.5 621x621 3
+  cover 26 35 388x388 40, radius 10, line 0.5 1,1,1,0.1
+  shadow 0 0 388x388, radius 19, down 6.65, 0.45
+  titleLabel "Song" 26 461 388x25, 20 pt weight 0.3, 1 lines, centred, 0.95,0.96,0.97,1
+  artistLabel "Band" 26 488 388x19, 15 pt weight 0, 1 lines, centred, 0.7,0.71,0.72,1
+  albumLabel "Record" 26 509 388x16, 13 pt weight 0, 1 lines, centred, 0.7,0.71,0.72,1
+  dots 199 433 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.95,0.96,0.97,1
+    dot 14 0 14x14, Back Cover, , 0.95,0.96,0.97,1
+    dot 28 0 14x14, Disc, , 0.95,0.96,0.97,1
+  arrow Previous Image 36 215 28x28 hidden alpha 0
+  arrow Next Image 376 215 28x28 hidden alpha 0
+  ring 26 35 388x388
+  art, a track, showable
+- more contrast
+  base 0 0 440x560 0.1,0.05,0.2,1
+  backdrop -90.5 -81.5 621x621 3
+  cover 26 35 388x388 40, radius 10, line 0.5 1,1,1,0.25
+  shadow 0 0 388x388, radius 19, down 6.65, 0.45
+  titleLabel "Song" 26 461 388x25, 20 pt weight 0.3, 1 lines, centred, 0.95,0.96,0.97,1
+  artistLabel "Band" 26 488 388x19, 15 pt weight 0, 1 lines, centred, 0.95,0.96,0.97,1
+  albumLabel "Record" 26 509 388x16, 13 pt weight 0, 1 lines, centred, 0.95,0.96,0.97,1
+  dots 199 433 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.95,0.96,0.97,1
+    dot 14 0 14x14, Back Cover, , 0.95,0.96,0.97,1
+    dot 28 0 14x14, Disc, , 0.95,0.96,0.97,1
+  arrow Previous Image 36 215 28x28 hidden alpha 0
+  arrow Next Image 376 215 28x28 hidden alpha 0
+  ring 26 35 388x388
+  art, a track, showable
+- light
+  base 0 0 440x560 0.9,0.95,0.85,1
+  backdrop -90.5 -81.5 621x621 4
+  cover 26 35 388x388 40, radius 10, line 0.5 0,0,0,0.25
+  shadow 0 0 388x388, radius 19, down 6.65, 0.22
+  titleLabel "Song" 26 461 388x25, 20 pt weight 0.3, 1 lines, centred, 0.11,0.12,0.13,1
+  artistLabel "Band" 26 488 388x19, 15 pt weight 0, 1 lines, centred, 0.11,0.12,0.13,1
+  albumLabel "Record" 26 509 388x16, 13 pt weight 0, 1 lines, centred, 0.11,0.12,0.13,1
+  dots 199 433 42x14
+    dot 0 0 14x14 current, Front Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 36 215 28x28 hidden alpha 0
+  arrow Next Image 376 215 28x28 hidden alpha 0
+  ring 26 35 388x388
+  art, a track, showable
+== pages
+  visibility changed
+- the third
+  base 0 0 440x560 0.9,0.95,0.85,1
+  backdrop -90.5 -81.5 621x621 4
+  cover 26 35 388x388 40, radius 10, line 0.5 0,0,0,0.1
+  shadow 0 0 388x388, radius 19, down 6.65, 0.22
+  titleLabel "Song" 26 461 388x25, 20 pt weight 0.3, 1 lines, centred, 0.11,0.12,0.13,1
+  artistLabel "Band" 26 488 388x19, 15 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  albumLabel "Record" 26 509 388x16, 13 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  dots 199 433 42x14
+    dot 0 0 14x14, Front Cover, , 0.11,0.12,0.13,1
+    dot 14 0 14x14, Back Cover, , 0.11,0.12,0.13,1
+    dot 28 0 14x14 current, Disc, Shown, 0.11,0.12,0.13,1
+  arrow Previous Image 36 215 28x28 hidden alpha 0
+  arrow Next Image 376 215 28x28 hidden alpha 0
+  ring 26 35 388x388
+  art, a track, showable
+- clicks on the dots
+  page 0
+  page 1
+  page 2
+- two are left
+  base 0 0 440x560 0.9,0.95,0.85,1
+  backdrop -90.5 -81.5 621x621 4
+  cover 26 35 388x388 40, radius 10, line 0.5 0,0,0,0.1
+  shadow 0 0 388x388, radius 19, down 6.65, 0.22
+  titleLabel "Song" 26 461 388x25, 20 pt weight 0.3, 1 lines, centred, 0.11,0.12,0.13,1
+  artistLabel "Band" 26 488 388x19, 15 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  albumLabel "Record" 26 509 388x16, 13 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  dots 206 433 28x14
+    dot 0 0 14x14 current, Back Cover, Shown, 0.11,0.12,0.13,1
+    dot 14 0 14x14, Disc, , 0.11,0.12,0.13,1
+  arrow Previous Image 36 215 28x28 hidden alpha 0
+  arrow Next Image 376 215 28x28 hidden alpha 0
+  ring 26 35 388x388
+  art, a track, showable
+- one is left
+  base 0 0 440x560 0.9,0.95,0.85,1
+  backdrop -90.5 -75.5 621x621 4
+  cover 26 41 388x388 40, radius 10, line 0.5 0,0,0,0.1
+  shadow 0 0 388x388, radius 19, down 6.65, 0.22
+  titleLabel "Song" 26 455 388x25, 20 pt weight 0.3, 1 lines, centred, 0.11,0.12,0.13,1
+  artistLabel "Band" 26 482 388x19, 15 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  albumLabel "Record" 26 503 388x16, 13 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  no dots
+    dot 0 0 0x0 current, Disc, Shown, 0.11,0.12,0.13,1
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 26 41 388x388
+  art, a track, showable
+- none
+  base 0 0 440x560 0.9,0.95,0.85,1
+  backdrop -90.5 -75.5 621x621 4
+  cover 26 41 388x388 40, radius 10, line 0.5 0,0,0,0.1
+  shadow 0 0 388x388, radius 19, down 6.65, 0.22
+  titleLabel "Song" 26 455 388x25, 20 pt weight 0.3, 1 lines, centred, 0.11,0.12,0.13,1
+  artistLabel "Band" 26 482 388x19, 15 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  albumLabel "Record" 26 503 388x16, 13 pt weight 0, 1 lines, centred, 0.31,0.32,0.33,1
+  no dots
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+  ring 26 41 388x388
+  art, a track, showable
+== fades
+  visibility changed
+- transition 0
+  no fade
+- transition 1
+  fades everything for 0.3
+- transition 2
+  fades cover for 0.25
+  fades shadow for 0.25
+- transition 3
+  fades cover for 0.6
+  fades shadow for 0.6
+- with reduced motion
+  no fade
+  no fade
+== arrows
+  visibility changed
+- the pointer comes
+  there
+- and goes
+  still there
+  arrow Previous Image 36 215 28x28 hidden alpha 0
+  arrow Next Image 376 215 28x28 hidden alpha 0
+- clicks
+  step -1
+  step 1
+- with reduced motion
+  arrow Previous Image 36 215 28x28 alpha 1
+  arrow Next Image 376 215 28x28 alpha 1
+  arrow Previous Image 36 215 28x28 hidden alpha 0
+  arrow Next Image 376 215 28x28 hidden alpha 0
+- one picture
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+- for the renders
+  arrow Previous Image 36 215 28x28 alpha 1
+  arrow Next Image 376 215 28x28 alpha 1
+- no art
+  arrow Previous Image 0 0 0x0 hidden alpha 0
+  arrow Next Image 0 0 0x0 hidden alpha 0
+== keys
+  visibility changed
+- left
+  step -1
+- right
+  step 1
+- left as a keyboard sends it
+  step -1
+- right with caps lock
+  step 1
+- left with shift
+  passed on: a key
+- left with control
+  passed on: a key
+- right with option
+  passed on: a key
+- right with command
+  passed on: a key
+- up
+  passed on: a key
+- space
+  passed on: a key
+- a dead key
+  passed on: a key
+== a wheel
+  visibility changed
+- wheel 0 3 after 0
+  passed on: a scroll
+- wheel 1 0 after 0
+  step -1
+- wheel 1 0 after 0.25
+- wheel 1 0 after 0.125
+- wheel -1 0 after 0.125
+  step 1
+- wheel -2 1 after 0.5
+  step 1
+- wheel 2 2 after 0.5
+  passed on: a scroll
+- wheel 0 0 after 0.5
+  passed on: a scroll
+== sideways: one step
+- pad 0 0 phase 32
+- pad 0 0 phase 1
+- pad -20 0 phase 4
+- pad -19 1 phase 4
+- pad -1 0 phase 4
+  step 1
+- pad -90 0 phase 4
+- pad 0 0 phase 8
+- pad -50 0 phase 0 momentum
+== the other way
+- pad 3 0 phase 1
+- pad 37 26 phase 4
+  step -1
+- pad 0 1 phase 4
+- pad 1 0 phase 4
+- pad 0 0 phase 8
+== too steep, then flat enough
+- pad 1 0 phase 1
+- pad 40 28 phase 4
+- pad 3 0 phase 4
+  step -1
+- pad 0 0 phase 16
+== up and down: passed on to its end
+- pad 0 2 phase 1
+- pad 0 1 phase 4
+  passed on: a scroll
+- pad 80 0 phase 4
+  passed on: a scroll
+- pad 0 0 phase 8
+  passed on: a scroll
+- pad 0 9 phase 0 momentum
+  passed on: a scroll
+- pad 90 0 phase 0 momentum
+  passed on: a scroll
+- pad -50 0 phase 1
+  step 1
+== after a step it doesn't turn
+- pad 50 0 phase 1
+  step -1
+- pad 0 90 phase 4
+- pad 0 0 phase 8
+== swipes
+- swipe 1
+  step -1
+- swipe -1
+  step 1
+- swipe 0
+  passed on: a swipe
+== the menu
+  visibility changed
+  the slideshow may run
+- a click
+- the menu opens
+  asks for the menu
+  the view hears of it
+  the slideshow may not run
+- and closes
+  the slideshow may run
+== what lets the slideshow run
+  visibility changed
+  the slideshow may not run
+- all of it
+  the slideshow may run
+- setting off
+  the slideshow may not run
+  the slideshow may run
+- window covered
+  the slideshow may not run
+  the slideshow may run
+- footer open
+  the slideshow may not run
+  the slideshow may run
+- another menu
+  the slideshow may not run
+  the slideshow may run
+- a sheet
+  the slideshow may not run
+  the slideshow may run
+- pointer over the cover
+  the slideshow may not run
+  the slideshow may run
+- hidden
+  visibility changed
+  the slideshow may not run
+  visibility changed
+  the slideshow may run
+- its parent hidden
+  visibility changed
+  the slideshow may not run
+  visibility changed
+  the slideshow may run
+- no window
+  visibility changed
+  the slideshow may not run
+  visibility changed
+  the slideshow may run
+- one picture
+  the slideshow may not run
+- two pages, but no art
+  the slideshow may not run
+  visibility changed

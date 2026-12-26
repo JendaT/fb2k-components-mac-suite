@@ -13,4 +13,8 @@ const char* artworkTypeName(ArtworkType type);
 // The layout's type=, without ASCII case: front, back, disc, icon, artist and a few longer names. Anything else is Front.
 ArtworkType parseArtworkType(std::string_view s);
 
+// Classic's arrows: the type before (by < 0) or after the current one, around the ends. If the track hasn't got the current
+// one, the last or the first. Nothing if it has none.
+std::optional<int> typeBeside(const std::vector<int>& available, int current, int by);
+
 JL_COMPONENT_END

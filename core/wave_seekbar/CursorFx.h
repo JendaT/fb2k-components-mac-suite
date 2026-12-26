@@ -6,8 +6,8 @@
 //  hashing and noise, Glow's falloff, the level envelope Particles burst
 //  from, the sparks themselves (a pure function of the playback time),
 //  Firewall's heat field and its row of fires, Earthcrusher's colours,
-//  crack tile and jagged line. No drawing: CursorEffectPainter turns these
-//  into CoreGraphics. Header-only (with ThemeTokens.cpp), tested standalone.
+//  crack tile and jagged line. No drawing: CursorEffectModel turns these
+//  into what a painter draws. Header-only (with ThemeTokens.cpp), tested standalone.
 //
 
 #pragma once
@@ -417,7 +417,7 @@ public:
         ++steps_;
     }
 
-    // Premultiplied RGBA for a heat: clear when cool, then deep red,
+    // Premultiplied sRGB, RGBA, for a heat: clear when cool, then deep red,
     // orange, yellow, nearly white at the hottest
     static const std::array<uint8_t, 4>& colour(uint8_t heat) {
         static const std::array<std::array<uint8_t, 4>, 256> table = [] {

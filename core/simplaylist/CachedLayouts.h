@@ -15,7 +15,7 @@
 //  that none is left running once on_quit returns, unless one has outlasted the waits, which leaves
 //  the old file in place.
 //
-//  The background builder (N1, Integration/BackgroundLayoutBuilder.h) writes files through writeBuilt, which takes
+//  The background builder (N1, BackgroundBuilder.h) writes files through writeBuilt, which takes
 //  no place in memory and dates them as the oldest a file can be, so it never costs a panel's entry its place, and
 //  the sweep's directory cap takes built files first.
 //

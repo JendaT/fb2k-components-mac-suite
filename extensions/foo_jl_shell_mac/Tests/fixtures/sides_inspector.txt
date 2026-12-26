@@ -1,0 +1,196 @@
+  starting (window mode, preset=wave_top, look=solid): sidebar=plorg pages=simplaylist,albumart_ext inspector=biography,jl_fileinfo controls=playback_controls (inspector footer) seekbar=waveform-seekbar (top) pane=spectrum,vectorscope pane mode=vis drawers sidebar=queue_manager,albumlist inspector=none titlebar=standard meter=off
+  left out (not installed, or shown elsewhere): lastfm_scrobbler, tidal-browser, cloud_browser
+  sidebar: hosted plorg
+  drawer: Queue
+  page: hosted simplaylist
+  page: hosted albumart_ext
+  page: Playlist
+  pane: hosted spectrum
+  pane: hosted vectorscope
+  inspector: hosted biography
+  inspector: hosted jl_fileinfo
+  inspector: Biography
+  top: hosted waveform-seekbar
+  band: top band (waveform-seekbar), solid fill surface
+  bar: hosted playback_controls
+  band: inspector footer (playback_controls), solid fill surface
+> start
++ plorg@sidebar
++ simplaylist@page
++ albumart_ext@page
++ spectrum@pane
++ vectorscope@pane
++ biography@inspector
++ jl_fileinfo@inspector
++ playback_controls@bar
++ waveform-seekbar@top
+  initial widths applied: sidebar 240, inspector 320 (split width 1184)
+  pane: open at 296 pt of a 600 pt column (spectrum, vectorscope)
+  drawer: hosted queue_manager
++ queue_manager@drawer
+  sidebar drawer: open at 296 pt of a 600 pt column
+= 1200x760 columns 240/200 608/320 320/320
+    albumart_ext@page hidden
+    biography@inspector 872,92 320x480
+    jl_fileinfo@inspector hidden
+    playback_controls@bar 880,16 304x60
+    plorg@sidebar 8,312 240x260
+    queue_manager@drawer 8,8 240x260
+    simplaylist@page 256,312 608x260
+    spectrum@pane 256,8 304x296
+    vectorscope@pane 568,8 296x296
+    waveform-seekbar@top 20,624 1160x120
+> no sidebar
+  apply: sidebar-shown (preset=wave_top look=solid titlebar=standard controls=playback_controls (inspector footer) pane mode=vis pane=open)
+= 1200x760 columns off/200 856/320 320/320
+    plorg@sidebar hidden
+    queue_manager@drawer hidden
+    simplaylist@page 8,312 856x260
+    spectrum@pane 8,8 552x296
+> no inspector
+- playback_controls@bar
+  controls: inspector back to 280
+  bar: hosted playback_controls
+  band: bottom bar (playback_controls), solid fill surface
++ playback_controls@bar
+  apply: inspector-shown,band,controls (preset=wave_top look=solid titlebar=standard controls=playback_controls (bar; inspector hidden) pane mode=vis pane=open)
+= 1200x760 columns off/200 1184/320 off/220
+    biography@inspector hidden
+    playback_controls@bar 20,16 1160x60
+    simplaylist@page 8,396 1184x176
+    spectrum@pane 8,92 880x296
+    vectorscope@pane 896,92 296x296
+> sidebar
+  apply: sidebar-shown (preset=wave_top look=solid titlebar=standard controls=playback_controls (bar; inspector hidden) pane mode=vis pane=open)
+= 1200x760 columns 240/200 936/320 off/220
+    plorg@sidebar 8,396 240x176
+    queue_manager@drawer 8,92 240x260
+    simplaylist@page 256,396 936x176
+    spectrum@pane 256,92 632x296
+> inspector
+- playback_controls@bar
+  bar: hosted playback_controls
+  band: inspector footer (playback_controls), solid fill surface
++ playback_controls@bar
+  apply: inspector-shown,band,controls (preset=wave_top look=solid titlebar=standard controls=playback_controls (inspector footer) pane mode=vis pane=open)
+= 1200x760 columns 240/200 608/320 320/320
+    biography@inspector 872,92 320x480
+    playback_controls@bar 880,16 304x60
+    plorg@sidebar 8,312 240x260
+    queue_manager@drawer 8,8 240x260
+    simplaylist@page 256,312 608x260
+    spectrum@pane 256,8 304x296
+    vectorscope@pane 568,8 296x296
+> another sidebar element
+- plorg@sidebar
+- queue_manager@drawer
+  sidebar: hosted playlist-picker
+  drawer: Queue
++ playlist-picker@sidebar
+  drawer: hosted queue_manager
++ queue_manager@drawer
+  sidebar drawer: open at 296 pt of a 600 pt column
+  apply: sidebar-element (preset=wave_top look=solid titlebar=standard controls=playback_controls (inspector footer) pane mode=vis pane=open)
+    playlist-picker@sidebar 8,312 240x260
+> both drawers
+- queue_manager@drawer
+  drawer: hosted albumlist
++ albumlist@drawer
+  apply: sidebar-drawer (preset=wave_top look=solid titlebar=standard controls=playback_controls (inspector footer) pane mode=vis pane=open)
+  left out (not installed, or shown elsewhere): none
+    albumlist@drawer 8,8 240x296
+> bar at the bottom
+- playback_controls@bar
+  controls: inspector back to 280
+- waveform-seekbar@top
+  bar: hosted playback_controls
+  bar: hosted waveform-seekbar
+  band: bottom bar (playback_controls, waveform-seekbar), solid fill surface
++ playback_controls@bar
++ waveform-seekbar@bar
+  apply: band,controls (preset=bar_bottom look=solid titlebar=standard controls=playback_controls (bar) pane mode=vis pane=open)
+= 1200x760 columns 240/200 648/320 280/220
+    albumlist@drawer 8,92 240x296
+    biography@inspector 912,92 280x624
+    playback_controls@bar 20,16 320x60
+    playlist-picker@sidebar 8,396 240x320
+    simplaylist@page 256,396 648x320
+    spectrum@pane 256,92 344x296
+    vectorscope@pane 608,92 296x296
+    waveform-seekbar@bar 352,16 828x60
+> waveform on top
+- playback_controls@bar
+- waveform-seekbar@bar
+  top: hosted waveform-seekbar
+  band: top band (waveform-seekbar), solid fill surface
++ waveform-seekbar@top
+  bar: hosted playback_controls
+  band: inspector footer (playback_controls), solid fill surface
++ playback_controls@bar
+  apply: band,controls (preset=wave_top look=solid titlebar=standard controls=playback_controls (inspector footer) pane mode=vis pane=open)
+= 1200x760 columns 240/200 608/320 320/320
+    albumlist@drawer 8,8 240x296
+    biography@inspector 872,92 320x480
+    playback_controls@bar 880,16 304x60
+    playlist-picker@sidebar 8,312 240x260
+    simplaylist@page 256,312 608x260
+    spectrum@pane 256,8 304x296
+    vectorscope@pane 568,8 296x296
+    waveform-seekbar@top 20,624 1160x120
+> stop
+    biography@inspector 872,92 320x570
+    playlist-picker@sidebar 8,312 240x350
+    simplaylist@page 256,312 608x350
+    waveform-seekbar@top hidden
+> menu Hide Vis
+  pane: collapsed; visualiser window=yes hidden=yes
+  pane: folded
+    simplaylist@page 256,8 608x654
+    spectrum@pane hidden
+    vectorscope@pane hidden
+> play
+    biography@inspector 872,92 320x480
+    playlist-picker@sidebar 8,312 240x260
+    simplaylist@page 256,8 608x564
+    waveform-seekbar@top 20,624 1160x120
+> menu Spectrogram over
+  pane mode chosen: spectrogram_over_pages
+  page: hosted spectrogram
++ spectrogram@page
+  page: spectrogram over the pages
+  pane: open
+  apply: pane (preset=wave_top look=solid titlebar=standard controls=playback_controls (inspector footer) pane mode=spectrogram_over_pages pane=open)
+    simplaylist@page hidden
+    spectrogram@page 256,312 608x260
+    spectrum@pane 256,8 304x296
+    vectorscope@pane 568,8 296x296
+> the pages' element, no pane
+- simplaylist@page
+- albumart_ext@page
+- spectrogram@page
+  page: hosted simplaylist
+  page: hosted jl_search
+  page: hosted albumart_ext
+  page: Playlist
+  page: spectrogram over the pages
++ simplaylist@page
++ jl_search@page
++ albumart_ext@page
++ spectrogram@page
+- spectrum@pane
+- vectorscope@pane
+  apply: pages,pane (preset=wave_top look=solid titlebar=standard controls=playback_controls (inspector footer) pane mode=spectrogram_over_pages pane=open)
+  active playlist: followed for the Browser page
+    jl_search@page hidden
+    spectrogram@page 256,8 608x564
+- simplaylist@page
+- jl_search@page
+- albumart_ext@page
+- spectrogram@page
+- biography@inspector
+- jl_fileinfo@inspector
+- playback_controls@bar
+- playlist-picker@sidebar
+- albumlist@drawer
+- waveform-seekbar@top
+  active playlist: no longer followed

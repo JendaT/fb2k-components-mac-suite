@@ -19,7 +19,7 @@ using jl::intake::PathStatus;
 // Normalizes through the copying overload and compares with `want`.
 static void checkNormal(const char *input, const char *want) {
     std::string out;
-    const PathStatus status = jl::intake::normalizePath(input, out);
+    const PathStatus status = jl::intake::normalizePath(input, out, kPosix);
     CHECK(status == PathStatus::Ok && out == want,
           (std::string("normalize(\"") + input + "\"): got " + jl::intake::pathStatusName(status) + " \"" + out +
            "\", expected \"" + want + "\"").c_str());
@@ -27,7 +27,7 @@ static void checkNormal(const char *input, const char *want) {
 
 static void checkStatus(const char *input, PathStatus want) {
     std::string out = "stale";
-    const PathStatus status = jl::intake::normalizePath(input, out);
+    const PathStatus status = jl::intake::normalizePath(input, out, kPosix);
     CHECK(status == want && out.empty(),
           (std::string("normalize(\"") + input + "\"): got " + jl::intake::pathStatusName(status) + " (out \"" + out +
            "\"), expected " + jl::intake::pathStatusName(want) + " with empty out").c_str());
@@ -128,25 +128,25 @@ TEST(suite) {
         std::string buffer;
         std::string_view out;
         const std::string input = "/income/dump/Fixture Artist - Test Album/01.flac";
-        CHECK(jl::intake::normalizePath(input, buffer, out) == PathStatus::Ok, "fast path ok");
+        CHECK(jl::intake::normalizePath(input, buffer, out, kPosix) == PathStatus::Ok, "fast path ok");
         CHECK(out.data() == input.data() && out.size() == input.size(),
               "normal ASCII input is returned as a view of itself");
         CHECK(buffer.empty() && buffer.capacity() < input.size(),
               "buffer was not written on the fast path");
 
         const std::string url = "file:///income/a.flac";
-        CHECK(jl::intake::normalizePath(url, buffer, out) == PathStatus::Ok, "file url ok");
+        CHECK(jl::intake::normalizePath(url, buffer, out, kPosix) == PathStatus::Ok, "file url ok");
         CHECK(out.data() == url.data() + 7 && out == "/income/a.flac",
               "file:// strip alone is still zero-copy");
 
         const std::string messy = "/income//a/./b/";
-        CHECK(jl::intake::normalizePath(messy, buffer, out) == PathStatus::Ok, "slow path ok");
+        CHECK(jl::intake::normalizePath(messy, buffer, out, kPosix) == PathStatus::Ok, "slow path ok");
         CHECK(out.data() == buffer.data() && out == "/income/a/b",
               "non-normal input lands in the caller's buffer");
 
         // A failed call leaves out empty.
         out = input;
-        CHECK(jl::intake::normalizePath("relative", buffer, out) == PathStatus::Relative &&
+        CHECK(jl::intake::normalizePath("relative", buffer, out, kPosix) == PathStatus::Relative &&
                   out.empty(),
               "out is cleared on failure");
     }
@@ -156,26 +156,26 @@ TEST(suite) {
     {
         std::string buf = "/x/../y";
         std::string_view out;
-        CHECK(jl::intake::normalizePath(buf, buf, out) == PathStatus::Ok && out == "/y",
+        CHECK(jl::intake::normalizePath(buf, buf, out, kPosix) == PathStatus::Ok && out == "/y",
               "input viewing buffer: lexical result is correct");
         CHECK(out.data() == buf.data(), "result lands in the buffer");
 
         buf = "file:///a//Cafe\xCC\x81/";
-        CHECK(jl::intake::normalizePath(buf, buf, out) == PathStatus::Ok &&
+        CHECK(jl::intake::normalizePath(buf, buf, out, kPosix) == PathStatus::Ok &&
                   out == "/a/Caf\xC3\xA9",
               "input viewing buffer: file:// strip, lexical and NFC");
 
         buf = "/income/dump/../Fixture Artist - Test Album/./01.flac";
         const std::string_view tail = std::string_view(buf).substr(7);  // "/dump/../..."
-        CHECK(jl::intake::normalizePath(tail, buf, out) == PathStatus::Ok &&
+        CHECK(jl::intake::normalizePath(tail, buf, out, kPosix) == PathStatus::Ok &&
                   out == "/Fixture Artist - Test Album/01.flac",
               "input viewing the middle of buffer");
 
         std::string same = "/a//b/";
-        CHECK(jl::intake::normalizePath(same, same) == PathStatus::Ok && same == "/a/b",
+        CHECK(jl::intake::normalizePath(same, same, kPosix) == PathStatus::Ok && same == "/a/b",
               "copying overload with input == out (slow path)");
         same = "file:///a/b";
-        CHECK(jl::intake::normalizePath(same, same) == PathStatus::Ok && same == "/a/b",
+        CHECK(jl::intake::normalizePath(same, same, kPosix) == PathStatus::Ok && same == "/a/b",
               "copying overload with input == out (zero-copy path)");
     }
 
@@ -191,8 +191,8 @@ TEST(suite) {
         int stable = 0;
         for (const char *in : inputs) {
             std::string once, twice;
-            if (jl::intake::normalizePath(in, once) == PathStatus::Ok &&
-                jl::intake::normalizePath(once, twice) == PathStatus::Ok && once == twice) {
+            if (jl::intake::normalizePath(in, once, kPosix) == PathStatus::Ok &&
+                jl::intake::normalizePath(once, twice, kPosix) == PathStatus::Ok && once == twice) {
                 stable++;
             }
         }
@@ -253,8 +253,8 @@ TEST(suite) {
             if (!jl::intake::asciiFolderOf(in, head)) continue;
             tried++;
             std::string full, folderKey;
-            if (jl::intake::normalizePath(in, full) != PathStatus::Ok ||
-                jl::intake::normalizePath(head, folderKey) != PathStatus::Ok) {
+            if (jl::intake::normalizePath(in, full, kPosix) != PathStatus::Ok ||
+                jl::intake::normalizePath(head, folderKey, kPosix) != PathStatus::Ok) {
                 continue;
             }
             const std::string prefix = folderKey == "/" ? "/" : folderKey + "/";
@@ -269,4 +269,30 @@ TEST(suite) {
     CHECK(std::string(jl::intake::pathStatusName(PathStatus::Ok)) == "Ok", "Ok name");
     CHECK(std::string(jl::intake::pathStatusName(PathStatus::UnhandledScheme)) == "UnhandledScheme",
           "UnhandledScheme name");
+}
+
+TEST(windows) {
+    using namespace jl::intake;
+    g_context = "windows";
+    std::string key;
+    const auto keyOf = [&](std::string_view path) { return normalizePath(path, key, kWindows) == PathStatus::Ok ? key : "-"; };
+    CHECK_EQ(keyOf("D:\\Music\\A"), "D:/Music/A", "a drive");
+    CHECK_EQ(keyOf("file://d:/Music/./x/..//A/"), "D:/Music/A", "file://, dots and the case of the drive");
+    CHECK_EQ(keyOf("\\\\nas\\music\\A"), "//nas/music/A", "a share");
+    CHECK_EQ(keyOf("FILE://\\\\nas\\music\\A"), "//nas/music/A", "file:// before a share");
+    CHECK_EQ(keyOf("D:\\Bjo\xCC\x88rk"), "D:/Bj\xC3\xB6rk", "NFC");
+    CHECK_EQ(keyOf("D:\\"), "D:/", "a whole drive");
+    CHECK_EQ(keyOf("\\\\nas\\music"), "//nas/music/", "a whole share");
+    for (const std::string path : {"D:/Music/A", "//nas/music/A", "D:/", "//nas/music/"}) CHECK_EQ(keyOf(path), path, "a key is its own key");
+    for (const std::string path : {"/Music", "Music", "D:Music", "\\Music"}) {
+        CHECK(normalizePath(path, key, kWindows) == PathStatus::Relative && key.empty(), "no drive or share");
+    }
+    CHECK(normalizePath("http://x/y", key, kWindows) == PathStatus::UnhandledScheme, "another scheme");
+    CHECK(normalizePath("file://", key, kWindows) == PathStatus::Empty && normalizePath("", key, kWindows) == PathStatus::Empty,
+          "nothing");
+    std::string buffer = "D:\\a\\..\\b";
+    std::string_view view;
+    CHECK(normalizePath(buffer, buffer, view, kWindows) == PathStatus::Ok && view == "D:/b", "in place");
+    CHECK(pathOfKey("D:/Music/A", kWindows) == "D:\\Music\\A" && pathOfKey("/a/b", kPosix) == "/a/b", "a key as a path");
+    CHECK(normalizePath("D:\\Music", key, kPosix) == PathStatus::Relative, "Posix knows no drive");
 }

@@ -16,6 +16,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "intake/IntakeAutoScanResult.h"
 #include "intake/IntakeCapabilities.h"
 #include "intake/IntakeCollections.h"
 #include "intake/IntakeDoctor.h"
@@ -25,6 +26,7 @@
 #include "intake/IntakeIncome.h"
 #include "intake/IntakeJson.h"
 #include "intake/IntakePath.h"
+#include "intake/IntakeRunFile.h"
 #include "intake/IntakeSetupModel.h"
 #include "intake/IntakeSidecarMembers.h"
 #include "intake/IntakeStatusModel.h"
@@ -53,6 +55,19 @@ inline std::string escaped(std::string_view text) {
         }
     }
     return out;
+}
+
+// Texts at the edge of what a reader takes and a writer writes.
+inline const std::vector<std::string> &oddTexts() {
+    using namespace std::string_literals;
+    static const std::vector<std::string> texts = {
+        "", " ", "plain", "a/b", "\"q\" \\ \b\f\n\r\t \x01\x1F\x7F", "a\0b"s, "\0"s,
+        "\xEF\xBB\xBF", "\xEF\xBB\xBFx", "\xEF\xBB\xBF\xEF\xBB\xBFx", "x\xEF\xBB\xBF",
+        "\xA9", "\xA9 2026", "a\xA9\xA9", "\xC3\xA9 \xA9", "\xEF\xBB\xBF\xA9",
+        "\xFF", "a\xC3", "\xA9\xFF", "\xED\xA0\xBD", "\xF4\x90\x80\x80", "\xC0\x80",
+        "Caf\xC3\xA9", "Cafe\xCC\x81", "\xF0\x9F\x98\x80", "\xE2\x80\xA8\xE2\x80\xA9", "\xC2\x85", "\xEF\xBF\xBE",
+        "\xEF\xBF\xBD", "\xE1\x84\x80\xE1\x85\xA1", "\xE1\x85\x9F\xE1\x85\xA0"};
+    return texts;
 }
 
 class Dump {
@@ -183,7 +198,7 @@ inline Lines collections(std::string_view text) {
 
 inline Lines income(std::string_view text) {
     Dump d;
-    const IncomeParseResult r = parseIncomeFolders(parseJsonValue(text));
+    const IncomeParseResult r = parseIncomeFolders(parseJsonValue(text), jl::path::Style::Posix);
     d.put("ok", r.ok);
     d.put("error", r.error);
     d.put("skipped", r.skipped);
@@ -470,6 +485,49 @@ inline Lines tagApply(std::string_view text) {
     d.put("targetAfter", r.targetAfter);
     d.put("replacedSpellings", r.replacedSpellings);
     d.put("issues", r.issues);
+    return d.lines;
+}
+
+inline Lines scan(std::string_view text) {
+    Dump d;
+    const ScanReply r = readScanReply(parseJsonValue(text));
+    d.put("counted", r.counted);
+    d.put("writtenCount", r.writtenCount);
+    d.put("keptCount", r.keptCount);
+    d.each("written", r.written, [&](const ScanWrittenRoot &root) {
+        d.put("id", root.id);
+        d.put("rootPath", root.rootPath);
+        d.put("status", root.status);
+        d.put("tierEligible", root.tierEligible);
+    });
+    d.put("deferred", r.deferred);
+    return d.lines;
+}
+
+inline Lines runFile(std::string_view text) {
+    Dump d;
+    RunFile r;
+    std::string error;
+    const bool ok = parseRunFile(text, r, error, jl::path::Style::Posix);
+    d.put("ok", ok);
+    d.put("error", error);
+    d.put("command", cliCommandName(r.command));
+    d.put("provisional", r.provisional);
+    d.put("pid", r.pid);
+    d.put("start.seconds", r.start.seconds);
+    d.put("start.micros", r.start.micros);
+    d.put("ids", r.ids);
+    d.put("rootPaths", r.rootPaths);
+    d.put("output", r.output);
+    d.put("recorded", r.followUps.recorded);
+    d.put("swap", r.followUps.swap);
+    d.put("deleteLocal", r.followUps.deleteLocal);
+    d.put("form", tagWriteFormWord(r.tagForm));
+    d.put("releaseDir", r.releaseDir);
+    d.put("undoId", r.undoId);
+    d.put("label", r.label);
+    // What is written back: the file's own form.
+    if (ok) d.put("written", formatRunFile(r));
     return d.lines;
 }
 

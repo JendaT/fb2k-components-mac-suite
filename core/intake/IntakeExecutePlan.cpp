@@ -67,11 +67,11 @@ DryRunParse parseDryRunRows(const Json &data) {
     return out;
 }
 
-ExecutePlan planExecute(const std::vector<ActionRoot> &roots, const EnvelopeResult &dryRun) {
+ExecutePlan planExecute(const std::vector<ActionRoot> &roots, const EnvelopeResult &dryRun, path::Style style) {
     ExecutePlan plan;
     std::vector<MutationRoot> mroots;
     for (const ActionRoot &r : roots) mroots.push_back({r.id, r.rootPath, r.status, r.targetPath});
-    plan.outcome = summarizeMutation(CliCommand::Execute, mroots, dryRun, kExecuteDryRunName);
+    plan.outcome = summarizeMutation(CliCommand::Execute, mroots, dryRun, kExecuteDryRunName, style);
 
     std::unordered_map<std::string, DryRunRow> byId;
     if (dryRun.outcome == CliOutcome::Ok || dryRun.outcome == CliOutcome::Partial) {
@@ -116,15 +116,15 @@ ExecutePlan planUnchecked(const std::vector<ActionRoot> &roots) {
 
 namespace {
 
-std::string pathKeyOf(const std::string &path) {
+std::string pathKeyOf(const std::string &path, path::Style style) {
     std::string normalized;
-    if (normalizePath(path, normalized) == PathStatus::Ok) return normalized;
+    if (normalizePath(path, normalized, style) == PathStatus::Ok) return normalized;
     return path;
 }
 
 } // anonymous namespace
 
-ExecuteRecheck recheckPlaceable(const ExecutePlan &plan, const ExecuteRecordLookup &lookup) {
+ExecuteRecheck recheckPlaceable(const ExecutePlan &plan, const ExecuteRecordLookup &lookup, path::Style style) {
     ExecuteRecheck out;
     for (size_t i = 0; i < plan.placeable.size(); i++) {
         const ActionRoot &root = plan.placeable[i];
@@ -154,7 +154,7 @@ ExecuteRecheck recheckPlaceable(const ExecutePlan &plan, const ExecuteRecordLook
                 continue;
             }
             if (p.targetPathState == TargetPathState::Set && p.targetPath != checked &&
-                pathKeyOf(p.targetPath) != pathKeyOf(checked)) {
+                pathKeyOf(p.targetPath, style) != pathKeyOf(checked, style)) {
                 out.dropped.emplace_back(root.id, "its target changed since the check (now " + p.targetPath + ")");
                 continue;
             }

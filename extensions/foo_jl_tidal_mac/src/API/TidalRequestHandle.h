@@ -2,8 +2,7 @@
 //  TidalRequestHandle.h
 //  foo_jl_tidal_mac
 //
-//  Cancel handles for TIDAL requests, over the state machine of
-//  tidal/RequestHandle.h. The API applies the decisions.
+//  Cancel handles for TIDAL requests, over those of tidal/RequestHandle.h
 //
 //  A request ends exactly once. Its completion runs once, the request slot it
 //  took is given back once, and a cancel that returns before the request has
@@ -14,6 +13,8 @@
 #pragma once
 
 #import <Foundation/Foundation.h>
+#include "../Core/TidalNamespace.h"
+#include "tidal/RequestHandle.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -25,25 +26,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, getter=isCancelled) BOOL cancelled;
 @end
 
-/// What an attempt hands the handle so a cancel can abort it. NSURLSessionTask
-/// conforms (TidalAPI.mm declares it).
-@protocol JLTidalCancellableTask <NSObject>
-- (void)cancel;
-@end
-
 typedef NS_ENUM(NSInteger, JLTidalRequestState) {
-    JLTidalRequestStateQueued = 0,  ///< waiting for one of the API's request slots
-    JLTidalRequestStateRunning,     ///< holds a slot; an attempt may be on the wire
-    JLTidalRequestStateCancelled,   ///< cancelled; the cancelled completion has not run yet
-    JLTidalRequestStateDone,        ///< ended: the completion has run or is running
+    JLTidalRequestStateQueued = (NSInteger)jl::tidal::RequestState::Queued,        ///< waiting for one of the API's request slots
+    JLTidalRequestStateRunning = (NSInteger)jl::tidal::RequestState::Running,      ///< holds a slot; an attempt may be on the wire
+    JLTidalRequestStateCancelled = (NSInteger)jl::tidal::RequestState::Cancelled,  ///< cancelled; the cancelled completion has not run yet
+    JLTidalRequestStateDone = (NSInteger)jl::tidal::RequestState::Done,            ///< ended: the completion has run or is running
 };
-
-/// What -finish tells the API to do.
-typedef struct {
-    BOOL deliver;      ///< run the caller's completion: YES for the first -finish only
-    BOOL releaseSlot;  ///< give the request slot back: YES at most once, and only if one was taken
-    BOOL asCancelled;  ///< deliver JLTidalErrorCancelled in place of the result
-} JLTidalRequestEnding;
 
 /// One API request.
 @interface JLTidalRequestHandle : NSObject <JLTidalCancellable>
@@ -56,18 +44,8 @@ typedef struct {
 /// retry or a replay after a token refresh does not start.
 - (void)cancel;
 
-#pragma mark - Request pipeline (TidalAPI.mm and tests only)
-
-/// The request now holds a slot. YES: send it (Queued -> Running). NO: it was
-/// cancelled while queued; call -finish at once.
-- (BOOL)slotAcquired;
-
-/// Registers the task of an attempt, before it is resumed. NO when the
-/// request was cancelled: do not resume the task; call -finish.
-- (BOOL)beginAttemptWithTask:(id<JLTidalCancellableTask>)task;
-
-/// The request has ended, however it ended. Call it on every ending path.
-- (JLTidalRequestEnding)finish;
+- (instancetype)initWithCore:(std::shared_ptr<jl::tidal::RequestHandle>)core NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
 
 @end
 
@@ -88,7 +66,9 @@ typedef struct {
 /// With a cancel handler, -cancel ends the operation at once: it calls the
 /// handler once, outside any lock, on the cancelling thread, and every later
 /// -finish returns NO.
-- (instancetype)initWithCancelHandler:(nullable void (^)(void))cancelHandler NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithCancelHandler:(nullable void (^)(void))cancelHandler;
+
+- (instancetype)initWithCore:(std::shared_ptr<jl::tidal::OperationHandle>)core NS_DESIGNATED_INITIALIZER;
 
 - (void)cancel;
 

@@ -11,11 +11,11 @@
 #import "../API/TidalConstants.h"
 #import "../Core/TidalErrors.h"
 #include "../fb2k_sdk.h"
-#include "../Core/TidalNamespace.h"
+#import "../Core/TidalConvert.h"
+#include "tidal/PKCEAuth.h"
 #include "tidal/fb2k/TidalConfig.h"
 #import "../Core/KeychainHelper.h"
-#import "../Core/PKCEAuth.h"
-#import "../Core/StreamCache.h"
+#import "../Core/SharedStreamCache.h"
 #import <AppKit/AppKit.h>
 
 NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthStateDidChange";
@@ -46,7 +46,7 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
 @property (nonatomic, copy, readwrite, nullable) NSString *browserSignInMessage;
 /// Verifier and unique key of the pending browser sign-in. Main thread only;
 /// its identity tells a current exchange result from a stale one.
-@property (nonatomic, strong, nullable) JLTidalPKCEState *pendingPKCE;
+@property (nonatomic) std::shared_ptr<const tidal::PkceState> pendingPKCE;
 @end
 
 @implementation JLTidalAuthService {
@@ -273,7 +273,7 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
 
     // Stream URLs resolved with the previous session may carry its quality
     // cap; resolve again with this one.
-    tidal::StreamCache::shared().clear();
+    tidal::sharedStreamCache().clear();
 
     [self scheduleProactiveRefresh];
 
@@ -610,7 +610,7 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
 #pragma mark - Browser Sign-in (PKCE)
 
 - (void)clearPendingBrowserSignIn {
-    self.pendingPKCE = nil;
+    self.pendingPKCE = nullptr;
     self.browserSignInPending = NO;
     self.browserExchangeInFlight = NO;
 }
@@ -628,20 +628,20 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
         self.state = JLTidalAuthStateIdle;
     }
 
-    JLTidalPKCEState *pkce = [JLTidalPKCEState freshState];
-    if (!pkce) {
+    const auto state = tidal::newPkceState(tidal::wallTime([NSDate date]));
+    if (!state) {
         [self clearPendingBrowserSignIn];
         self.browserSignInMessage = @"Could not start the sign-in: the system random generator failed.";
         tidal::logError("Browser sign-in: could not create the PKCE verifier");
         [self postAuthStateChange];
         return NO;
     }
-    self.pendingPKCE = pkce;
+    self.pendingPKCE = std::make_shared<const tidal::PkceState>(*state);
     self.browserSignInPending = YES;
     self.browserExchangeInFlight = NO;
     self.browserSignInMessage = nil;
 
-    NSURL *url = [JLTidalPKCEAuth authorizeURLForState:pkce];
+    NSURL *url = [NSURL URLWithString:jl::ns(tidal::authorizeUrl(*state))];
     BOOL opened = url != nil && [[NSWorkspace sharedWorkspace] openURL:url];
     if (opened) {
         tidal::logInfo("Browser sign-in: opened login.tidal.com in the default browser");
@@ -679,28 +679,24 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
         if (completion) completion(success, success ? nil : message);
     };
 
-    NSString *code = nil;
-    JLTidalPastedCodeStatus status = [JLTidalPKCEAuth parsePastedText:text
-                                                         pendingState:self.pendingPKCE
-                                                                  now:[NSDate date]
-                                                                 code:&code];
-    if (status != JLTidalPastedCodeOK) {
-        if (status == JLTidalPastedCodeExpired) {
+    const auto pkce = self.pendingPKCE;
+    const tidal::PastedCode pasted = tidal::parsePastedCode(jl::str(text), pkce.get(), tidal::wallTime([NSDate date]));
+    if (pasted.status != tidal::PastedCodeStatus::Ok) {
+        if (pasted.status == tidal::PastedCodeStatus::Expired) {
             [self clearPendingBrowserSignIn];
         }
         tidal::logInfo([[NSString stringWithFormat:@"Browser sign-in: pasted text not accepted (reason %ld)",
-                         (long)status] UTF8String]);
-        finish(NO, [JLTidalPKCEAuth messageForPastedCodeStatus:status]);
+                         (long)pasted.status] UTF8String]);
+        finish(NO, jl::ns(tidal::pastedCodeMessage(pasted.status)));
         return;
     }
 
-    JLTidalPKCEState *pkce = self.pendingPKCE;
     self.browserExchangeInFlight = YES;
     self.browserSignInMessage = nil;
     [self postAuthStateChange];
 
-    [[JLTidalAPI shared] exchangeAuthorizationCode:code
-                                         pkceState:pkce
+    [[JLTidalAPI shared] exchangeAuthorizationCode:jl::ns(pasted.code)
+                                         pkceState:*pkce
                                         completion:^(JLTidalSession *session, NSError *error) {
         [self onMain:^{
             if (self.pendingPKCE != pkce) {

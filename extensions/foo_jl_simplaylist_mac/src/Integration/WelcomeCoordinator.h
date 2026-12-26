@@ -42,8 +42,9 @@
 //  and leaves that watch as it was. One sheet at a time: while either is up, the button brings that sheet's window to the
 //  front instead. The page's completion runs at the sheet's end, after its writes, except at the quit.
 //
-//  Main thread. Uses the SDK (config, console), so it has no unit tests: the rules are tested in
-//  core/simplaylist/tests/WelcomeSheetPolicyTests.cpp and the sheet in Tests/SimPlaylistWelcomeSheetTests.mm.
+//  Main thread. All of this but the windows is core/simplaylist/WelcomeFlow.h. Tested in Tests/WelcomeCoordinatorTests.mm,
+//  with the flow alone in core/simplaylist/tests/WelcomeFlowTests.cpp, the rules in WelcomeSheetPolicyTests.cpp there and
+//  the sheet in Tests/SimPlaylistWelcomeSheetTests.mm.
 //
 //  In a probe build the probe pins welcome_seen to 1 unless the plan unpins it (docs/OPEN_PATH_PROBE.md, "Welcome sheet"),
 //  so no run sees the sheet by chance, and these notes are kept for the probe's next flush, which writes them with the

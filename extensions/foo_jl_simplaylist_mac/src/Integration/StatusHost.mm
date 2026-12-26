@@ -10,6 +10,7 @@
 
 #import "../../../../shared/jl_status_api.h"
 
+#include "HostServices.h"
 #import "PlaylistCallbacks.h"
 #import "../UI/SimPlaylistController+Status.h"
 #import "../UI/SimPlaylistStatusPill.h"
@@ -17,7 +18,8 @@
 #include "../Core/OpenPathTimers.h"
 #include "simplaylist/PlaylistRef.h"
 #include "../Core/ShutdownGate.h"
-#include "simplaylist/StatusLineModel.h"
+#include "simplaylist/StatusFlow.h"
+#include "Services.h"
 #include "../Core/CoreNames.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
@@ -25,9 +27,6 @@
 #include "OpenPathProbe.h"
 #endif
 
-#include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <optional>
 #include <string_view>
 #include <type_traits>
@@ -69,285 +68,190 @@ static_assert(std::is_same_v<decltype(jl_status_item::id), uint64_t> &&
 
 namespace {
 
-// --- What any thread reads ---
+// --- The providers ---
 
-// A first draw's hop has been queued, or the providers enumerated: no other first draw queues one until there are
-// providers (simplaylistStatusWantsFirstDraw).
-std::atomic<bool> g_firstDrawClaimed{false};
-// Enumerated, with at least one provider, and not stopped: the hooks' one check before any dispatch_async (C7).
-std::atomic<bool> g_hasProviders{false};
-// simplaylistStopStatusForQuit has begun.
-std::atomic<bool> g_quitting{false};
-
-#if SIMPLAYLIST_PROBE
-// What the probe's status trial counts (simplaylistProbeStatusCounts, S6): the hops from any thread, the reads on main.
-std::atomic<uint64_t> g_probeStatusPanelHops{0};
-std::atomic<uint64_t> g_probeStatusFirstDrawHops{0};
-uint64_t g_probeStatusReads = 0;
-uint64_t g_probeStatusItemReads = 0;
-uint64_t g_probeStatusStops = 0;  // simplaylistStopStatusForQuit's calls, on main
-#endif
-
-bool stopped() {
-    return g_quitting.load(std::memory_order_acquire) || simplaylist::hostIsShuttingDown();
-}
-
-int64_t nowMs() {
-    using namespace std::chrono;
-    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
-}
-
-void noteChange();
-
-// The one callback every provider is given (D2). Made at enumeration and never freed: unregister_status_callback doesn't
-// synchronize with a call in flight, so a provider may call it after the host has unregistered it (the header's contract,
-// as with shared/jl_decorator_api.h's invalidate callback). A flood of calls queues one main hop at a time (D4).
+// The one callback every provider is given (D2). Made when they are found and never freed: unregister_status_callback
+// doesn't synchronize with a call in flight, so a provider may call it after the host has unregistered it (the header's
+// contract, as with shared/jl_decorator_api.h's invalidate callback).
 class StatusCallbackAdapter final : public jl_status_callback {
 public:
-    void on_status_changed() override {
-        if (stopped()) return;
-        if (m_hopPending.exchange(true, std::memory_order_acq_rel)) return;
-        std::atomic<bool> *pending = &m_hopPending;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            pending->store(false, std::memory_order_release);
-            if (stopped()) return;
-            simplaylist::runGuarded("Status change", ^{
-                noteChange();
-            });
+    explicit StatusCallbackAdapter(std::function<void()> changed) : m_changed(std::move(changed)) {}
+    void on_status_changed() override { m_changed(); }
+
+private:
+    const std::function<void()> m_changed;
+};
+
+class Providers final : public StatusProviders {
+public:
+    size_t find(std::function<void()> changed) override {
+        guarded("Status provider enumeration", [&] {
+            for (auto provider : jl_status_provider::enumerate()) m_providers.push_back(provider);
         });
+        if (m_providers.empty()) return 0;
+        m_adapter = new StatusCallbackAdapter(std::move(changed));
+        for (const jl_status_provider::ptr &provider : m_providers) {
+            guarded("Status provider register", [&] { provider->register_status_callback(m_adapter); });
+        }
+        FB2K_console_formatter() << "[SimPlaylist] " << (unsigned)m_providers.size() << " status provider(s) registered";
+        return m_providers.size();
+    }
+
+    bool line(size_t index, status::Line &out) override {
+        jl_status_line raw;
+        bool answered = false;
+        const bool ran = guarded("Status provider status_line", [&] { answered = m_providers[index]->status_line(raw); });
+        if (!ran || !answered) return false;
+        status::RawLine line;
+        line.text = std::string_view(raw.text.c_str(), raw.text.length());
+        line.done = raw.done;
+        line.total = raw.total;
+        line.icon = static_cast<uint32_t>(raw.icon);
+        line.state = static_cast<uint32_t>(raw.state);
+        out = status::lineFrom(line);
+        return true;
+    }
+
+    std::vector<status::Item> items(size_t index) override {
+        std::vector<status::Item> items;
+        pfc::list_t<jl_status_item> raw;
+        if (!guarded("Status provider status_items", [&] { m_providers[index]->status_items(raw); })) return items;
+        items.reserve(raw.get_count());
+        for (t_size i = 0; i < raw.get_count(); i++) {
+            const jl_status_item &source = raw[i];
+            status::RawItem item;
+            item.id = source.id;
+            item.title = std::string_view(source.title.c_str(), source.title.length());
+            item.detail = std::string_view(source.detail.c_str(), source.detail.length());
+            item.state = static_cast<uint32_t>(source.state);
+            item.done = source.done;
+            item.total = source.total;
+            item.startedMs = source.started_ms;
+            item.endedMs = source.ended_ms;
+            items.push_back(status::itemFrom(item));
+        }
+        return items;
+    }
+
+    void takeBack() override {
+        if (!m_adapter) return;
+        for (const jl_status_provider::ptr &provider : m_providers) {
+            guarded("Status provider unregister", [&] { provider->unregister_status_callback(m_adapter); });
+        }
+    }
+    void forget() override {
+        takeBack();
+        m_providers.clear();
+    }
+    bool guarded(const char *what, const std::function<void()> &body) override {
+        return jl::simplaylist::runGuarded(what, body);
     }
 
 private:
-    std::atomic<bool> m_hopPending{false};
+    std::vector<jl_status_provider::ptr> m_providers;  // in enumeration order, the order the line is chosen in (C2)
+    StatusCallbackAdapter *m_adapter = nullptr;        // never freed
 };
 
-// --- The host: main thread only ---
+// --- The panels ---
+
+class Panels final : public StatusPanels {
+public:
+    // With the active playlist read once (section 3, "Facts").
+    std::vector<status::PanelFacts> facts() override {
+        const std::optional<simplaylist::PlaylistRef> active = simplaylist::SdkPlaylistHost().activePlaylist();
+        std::vector<status::PanelFacts> facts;
+        for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
+            facts.push_back([controller statusFactsWithActive:active]);
+        }
+        return facts;
+    }
+    bool anyDrawn() override {
+        for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
+            if (controller.statusDrawOrder != status::kNoPanel) return true;
+        }
+        return false;
+    }
+    bool has(status::PanelId panel) override { return withId(panel) != nil; }
+    status::PanelId pillPanel() override {
+        SimPlaylistController *panel = m_pillPanel;
+        return panel ? panel.statusDrawOrder : status::kNoPanel;
+    }
+
+    void closePopover() override { [m_pill closePopover]; }
+    void hidePill() override {
+        if (SimPlaylistController *panel = m_pillPanel) {
+            [panel statusHidePill];
+        } else {
+            [m_pill hidePill];  // its panel is gone, and the pill may not be yet
+        }
+    }
+    void showLine(status::PanelId panel, const status::Line &line, bool stale) override {
+        [withId(panel) statusShowLine:line stale:stale];
+    }
+    bool setPillPanel(status::PanelId panel, bool shownNow) override {
+        SimPlaylistController *target = withId(panel);
+        if (shownNow || target != m_pillPanel) {
+            SPL_MARK(status_pill, target ? 1 : 0, (int32_t)panel, shownNow ? 1 : 0);
+        }
+        m_pillPanel = target;
+        m_pill = [target statusPillView];
+        return m_pill != nil;
+    }
+    void setItems(const std::vector<status::Item> &items) override { [m_pill setPopoverItems:items]; }
+
+    void found(size_t providers) override {
+        SPL_MARK(status_enum, (int32_t)providers);
+        if (providers == 0) return;
+        // A panel shown again (a hidden shell page selected, a tab put back) may take the pill: one hop later, once AppKit
+        // has finished with the views.
+        m_revealObserver = [[NSNotificationCenter defaultCenter] addObserverForName:SimPlaylistViewRevealedNotification
+                                                                             object:nil
+                                                                              queue:nil
+                                                                         usingBlock:^(NSNotification *) {
+                                                                             simplaylistStatusQueuePanelsChanged();
+                                                                         }];
+    }
+#if SIMPLAYLIST_PROBE
+    void didRead(const status::HostState &state) override {
+        SPL_MARK(status_read, state.shown ? 1 : 0, state.stale ? 1 : 0, state.popoverOpen ? 1 : 0);
+    }
+    // The status trial's negative control (the plan's status_fault "nocoalesce"): every change read at once.
+    int64_t readIntervalMs() override { return spl_probe::statusNocoalesce() ? 0 : StatusPanels::readIntervalMs(); }
+#endif
+    void stop() override {
+        if (m_revealObserver) [[NSNotificationCenter defaultCenter] removeObserver:m_revealObserver];
+        m_revealObserver = nil;
+        [m_pill closePopover];
+    }
+
+private:
+    // The registered panel with this draw order, the pill's own first.
+    SimPlaylistController *withId(status::PanelId panel) {
+        if (panel == status::kNoPanel) return nil;
+        SimPlaylistController *current = m_pillPanel;
+        if (current && current.statusDrawOrder == panel) return current;
+        for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
+            if (controller.statusDrawOrder == panel) return controller;
+        }
+        return nil;
+    }
+
+    // Weak (C3), so a panel let go of goes, its dealloc's hook with it.
+    __weak SimPlaylistController *m_pillPanel = nil;
+    __weak SimPlaylistStatusPill *m_pill = nil;
+    id m_revealObserver = nil;
+};
 
 struct StatusHost {
-    bool enumerated = false;
-    // In enumeration order, the order the line is chosen in (C2); state.provider indexes it. Dropped at quit.
-    std::vector<jl_status_provider::ptr> providers;
-    StatusCallbackAdapter *adapter = nullptr;  // never freed
-    status::Coalescer coalescer;
-    // The armed timer's: a timer that finds another number (the quit's) does nothing.
-    uint64_t timerGeneration = 0;
-    status::HostState state;
-    // The panel the pill shows on now, and its pill: weak (C3), so a panel let go of goes, its dealloc's hook with it.
-    __weak SimPlaylistController *pillPanel = nil;
-    __weak SimPlaylistStatusPill *pill = nil;
-    // SimPlaylistViewRevealedNotification's, added with the providers (section 3, "Hooks").
-    id revealObserver = nil;
-    // Inside apply: what the pill tells its delegate meanwhile is what apply did, and the model has it already.
-    bool applying = false;
+    Providers providers;
+    Panels panels;
+    const std::shared_ptr<jl::Clock> clock = jl::makeClock();
+    StatusFlow flow{providers, panels, simplaylist::hostExecutor(), *clock, simplaylist::hostQuitGate()};
 };
 
 StatusHost &host() {
     static StatusHost *instance = new StatusHost();  // never destroyed (D2)
     return *instance;
-}
-
-bool running() {
-    return !stopped() && g_hasProviders.load(std::memory_order_acquire);
-}
-
-// --- Reading the providers ---
-
-// Provider index's status_line as the model reads it (lineFrom); false when it answered false or threw.
-bool readLine(size_t index, status::Line &out) {
-    jl_status_provider *provider = host().providers[index].get_ptr();
-    __block jl_status_line raw;
-    __block bool answered = false;
-    const bool ran = simplaylist::runGuarded("Status provider status_line", ^{
-        answered = provider->status_line(raw);
-    });
-    if (!ran || !answered) return false;
-    status::RawLine line;
-    line.text = std::string_view(raw.text.c_str(), raw.text.length());
-    line.done = raw.done;
-    line.total = raw.total;
-    line.icon = static_cast<uint32_t>(raw.icon);
-    line.state = static_cast<uint32_t>(raw.state);
-    out = status::lineFrom(line);
-    return true;
-}
-
-// The shown provider's status_items, for the popover (D9, D10); none when it threw.
-std::vector<status::Item> readItems(size_t index) {
-#if SIMPLAYLIST_PROBE
-    g_probeStatusItemReads++;
-#endif
-    std::vector<status::Item> items;
-    jl_status_provider *provider = host().providers[index].get_ptr();
-    __block pfc::list_t<jl_status_item> raw;
-    const bool ran = simplaylist::runGuarded("Status provider status_items", ^{
-        provider->status_items(raw);
-    });
-    if (!ran) return items;
-    items.reserve(raw.get_count());
-    for (t_size i = 0; i < raw.get_count(); i++) {
-        const jl_status_item &source = raw[i];
-        status::RawItem item;
-        item.id = source.id;
-        item.title = std::string_view(source.title.c_str(), source.title.length());
-        item.detail = std::string_view(source.detail.c_str(), source.detail.length());
-        item.state = static_cast<uint32_t>(source.state);
-        item.done = source.done;
-        item.total = source.total;
-        item.startedMs = source.started_ms;
-        item.endedMs = source.ended_ms;
-        items.push_back(status::itemFrom(item));
-    }
-    return items;
-}
-
-// --- The panels ---
-
-// The registered panel with this draw order, the pill's own first.
-SimPlaylistController *panelWithId(status::PanelId panel) {
-    if (panel == status::kNoPanel) return nil;
-    SimPlaylistController *current = host().pillPanel;
-    if (current && current.statusDrawOrder == panel) return current;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
-        if (controller.statusDrawOrder == panel) return controller;
-    }
-    return nil;
-}
-
-// The registered panels' facts, with the active playlist read once (section 3, "Facts").
-std::vector<status::PanelFacts> panelFacts() {
-    const std::optional<simplaylist::PlaylistRef> active = simplaylist::SdkPlaylistHost().activePlaylist();
-    std::vector<status::PanelFacts> facts;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
-        facts.push_back([controller statusFactsWithActive:active]);
-    }
-    return facts;
-}
-
-// --- Doing what the model says ---
-
-// A step, in the model's order (StatusLineModel.h's Step): the popover closes; the pill hides, or moves and shows the
-// state's line; the popover's rows are read. The caller does the reread.
-void apply(const status::Step &step) {
-    StatusHost &h = host();
-    h.applying = true;
-    if (step.closePopover) [h.pill closePopover];
-    SimPlaylistController *previous = h.pillPanel;
-    SimPlaylistController *target = step.show ? panelWithId(step.panel) : nil;
-    if (target != previous || !target) {
-        if (previous) {
-            [previous statusHidePill];
-        } else {
-            [h.pill hidePill];  // its panel is gone, and the pill may not be yet
-        }
-    }
-    const bool showAgain = target && h.state.shown && (step.redraw || target != previous);
-    if (showAgain) {
-        [target statusShowLine:*h.state.shown stale:h.state.stale];
-    }
-    if (target != previous || showAgain) {
-        SPL_MARK(status_pill, target ? 1 : 0, target ? (int32_t)target.statusDrawOrder : 0, showAgain ? 1 : 0);
-    }
-    h.pillPanel = target;
-    h.pill = [target statusPillView];
-    if (step.readItems && h.pill && h.state.provider && *h.state.provider < h.providers.size()) {
-        [h.pill setPopoverItems:readItems(*h.state.provider)];
-    }
-    h.applying = false;
-}
-
-// The panel rule (D6, D8): the pill goes to the chosen panel, or stays frozen while the popover is open (D9). A popover
-// closed because its panel no longer qualifies reads again, through the coalescer; whether it did.
-bool choose() {
-    StatusHost &h = host();
-    const status::Step step = status::afterChoice(h.state, panelFacts());
-    apply(step);
-    if (step.reread) noteChange();
-    return step.reread;
-}
-
-// A read: the first provider whose status_line is true (C2), then the panel rule, as on every read tick (D8).
-void readAndApply() {
-    StatusHost &h = host();
-#if SIMPLAYLIST_PROBE
-    g_probeStatusReads++;
-#endif
-    const std::optional<status::Shown> read =
-        status::firstShownLine(h.providers.size(), [](size_t index, status::Line &out) {
-            return readLine(index, out);
-        });
-    apply(status::afterRead(h.state, read));
-    SPL_MARK(status_read, h.state.shown ? 1 : 0, h.state.stale ? 1 : 0, h.state.popoverOpen ? 1 : 0);
-    choose();
-}
-
-// A change to read: now, or with the armed timer (D4).
-void noteChange() {
-    if (!running()) return;
-    StatusHost &h = host();
-    const int64_t now = nowMs();
-    const status::Coalescer::Decision decision = h.coalescer.noteChange(now);
-    switch (decision.action) {
-        case status::Coalescer::Action::ReadNow:
-            readAndApply();
-            break;
-        case status::Coalescer::Action::ArmAt: {
-            const uint64_t generation = ++h.timerGeneration;
-            const int64_t delay = std::max<int64_t>(decision.atMs - now, 0);
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                if (!running() || generation != host().timerGeneration) return;
-                simplaylist::runGuarded("Status read", ^{
-                    host().coalescer.timerFired(nowMs());
-                    readAndApply();
-                });
-            });
-            break;
-        }
-        case status::Coalescer::Action::Wait:
-            break;
-    }
-}
-
-// --- Enumeration (D2) ---
-
-void enumerateProviders() {
-    StatusHost &h = host();
-    h.enumerated = true;
-    simplaylist::runGuarded("Status provider enumeration", ^{
-        for (auto provider : jl_status_provider::enumerate()) host().providers.push_back(provider);
-    });
-    SPL_MARK(status_enum, (int32_t)h.providers.size());
-    if (h.providers.empty()) return;  // none: from here on every hook returns after its check
-#if SIMPLAYLIST_PROBE
-    // The status trial's negative control (the plan's status_fault "nocoalesce"): every change read at once.
-    if (spl_probe::statusNocoalesce()) h.coalescer = status::Coalescer(0);
-#endif
-
-    h.adapter = new StatusCallbackAdapter();
-    for (const jl_status_provider::ptr &provider : h.providers) {
-        jl_status_provider *p = provider.get_ptr();
-        StatusCallbackAdapter *adapter = h.adapter;
-        simplaylist::runGuarded("Status provider register", ^{
-            p->register_status_callback(adapter);
-        });
-    }
-    FB2K_console_formatter() << "[SimPlaylist] " << (unsigned)h.providers.size() << " status provider(s) registered";
-    // A panel shown again (a hidden shell page selected, a tab put back) may take the pill: one hop later, once AppKit has
-    // finished with the views.
-    h.revealObserver = [[NSNotificationCenter defaultCenter] addObserverForName:SimPlaylistViewRevealedNotification
-                                                                         object:nil
-                                                                          queue:nil
-                                                                     usingBlock:^(NSNotification *) {
-                                                                         simplaylistStatusQueuePanelsChanged();
-                                                                     }];
-    g_hasProviders.store(true, std::memory_order_release);
-}
-
-// Whether a registered panel has drawn: only then does a first draw's hop enumerate.
-bool registeredPanelDrew() {
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
-        if (controller.statusDrawOrder != status::kNoPanel) return true;
-    }
-    return false;
 }
 
 bool registered(SimPlaylistController *controller) {
@@ -360,121 +264,39 @@ bool registered(SimPlaylistController *controller) {
 
 }  // namespace
 
-bool simplaylistStatusWantsFirstDraw() {
-    if (stopped()) return false;
-    const bool wants = g_hasProviders.load(std::memory_order_acquire) ||
-                       !g_firstDrawClaimed.exchange(true, std::memory_order_acq_rel);
-#if SIMPLAYLIST_PROBE
-    if (wants) g_probeStatusFirstDrawHops.fetch_add(1, std::memory_order_relaxed);
-#endif
-    return wants;
-}
+bool simplaylistStatusWantsFirstDraw() { return host().flow.wantsFirstDraw(); }
 
 void simplaylistStatusPanelDrew(SimPlaylistController *controller) {
-    if (stopped()) return;
-    StatusHost &h = host();
-    bool first = false;
-    if (!h.enumerated) {
-        // The first registered panel's first draw enumerates (D2). A hop for a panel the registry doesn't have (the probe's
-        // detached ones), or one let go of meanwhile, with no registered panel drawn yet, hands the turn to the next first
-        // draw.
-        if (!registeredPanelDrew()) {
-            g_firstDrawClaimed.store(false, std::memory_order_release);
-            return;
-        }
-        enumerateProviders();
-        first = true;
-    }
-    if (!running()) return;
-    // After the enumeration, the first read whichever panel's hop it was; later, a panel the registry doesn't have
-    // changes nothing.
-    if (!first && !registered(controller)) return;
-    simplaylistStatusPanelsChanged();
+    host().flow.panelDrew(registered(controller));
 }
 
-void simplaylistStatusQueuePanelsChanged() {
-    if (!running()) return;
-#if SIMPLAYLIST_PROBE
-    g_probeStatusPanelHops.fetch_add(1, std::memory_order_relaxed);
-#endif
-    simplaylist::dispatchAsyncGuarded(dispatch_get_main_queue(), "Status panels changed", ^{
-        simplaylistStatusPanelsChanged();
-    });
-}
-
-void simplaylistStatusPanelsChanged() {
-    if (!running()) return;
-    // The line read again too, through the coalescer: on a switch the pill moves at once with its last line (section 5).
-    // Once, when the rule's own close of the popover read it already.
-    if (!choose()) noteChange();
-}
+void simplaylistStatusQueuePanelsChanged() { host().flow.queuePanelsChanged(); }
+void simplaylistStatusPanelsChanged() { host().flow.panelsChanged(); }
 
 void simplaylistStatusPillWillOpen(SimPlaylistController *controller) {
-    StatusHost &h = host();
-    if (!running() || h.applying || controller != h.pillPanel) return;
-    apply(status::afterPopoverOpened(h.state));
+    host().flow.pillWillOpen(controller.statusDrawOrder);
 }
-
-void simplaylistStatusPillDidClose(SimPlaylistController *controller) {
-    StatusHost &h = host();
-    if (!running() || h.applying) return;
-    const status::Step step = status::afterPopoverClosed(h.state);
-    apply(step);
-    // D9: on close the rule applies again and the line is read again.
-    if (step.reread) simplaylistStatusPanelsChanged();
-}
-
+void simplaylistStatusPillDidClose(SimPlaylistController *) { host().flow.pillDidClose(); }
 void simplaylistStatusPillPanelGone(SimPlaylistController *controller) {
-    StatusHost &h = host();
-    if (!running() || h.applying) return;
-    const status::Step step = status::afterPanelGone(h.state, controller.statusDrawOrder);
-    apply(step);
-    // C3: the panel leaving its window still reads as visible in this call, so the rule waits a hop.
-    if (step.reread) simplaylistStatusQueuePanelsChanged();
+    host().flow.pillPanelGone(controller.statusDrawOrder);
 }
 
-void simplaylistStopStatusForQuit() {
-#if SIMPLAYLIST_PROBE
-    g_probeStatusStops++;
-#endif
-    g_quitting.store(true, std::memory_order_release);
-    g_hasProviders.store(false, std::memory_order_release);
-    StatusHost &h = host();
-    h.timerGeneration++;  // an armed timer does nothing
-    if (h.revealObserver) {
-        [[NSNotificationCenter defaultCenter] removeObserver:h.revealObserver];
-        h.revealObserver = nil;
-    }
-    // Its close reaches the host's delegate calls, which find the host stopped.
-    [h.pill closePopover];
-    if (h.adapter) {
-        StatusCallbackAdapter *adapter = h.adapter;
-        for (const jl_status_provider::ptr &provider : h.providers) {
-            jl_status_provider *p = provider.get_ptr();
-            simplaylist::runGuarded("Status provider unregister", ^{
-                p->unregister_status_callback(adapter);
-            });
-        }
-    }
-    // The adapter stays: a provider may still be calling it, and it finds the host stopped.
-    h.providers.clear();
-}
+void simplaylistStopStatusForQuit() { host().flow.stopForQuit(); }
 
 #if SIMPLAYLIST_PROBE
 
 SimPlaylistProbeStatusCounts simplaylistProbeStatusCounts() {
-    StatusHost &h = host();
+    const StatusFlow::Counts flow = host().flow.counts();
     SimPlaylistProbeStatusCounts counts;
-    counts.enumerated = h.enumerated;
-    counts.providers = (unsigned)h.providers.size();
-    counts.quitting = g_quitting.load(std::memory_order_acquire);
-    counts.reads = g_probeStatusReads;
-    counts.itemReads = g_probeStatusItemReads;
-    counts.panelHops = g_probeStatusPanelHops.load(std::memory_order_relaxed);
-    counts.firstDrawHops = g_probeStatusFirstDrawHops.load(std::memory_order_relaxed);
-    SimPlaylistController *panel = h.pillPanel;
-    counts.pillPanel = panel ? panel.statusDrawOrder : status::kNoPanel;
-    counts.stops = g_probeStatusStops;
+    counts.enumerated = flow.looked;
+    counts.providers = (unsigned)flow.providers;
+    counts.quitting = flow.stopped;
+    counts.reads = flow.reads;
+    counts.itemReads = flow.itemReads;
+    counts.panelHops = flow.panelHops;
+    counts.firstDrawHops = flow.firstDrawHops;
+    counts.pillPanel = host().panels.pillPanel();
+    counts.stops = flow.stops;
     return counts;
 }
 
@@ -484,15 +306,7 @@ void simplaylistProbeStatusStop(bool skipGuard) {
         return;
     }
     // The negative control: the stop's unregister, with nothing set that guards a late callback.
-    StatusHost &h = host();
-    if (!h.adapter) return;
-    StatusCallbackAdapter *adapter = h.adapter;
-    for (const jl_status_provider::ptr &provider : h.providers) {
-        jl_status_provider *p = provider.get_ptr();
-        simplaylist::runGuarded("Status provider unregister", ^{
-            p->unregister_status_callback(adapter);
-        });
-    }
+    host().providers.takeBack();
 }
 
 #endif

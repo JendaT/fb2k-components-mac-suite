@@ -25,6 +25,9 @@
 
 JL_COMPONENT_BEGIN(remote)
 
+// Wait before trying the port again when it could not be opened.
+inline constexpr int kRetrySeconds = 3;
+
 // Main thread only.
 class HttpServer {
 public:
@@ -41,7 +44,8 @@ public:
     HttpServer(const HttpServer&) = delete;
     HttpServer& operator=(const HttpServer&) = delete;
 
-    // Starts, restarts or stops the listener to match the settings. One that failed is tried again.
+    // Starts, restarts or stops the listener to match the settings. One that failed is tried again, by itself too
+    // every kRetrySeconds: the port may only be busy while a previous foobar2000 is still quitting.
     void apply();
     // Stops the listener and closes its connections.
     void stop();
@@ -68,6 +72,7 @@ private:
     void halt();
     void listenerChanged(const ListenerEvent& event);
     void setStatus(ServerStatus status);
+    void failed(ServerStatus status);
 
     std::shared_ptr<Network> network_;
     std::shared_ptr<RemoteSettings> settings_;
@@ -75,6 +80,8 @@ private:
     std::shared_ptr<Shared> shared_;
     std::unique_ptr<Listener> listener_;
     LifeToken listenerLife_;                   // Renewed with each listener: what an old one still reports is dropped
+    TimerToken retry_;
+    std::string lastFailure_;                  // Logged once, not on every retry
     int port_ = 0;
     int run_ = 0;
     ServerStatus status_ = ServerStatus::off();

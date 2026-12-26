@@ -62,6 +62,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <array>
 #include <cstddef>
@@ -85,7 +86,7 @@ JL_COMPONENT_BEGIN(intake)
 // `isVirtual` (optional) whether `virtual` is true. False when the document
 // is not acceptable.
 bool parseSidecarFiles(std::string_view json, std::vector<SidecarFile> &files, std::string *docId = nullptr,
-                       bool *isVirtual = nullptr);
+                       bool *isVirtual = nullptr, path::Style style = path::kNative);
 
 // Reads the sidecar of `record` with `fs`: `.intake.<id>.json` in root_path
 // first (virtual roots and singles), then `.intake.json` (whole folder) when
@@ -96,7 +97,8 @@ bool parseSidecarFiles(std::string_view json, std::vector<SidecarFile> &files, s
 // `readError` (optional) gets the error of the last failed read (none for a
 // parse or id problem), so the caller can stop on ErrorKind::Unreachable.
 bool readPlacedRootFiles(const IntakeRecord &record, SidecarFileAccess &fs, PlacedRootFiles &out,
-                         std::string &error, jl::Error *readError = nullptr);
+                         std::string &error, jl::Error *readError = nullptr,
+                         path::Style style = path::Style::Posix);
 
 // --- planning one row ---
 

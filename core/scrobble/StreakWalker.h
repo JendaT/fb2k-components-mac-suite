@@ -2,7 +2,7 @@
 //  StreakWalker.h
 //  foo_jl_scrobble_mac
 //
-//  Pure streak-discovery state machine, extracted from LastFmClient's
+//  Pure streak-discovery state machine, apart from its
 //  async traversal so the walk/retry/complete logic is unit-testable.
 //  No SDK, no Foundation: the host feeds day-check results and errors,
 //  the walker answers with the next action. The host owns networking,

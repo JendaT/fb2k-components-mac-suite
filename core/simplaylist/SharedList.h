@@ -40,6 +40,8 @@ public:
     const_iterator begin() const { return values().begin(); }
     const_iterator end() const { return values().end(); }
 
+    const std::shared_ptr<const std::vector<T>> &shared() const { return m_values; }  // null when there's nothing in it
+
     // The same list, not only an equal one. Two empty ones always are.
     bool same(const SharedList &other) const { return m_values == other.m_values; }
     friend bool operator==(const SharedList &a, const SharedList &b) { return a.same(b) || a.values() == b.values(); }

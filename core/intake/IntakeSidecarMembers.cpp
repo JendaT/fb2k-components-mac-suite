@@ -7,6 +7,7 @@
 
 #include "intake/IntakeJson.h"
 #include "intake/IntakeLog.h"
+#include "intake/IntakePath.h"
 #include "intake/IntakeStatusModel.h"
 
 #include <unordered_set>
@@ -21,11 +22,6 @@ std::string_view trimmedJson(std::string_view s) {
     while (begin < end && space(s[begin])) begin++;
     while (end > begin && space(s[end - 1])) end--;
     return s.substr(begin, end - begin);
-}
-
-std::string joinPath(const std::string &directory, const std::string &name) {
-    if (!directory.empty() && directory.back() == '/') return directory + name;
-    return directory + "/" + name;
 }
 
 // What a root gets without a listing: one root alone in its directory is
@@ -98,7 +94,8 @@ bool isSafeRelativePath(std::string_view path, path::Style style) {
     }
 }
 
-bool parseSidecarMemberPaths(std::string_view json, std::vector<std::string> &paths, bool *singles) {
+bool parseSidecarMemberPaths(std::string_view json, std::vector<std::string> &paths, bool *singles,
+                             path::Style style) {
     paths.clear();
     if (singles) *singles = false;
     const std::string_view text = trimmedJson(json);
@@ -109,7 +106,7 @@ bool parseSidecarMemberPaths(std::string_view json, std::vector<std::string> &pa
     paths.reserve(files->asArray()->size());
     for (const Json &entry : *files->asArray()) {
         const std::string *path = stringOf(entry.find("path"));
-        if (!path || !isSafeRelativePath(*path)) {
+        if (!path || !isSafeRelativePath(*path, style)) {
             paths.clear();
             return false;
         }
@@ -125,7 +122,8 @@ MemberTable loadMembers(const std::vector<IntakeRecord> &records,
                         const std::function<bool(const IntakeRecord &)> &needsMembers,
                         MemberLoadStats *statsOut,
                         const MemberLoadLimits &limits,
-                        const MemberReuse &reuse) {
+                        const MemberReuse &reuse,
+                        path::Style style) {
     MemberLoadStats stats;
     MemberTable table;
     table.reserve(records.size());
@@ -274,7 +272,7 @@ MemberTable loadMembers(const std::vector<IntakeRecord> &records,
                 continue;
             }
 
-            const std::string path = joinPath(*g.ioPath, sidecar);
+            const std::string path = pathInFolder(*g.ioPath, sidecar, style);
             bool parsed = false;
             for (int attempt = 0; attempt < 2 && !parsed; attempt++) {
                 if (stopped(path)) break;
@@ -283,7 +281,7 @@ MemberTable loadMembers(const std::vector<IntakeRecord> &records,
                 jl::Error readError;
                 const bool read = fs.readFile(path, contents, readError);
                 if (!read) noteFailure(readError, path);
-                parsed = read && parseSidecarMemberPaths(contents, m.relativePaths, &m.singles);
+                parsed = read && parseSidecarMemberPaths(contents, m.relativePaths, &m.singles, style);
             }
             if (parsed) {
                 m.kind = MemberKind::Members;

@@ -22,16 +22,14 @@
 //  Every directory is a fresh temp state (MockCliSupport), nothing real is
 //  touched.
 //
-// TEST_DEPS: src/Core/IntakeAutoScanResult.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
 // TEST_FRAMEWORKS: CoreServices
 //
 
 #import <Foundation/Foundation.h>
 
 #include "intake/IntakeAutoScan.h"
-#include "../src/Core/IntakeAutoScanResult.h"
+#include "intake/IntakeAutoScanResult.h"
 #include "intake/IntakeCapabilities.h"
 #include "MockCliSupport.h"
 #include "JsonTestSupport.h"

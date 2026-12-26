@@ -2,7 +2,7 @@
 //  SimPlaylistTrackMenu.h
 //  foo_simplaylist_mac
 //
-//  The track context menu's own items and their order, around the host's commands, which UI/SimPlaylistContextMenu.mm
+//  The track context menu, from core/simplaylist/TrackMenu.h's list: its own items and their order, around the host's commands, which UI/SimPlaylistContextMenu.mm
 //  appends from the SDK where they go:
 //  - where links are live (unified-search design S43, K6), Go to Album "X" and Go to Artist "Y" of the clicked track, and
 //    Go to with a submenu of its year, BPM and genres (S48), the ones it has; for a track of a source's own, the album and
@@ -15,9 +15,7 @@
 //  - the host's commands and the decorators' actions;
 //  - a separator and Focus Playing Now.
 //  With Browsing off, every install's state (Browsing is built but hidden, D250), the items, their titles and their order
-//  are 7e6fc44's. Moved from
-//  SimPlaylistContextMenu.mm as it was, with what it read from the SDK, the commands and its host asked of the source
-//  instead, in the same order.
+//  are 7e6fc44's. What the menu needs to know is asked of the source, in a fixed order.
 //
 //  SDK-free (Scripts/check_sdk_free.sh), so Tests/SimPlaylistTrackMenuTests.mm builds it window-less.
 //
@@ -26,7 +24,7 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "simplaylist/BrowserLinks.h"
+#include "simplaylist/TrackMenu.h"
 #include "../Core/CoreNames.h"
 #import "../Core/PlaylistCommands.h"
 
@@ -35,10 +33,10 @@ NS_ASSUME_NONNULL_BEGIN
 // A Sort entry's tag: its action, with kSortSelectionOnlyFlag when it sorts only the selection, so a click acts on what
 // the menu was built for. A pattern entry's pattern is its representedObject.
 enum : NSInteger {
-    kSortActionPrompt = 1,  // "Sort by..." - ask for a title-formatting pattern
-    kSortActionRandomize,
-    kSortActionReverse,
-    kSortActionPattern,  // representedObject holds the pattern
+    kSortActionPrompt = (NSInteger)simplaylist::SortAction::Prompt,  // "Sort by..." - ask for a title-formatting pattern
+    kSortActionRandomize = (NSInteger)simplaylist::SortAction::Randomize,
+    kSortActionReverse = (NSInteger)simplaylist::SortAction::Reverse,
+    kSortActionPattern = (NSInteger)simplaylist::SortAction::Pattern,  // representedObject holds the pattern
 };
 inline constexpr NSInteger kSortSelectionOnlyFlag = 1 << 16;
 

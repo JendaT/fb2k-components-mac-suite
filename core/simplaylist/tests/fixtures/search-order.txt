@@ -1313,3 +1313,1506 @@ browser: uncovered
 (the key is AppKit's)
 > Return in the field
 > done
+== Preview: how a Return ends
+> open
+results: hide
+strip: lit style 0
+strip: menu x---
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12]
+> Return in the field
+session 1: return, source 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: NoMatches
+results: select -1
+results: hide
+browser: uncovered
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12] [No matches in Library]
+> +150 ms
+> Return in the field
+session 1: return, source 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Failed
+results: select -1
+results: hide
+browser: uncovered
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12] [Library failed]
+> Return in the field
+session 1: return, source 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Nothing
+results: select -1
+results: hide
+browser: uncovered
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> Return in the field
+session 1: return, source 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Shown
+results: select -1
+results: hide
+browser: uncovered
+host focus item 0
+focus: the Browser
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12] [2 tracks left out]
+results: hide
+browser: uncovered
+> Return in the field
+session 1: return, source 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Held
+results: select -1
+results: hide
+browser: uncovered
+focus: the Browser
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> Return in the field
+session 1: return, source 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Held
+results: select -1
+results: hide
+browser: uncovered
+host focus item 0
+focus: the Browser
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> Return in the field
+session 1: return, source 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Refused
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12] [Search results go into a Browser playlist, and playing from it fills a Now Playing playlist. Your own playlists stay untouched. A Browser playlist is added now, and a Now Playing playlist when you first play. | Turn On Browsing]
+> type "abc"
+session 1: cancel settle
+session 1: text "abc"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> verb 2 on row 1
+session 1: row verb 2, slot 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Refused
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12] [Search results go into a Browser playlist, and playing from it fills a Now Playing playlist. Your own playlists stay untouched. A Browser playlist is added now, and a Now Playing playlist when you first play. | Turn On Browsing]
+> verb 2 on row 1
+session 1: row verb 2, slot 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Failed
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12] [Library failed]
+> verb 2 on row 1
+session 1: row verb 2, slot 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Refused
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12] [The queue is full]
+> verb 2 on row 1
+session 1: row verb 2, slot 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Nothing
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> verb 0 on row 99
+> done
+session 1: close
+== Preview: a verb, then another, then an edit
+> open
+results: hide
+strip: lit style 0
+strip: menu x---
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12]
+> verb 0 on row 1
+session 1: row verb 0, slot 0
+strip: [*Library: 12] [Radio Hub: 12]
+> +100 ms
+> verb 2 on row 2
+session 1: row verb 2, slot 1
+strip: [*Library: 12] [Radio Hub: 12]
+> +50 ms
+> +100 ms
+strip: [*Library: 12] [Radio Hub: 12]
+strip: spinner on
+> ends: Queued
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12]
+strip: spinner off
+> verb 1 on row 5
+session 1: cancel settle
+session 1: row verb 1, slot 0
+strip: [*Library: 12] [Radio Hub: 12]
+> type "ab "
+session 1: cancel settle
+session 1: text "ab "
+session 1: cancel settle
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Shown
+results: select -1
+results: hide
+browser: uncovered
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> done
+session 1: close
+== Preview: Tab, and rows that can't be used
+> open
+results: hide
+strip: lit style 0
+strip: menu x---
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> Tab in the field
+session 1: cancel settle
+results: hide
+browser: uncovered
+focus: the Browser
+results: hide
+browser: uncovered
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12]
+> Tab in the field
+session 1: cancel settle
+results: show
+browser: covered
+session 1: mark 0
+strip: [*Library: 12] [Radio Hub: 12]
+focus: the rows
+results: show
+browser: covered
+> Up on the first row
+results: select -1
+field: focus, text kept
+results: show
+browser: covered
+> Right in the field
+session 1: move the mark by 1
+strip: [Library: 12] [*Radio Hub: 12]
+strip: announce
+> Tab in the field
+session 1: cancel settle
+results: show
+browser: covered
+session 1: mark 1
+strip: [Library: 12] [*Radio Hub: 12]
+focus: the rows
+results: show
+browser: covered
+> done
+session 1: close
+== No Browser of its own
+> open
+results: hide
+strip: lit style 0
+strip: menu x---
+results: items
+results: hide
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> focus the field
+field: focus, text selected
+results: hide
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+strip: [*Library] [Radio Hub]
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+strip: [*Library: 12] [Radio Hub: 12]
+> Down in the field
+session 1: move the mark by 1
+strip: [Library: 12] [*Radio Hub: 12]
+strip: announce
+> Down in the field
+session 1: move the mark by 1, at the end
+session 1: cancel settle
+results: show
+session 1: put the mark back to 0
+session 1: mark 0
+strip: [*Library: 12] [Radio Hub: 12]
+focus: the rows
+results: show
+> Up on the first row
+results: select -1
+field: focus, text kept
+results: show
+> Return in the field
+session 1: return, source 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Shown
+results: select -1
+results: hide
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+strip: [*Library: 12] [Radio Hub: 12] [Results went to the Browser playlist. This layout has no Browser panel. | Copy Browser Panel Line]
+> Down in the field
+session 1: move the mark by 1
+strip: [Library: 12] [*Radio Hub: 12] [Results went to the Browser playlist. This layout has no Browser panel. | Copy Browser Panel Line]
+strip: announce
+> Down in the field
+session 1: move the mark by 1, at the end
+session 1: cancel settle
+results: hide
+> Tab in the field
+session 1: cancel settle
+results: hide
+(the key is AppKit's)
+> Return in the field
+session 1: return, source 1
+strip: [Library: 12] [*Radio Hub: 12]
+> ends: Held
+results: select -1
+results: hide
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+strip: [Library: 12] [*Radio Hub: 12] [2 tracks left out]
+> type ""
+session 1: cancel settle
+session 1: text ""
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> Escape in the empty field
+> done
+session 1: close
+== No Browser of its own, Instant
+> open
+results: hide
+strip: menu -x--
+results: items
+results: hide
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+results: items
+results: hide
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> focus the field
+field: focus, text selected
+results: hide
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+results: items
+results: hide
+strip: [*Library] [Radio Hub]
+> results come
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+strip: [*Library: 12] [Radio Hub: 12]
+> +300 ms
+results: hide
+session 1: settle, source 0
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Shown
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+strip: [*Library: 12] [Radio Hub: 12]
+> type ""
+session 1: cancel settle
+session 1: text ""
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> type "ab"
+session 1: cancel settle
+session 1: text "ab"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+strip: [*Library] [Radio Hub]
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+strip: [*Library: 12] [Radio Hub: 12]
+> type ""
+session 1: cancel settle
+session 1: text ""
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> done
+session 1: close
+== The strip's buttons and icons
+> open
+results: hide
+strip: lit style 0
+strip: menu x---
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> the second source's button
+session 1: open settings 1
+> click Grid
+store display style
+strip: lit style 2
+strip: menu x---
+strip: lit style 2
+> click Grid, which is lit
+strip: lit style 2
+> the Browser holds a radio
+strip: lit style 1
+> Turn On Browsing, with no prompt
+store Browsing 1
+> Browsing goes on
+strip: lit style 1
+session 1: return, source 0
+strip: [*Library] [Radio Hub]
+> ends: Shown
+results: select -1
+results: hide
+browser: uncovered
+host focus item 0
+focus: the Browser
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+results: hide
+browser: uncovered
+> done
+session 1: close
+== A click on a source's line
+> open
+results: hide
+strip: lit style 0
+strip: menu x---
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12]
+> Return in the field
+session 1: return, source 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Shown
+results: select -1
+results: hide
+browser: uncovered
+host focus item 0
+focus: the Browser
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+results: hide
+browser: uncovered
+> click the second source's line
+session 1: mark 1, chosen
+strip: [Library: 12] [*Radio Hub: 12]
+session 1: return, source 1
+strip: [Library: 12] [*Radio Hub: 12]
+> ends: NoMatches
+results: select -1
+results: hide
+browser: uncovered
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [Library: 12] [*Radio Hub: 12] [No matches in Radio Hub]
+> click the first source's line
+session 1: mark 0, chosen
+strip: [*Library: 12] [Radio Hub: 12] [No matches in Radio Hub]
+session 1: return, source 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Held
+results: select -1
+results: hide
+browser: uncovered
+focus: the Browser
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> type "abc"
+session 1: cancel settle
+session 1: text "abc"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> click the second source's line
+session 1: mark 1, chosen
+strip: [Library] [*Radio Hub]
+results: select -1
+field: focus, text kept
+results: hide
+browser: uncovered
+> done
+session 1: close
+== Instant: clicks on lines, headers and rows
+> open
+results: hide
+strip: lit style 0
+strip: menu -x--
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> results come
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> +300 ms
+results: hide
+browser: uncovered
+session 1: settle, source 0
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Shown
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> click the second source's line
+session 1: mark 1, chosen
+session 1: cancel settle
+strip: [Library: 12] [*Radio Hub: 12]
+results: show
+browser: covered
+session 1: return, source 1
+strip: [Library: 12] [*Radio Hub: 12]
+> ends: Shown
+results: select -1
+results: hide
+browser: uncovered
+host focus item 0
+focus: the Browser
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [Library: 12] [*Radio Hub: 12]
+session 1: cancel settle
+results: hide
+browser: uncovered
+strip: [Library: 12] [*Radio Hub: 12]
+> click the first source's line
+session 1: mark 0, chosen
+session 1: cancel settle
+strip: [*Library: 12] [Radio Hub: 12]
+results: hide
+browser: uncovered
+results: select -1
+field: focus, text kept
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> +300 ms
+session 1: settle, source 0
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Held
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> Right in the field
+session 1: move the mark by 1
+session 1: cancel settle
+strip: [Library: 12] [*Radio Hub: 12]
+results: hide
+browser: uncovered
+strip: announce
+> select row 1
+focus: the rows
+results: select 1
+session 1: mark 0
+session 1: cancel settle
+strip: [*Library: 12] [Radio Hub: 12]
+session 1: cancel settle
+field: focus, text kept
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+session 1: cancel settle
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> click the first source's header
+session 1: mark 0, chosen
+strip: [*Library: 12] [Radio Hub: 12]
+> Up on the first row
+results: select -1
+field: focus, text kept
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> +300 ms
+> nothing runs
+> done
+session 1: close
+== Instant: Down waits for a search that fails
+> open
+results: hide
+strip: lit style 0
+strip: menu -x--
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [Library]
+> Down in the field
+results: hide
+browser: uncovered
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*
+results: hide
+browser: uncovered
+strip: [Library: 12, to show]
+host focus item 0
+focus: the Browser
+session 1: cancel settle
+results: hide
+browser: uncovered
+strip: [Library: 12, to show]
+> done
+session 1: close
+== Instant: Down, and a Show the Browser held
+> open
+results: hide
+strip: lit style 0
+strip: menu -x--
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [Library]
+> +300 ms
+results: hide
+browser: uncovered
+results: items
+results: hide
+browser: uncovered
+strip: [Library]
+> results come
+session 1: settle, source 0
+results: items Library, Track 0.0*, Track 0.1*, Show all*
+results: hide
+browser: uncovered
+strip: [Library: 12]
+> Down in the field
+results: hide
+browser: uncovered
+> Down in the field
+results: hide
+browser: uncovered
+> ends: Held
+focus: the Browser
+results: items Library, Track 0.0*, Track 0.1*, Show all*
+results: hide
+browser: uncovered
+strip: [Library: 12]
+results: hide
+browser: uncovered
+strip: [Library: 12]
+> done
+session 1: close
+== Instant: Down through sources that haven't settled
+> open
+results: hide
+strip: lit style 0
+strip: menu -x--
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> Down in the field
+session 1: move the mark by 1
+session 1: cancel settle
+strip: [Library] [*Radio Hub]
+results: hide
+browser: uncovered
+strip: announce
+> Down in the field
+session 1: move the mark by 1, at the end
+session 1: cancel settle
+results: hide
+browser: uncovered
+session 1: put the mark back to 0
+session 1: cancel settle
+strip: [*Library] [Radio Hub]
+results: hide
+browser: uncovered
+> +300 ms
+results: hide
+browser: uncovered
+> results come
+session 1: settle, source 0
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Shown
+host focus item 0
+focus: the Browser
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> done
+session 1: close
+== Instant: a source that isn't ready
+> open
+results: hide
+strip: lit style 0
+strip: menu -x--
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [Library]
+> Down in the field
+results: hide
+browser: uncovered
+focus: the Browser
+session 1: cancel settle
+results: hide
+browser: uncovered
+strip: [Library]
+> done
+session 1: close
+== Instant: Browsing, the element and the panels come and go
+> open
+results: hide
+strip: lit style 0
+strip: menu -x--
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> +300 ms
+results: hide
+browser: uncovered
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12]
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> Browsing goes off
+strip: lit style 0
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12]
+> Browsing goes on
+strip: lit style 0
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> +300 ms
+session 1: settle, source 0
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Shown
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> type ""
+session 1: cancel settle
+session 1: text ""
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> Browsing goes off
+strip: lit style 0
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> done
+session 1: close
+== Browsing off: what isn't replayed
+> open
+results: hide
+strip: lit style 0
+strip: menu x---
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12]
+> Return in the field
+strip: [*Library: 12] [Radio Hub: 12] [Search results go into a Browser playlist, and playing from it fills a Now Playing playlist. Your own playlists stay untouched. A Browser playlist is added now, and a Now Playing playlist when you first play. | Turn On Browsing]
+> Turn On Browsing
+store Browsing 1
+> type "abc"
+session 1: cancel settle
+session 1: text "abc"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> Browsing goes on
+strip: lit style 0
+> Browsing goes off
+strip: lit style 0
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12]
+> verb 0 on row 2
+strip: [*Library: 12] [Radio Hub: 12] [Search results go into a Browser playlist, and playing from it fills a Now Playing playlist. Your own playlists stay untouched. A Browser playlist is added now, and a Now Playing playlist when you first play. | Turn On Browsing]
+> Turn On Browsing
+store Browsing 1
+> the results go
+> Browsing goes on
+strip: lit style 0
+results: items
+> Browsing goes off
+strip: lit style 0
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12] [Search results go into a Browser playlist, and playing from it fills a Now Playing playlist. Your own playlists stay untouched. A Browser playlist is added now, and a Now Playing playlist when you first play. | Turn On Browsing]
+> verb 0 on row 3
+strip: [*Library: 12] [Radio Hub: 12] [Search results go into a Browser playlist, and playing from it fills a Now Playing playlist. Your own playlists stay untouched. A Browser playlist is added now, and a Now Playing playlist when you first play. | Turn On Browsing]
+> Turn On Browsing
+store Browsing 1
+> Browsing goes on
+strip: lit style 0
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+session 1: mark 0
+strip: [*Library: 12] [Radio Hub: 12] [Search results go into a Browser playlist, and playing from it fills a Now Playing playlist. Your own playlists stay untouched. A Browser playlist is added now, and a Now Playing playlist when you first play. | Turn On Browsing]
+session 1: return, source 0
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Shown
+results: select -1
+results: hide
+browser: uncovered
+host focus item 0
+focus: the Browser
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+results: hide
+browser: uncovered
+> done
+session 1: close
+== Navigation: on a hidden page
+> open
+results: hide
+strip: lit style 0
+strip: menu x---
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+> go to First Album, from another panel
+session 1: open
+session 1: navigate to First Album
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> navigation ends: NoPanel
+beep
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> go to A Radio, from another panel
+session 1: cancel settle
+session 1: navigate to A Radio
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> navigation ends: Failed
+beep
+ask the shell for the page
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.] [Radio Hub is offline]
+> go to A Radio, from the Browser
+session 1: cancel settle
+session 1: navigate to A Radio
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> navigation ends: Shown
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.] [3 tracks left out]
+> go to Second Album, from the Browser
+session 1: cancel settle
+session 1: navigate to Second Album
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> navigation ends: NoPanel
+beep
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+results: hide
+browser: uncovered
+> done
+session 1: close
+== Navigation: what ends it, and what it ends
+> open
+results: hide
+strip: lit style 0
+strip: menu -x--
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. The Browser fills as you type.]
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> go to First Album, from the Browser
+session 1: cancel settle
+session 1: navigate to First Album
+strip: [*Library] [Radio Hub]
+> +300 ms
+strip: [*Library] [Radio Hub]
+strip: spinner on
+results: hide
+browser: uncovered
+> a key up
+> navigation ends: Shown
+forget the pushed focus
+host selection 0
+host focus item 0
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+strip: spinner off
+> Back
+field: focus, text kept
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> go to A Radio, from the Browser
+session 1: cancel settle
+session 1: navigate to A Radio
+strip: [*Library] [Radio Hub]
+> navigation ends: Nothing, not wanted any more
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> go to Second Album, from the Browser
+session 1: cancel settle
+session 1: navigate to Second Album
+strip: [*Library] [Radio Hub]
+> type "abc"
+session 1: cancel settle
+session 1: text "abc"
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> no navigation runs
+> go to Third Album, from the Browser
+session 1: cancel settle
+session 1: navigate to Third Album
+strip: [*Library] [Radio Hub]
+> Return in the field
+session 1: return, source 0
+strip: [*Library] [Radio Hub]
+> no navigation runs
+> ends: Shown
+results: select -1
+results: hide
+browser: uncovered
+host focus item 0
+focus: the Browser
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> go to Fourth Album, from another panel
+session 1: cancel settle
+session 1: navigate to Fourth Album
+strip: [*Library] [Radio Hub]
+> the menu: Preview and split
+strip: lit style 0
+strip: menu x-x-
+session 1: cancel settle
+session 2: open
+session 2: text "abc"
+session 2: take the hold of session 1
+session 1: close
+results: select -1
+session 2: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> no navigation runs
+> go to Fifth Album, from another panel
+session 2: cancel settle
+session 2: navigate to Fifth Album
+strip: [*Library] [Radio Hub]
+> a key down
+session 2: cancel navigation
+strip: [*Library] [Radio Hub]
+(the key goes on)
+> no navigation runs
+> go to Sixth Album, from the Browser
+session 2: cancel settle
+session 2: navigate to Sixth Album
+strip: [*Library] [Radio Hub]
+> a key down
+(the key goes on)
+> navigation ends: Shown, not wanted any more
+forget the pushed focus
+host selection 0
+host focus item 0
+session 2: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> done
+session 2: close
+== Back: after an edit, with the row gone, and its repeats
+> open
+results: hide
+strip: lit style 0
+strip: menu x---
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+> Back, with nothing shown
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12]
+> verb 1 on row 2
+session 1: cancel settle
+session 1: row verb 1, slot 1
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Shown
+results: select -1
+results: hide
+browser: uncovered
+host focus item 0
+focus: the Browser
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+results: hide
+browser: uncovered
+> type "abc"
+session 1: cancel settle
+session 1: text "abc"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+> Back
+field: focus, text kept
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12]
+results: show
+browser: covered
+> verb 1 on row 2
+session 1: cancel settle
+session 1: row verb 1, slot 1
+strip: [*Library: 12] [Radio Hub: 12]
+> ends: Shown
+results: select -1
+results: hide
+browser: uncovered
+host focus item 0
+focus: the Browser
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: hide
+browser: uncovered
+strip: [*Library: 12] [Radio Hub: 12]
+results: hide
+browser: uncovered
+> Back
+field: focus, text kept
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+results: hide
+browser: uncovered
+> a key down, repeated
+> a key down, repeated
+> a key up
+> a key down, repeated
+(the key goes on)
+> Return in the field
+session 1: return, source 0
+strip: [*Library] [Radio Hub]
+> ends: Shown
+results: select -1
+results: hide
+browser: uncovered
+host focus item 0
+focus: the Browser
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+results: hide
+browser: uncovered
+> Back
+field: focus, text kept
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+results: hide
+browser: uncovered
+> a key down, repeated
+(the key goes on)
+> a key down, repeated
+(the key goes on)
+> done
+session 1: close
+== A row's drag
+> open
+results: hide
+strip: lit style 0
+strip: menu x---
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+> results come
+session 1: cancel settle
+results: items Library, Track 0.0*, Track 0.1*, Show all*, Radio Hub, Track 1.0*, Track 1.1*, Show all*
+results: show
+browser: covered
+strip: [*Library: 12] [Radio Hub: 12]
+drag track 0.0 of {a source}, file:///Music/one.flac 0
+> done
+session 1: close
+== Where the parts are
+> open
+results: hide
+strip: lit style 0
+strip: menu x---
+results: items
+results: hide
+browser: uncovered
+strip: [Type to search your library and playlists. Return shows the results in the Browser.]
+> focus the field
+field: focus, text selected
+results: hide
+browser: uncovered
+480 x 360: 0,0,480,32 0,32,480,28 0,60,480,300 0,60,480,300
+> type "ab"
+session 1: open
+session 1: text "ab"
+session 1: cancel settle
+session 1: cancel settle
+results: items
+results: hide
+browser: uncovered
+strip: [*Library] [Radio Hub]
+480 x 361: 0,0,480,32 0,32,480,48 0,80,480,281 0,80,480,281
+300 x 100: 0,0,300,32 0,32,300,48 0,80,300,20 0,80,300,20
+300 x 50: 0,0,300,32 0,32,300,18 0,50,300,0 0,50,300,0
+300 x 32: 0,0,300,32 0,32,300,0 0,32,300,0 0,32,300,0
+300 x 10: 0,0,300,10 0,10,300,0 0,10,300,0 0,10,300,0
+0 x 0: 0,0,0,0 0,0,0,0 0,0,0,0 0,0,0,0
+> done
+session 1: close

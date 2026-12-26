@@ -194,7 +194,7 @@ Untested in the app: nothing was launched; the probe's bound verdicts check `ban
 
 `jl_bind=role:browser` and `role:nowplaying` panels get a `RoleTarget` (`Integration/PanelTargets.h`): the play router's
 playlist for the role, its resolved owner (K15), with Browsing on, and none with it off. What the band says and whether the
-panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests in `RolePanelPlanTests`):
+panel asks the router for its playlist is `core/simplaylist/RolePanelPlan.h`'s table (tests in `RolePanelPlanTests`):
 
 | Browsing | The role's playlist | Band | The panel asks for it (ensure, PanelOpen) |
 |---|---|---|---|
@@ -220,7 +220,7 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
   "Playing from"; one more read then, where the playing item is.
 - **The echo (W17, D225).** Any panel showing the Browser, a role panel or an Active one on it, marks the Browser's row Now
   Playing is playing: the playing row's fill at half its alpha and "▷ " in List and Rows, an outlined play badge in Grid.
-  `Core/RoleReads.h` decides it with the router's `echoIndex`: Now Playing came through the Browser from the Show it still
+  `core/simplaylist/RoleReads.h` decides it with the router's `echoIndex`: Now Playing came through the Browser from the Show it still
   has (the same generation, its count), and holds the same track at that item. Read where the playing row is read and on a
   flush naming another playlist; with Browsing off nothing is read.
 - **The switch.** `jl.browsing.enabled` (renamed in P9-1, N16; the old key a tester's profile may hold is never read).

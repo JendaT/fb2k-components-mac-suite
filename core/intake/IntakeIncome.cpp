@@ -9,7 +9,7 @@
 
 JL_COMPONENT_BEGIN(intake)
 
-IncomeParseResult parseIncomeFolders(const Json &data) {
+IncomeParseResult parseIncomeFolders(const Json &data, path::Style style) {
     IncomeParseResult out;
     const Json::Array *list = data.asArray();
     if (!list) {
@@ -19,7 +19,7 @@ IncomeParseResult parseIncomeFolders(const Json &data) {
     out.ok = true;
     for (const Json &entry : *list) {
         const std::string *path = stringOf(entry.find("path"));
-        if (!path || path->empty() || path->front() != '/') {
+        if (!path || !path::isAbsolute(*path, style)) {
             out.skipped++;
             continue;
         }

@@ -30,7 +30,7 @@ TEST(decode) {
     // Present is enough, whatever it holds
     r = LastFmReply::decode(R"({"error":null,"message":null,"token":"t"})");
     CHECK(r.kind == Reply::Kind::ApiError);
-    CHECK_EQ(r.errorCode, 0);
+    CHECK_EQ(r.errorCode, 8);
     CHECK_EQ(r.message, "Unknown error");
 
     CHECK(LastFmReply::decode("").kind == Reply::Kind::NotJson);
@@ -39,12 +39,27 @@ TEST(decode) {
 }
 
 TEST(scrobble_counts) {
-    auto c = LastFmReply::scrobbleCounts(json(R"({"scrobbles":{"@attr":{"accepted":"48","ignored":"2"}}})"));
-    CHECK_EQ(c.accepted, 48);
-    CHECK_EQ(c.ignored, 2);
-    c = LastFmReply::scrobbleCounts(json(R"({"scrobbles":"nope"})"));
-    CHECK_EQ(c.accepted, 0);
-    CHECK_EQ(c.ignored, 0);
+    const auto counts = [](const char* reply) {
+        const auto c = LastFmReply::scrobbleCounts(json(reply));
+        return c ? std::to_string(c->accepted) + "/" + std::to_string(c->ignored) : "none";
+    };
+    CHECK_EQ(counts(R"({"scrobbles":{"@attr":{"accepted":"48","ignored":"2"}}})"), "48/2");
+    CHECK_EQ(counts(R"({"scrobbles":{"@attr":{"accepted":"1","ignored":null}}})"), "1/0");
+    // Without them nothing says that the plays have arrived
+    for (const char* reply : {"{}", R"({"scrobbles":"nope"})", R"({"scrobbles":{"@attr":{"accepted":null}}})", R"({"scrobbles":{"@attr":{"accepted":{}}}})",
+                              R"({"scrobbles":{"@attr":{"accepted":[]}}})"})
+        CHECK_EQ(counts(reply), "none");
+}
+
+TEST(api_errors) {
+    const auto shown = [](const char* body) {
+        const Reply r = LastFmReply::decode(body);
+        return r.kind == Reply::Kind::ApiError ? std::to_string(r.errorCode) + " " + r.message : "none";
+    };
+    CHECK_EQ(shown(R"({"token":"x"})"), "none");
+    CHECK_EQ(shown(R"({"error":9,"message":"Invalid session"})"), "9 Invalid session");
+    CHECK_EQ(shown(R"({"error":{"code":"16","#text":"Try again"}})"), "16 Try again");      // GNU FM
+    CHECK_EQ(shown(R"({"error":[]})"), "8 Unknown error");                                  // one that is tried again
 }
 
 TEST(token_and_now_playing) {

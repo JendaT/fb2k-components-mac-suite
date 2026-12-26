@@ -14,18 +14,7 @@
 #include "../Integration/SDKGuard.h"
 
 #include <SDK/menu_helpers.h>
-#include <algorithm>
-#include <vector>
-
-// Track reload operations for progress display. Identified by a monotonic ID,
-// not by position: completed entries are compacted out whenever the context
-// menu is built, which shifts every index after them.
-struct ReloadOperation {
-    uint64_t opID;
-    t_size totalCount;
-    t_size processedCount;
-    bool completed;
-};
+#include <string>
 
 @interface SimPlaylistContextMenu () <SimPlaylistTrackMenuSource> {
     __weak id<SimPlaylistContextMenuHost> _host;
@@ -40,7 +29,7 @@ struct ReloadOperation {
     // The track under the mouse, for the Go to items (K6); null for none
     metadb_handle_ptr _clickedTrack;
     // Active reload operations for progress tracking
-    std::vector<ReloadOperation> _reloadOperations;
+    simplaylist::ReloadRows _reloads;
 }
 @end
 
@@ -185,18 +174,8 @@ struct ReloadOperation {
 
 // The rows for in-flight reload operations, completed operations compacted out first.
 - (NSArray<NSString *> *)trackMenuReloadProgressTitles {
-    _reloadOperations.erase(
-        std::remove_if(_reloadOperations.begin(), _reloadOperations.end(),
-            [](const ReloadOperation& op) { return op.completed; }),
-        _reloadOperations.end());
-
-    NSMutableArray<NSString *> *titles = [NSMutableArray arrayWithCapacity:_reloadOperations.size()];
-    for (size_t i = 0; i < _reloadOperations.size(); i++) {
-        const auto& op = _reloadOperations[i];
-        NSString *progressText = [NSString stringWithFormat:@"Reloading: %zu / %zu",
-                                  op.processedCount, op.totalCount];
-        [titles addObject:progressText];
-    }
+    NSMutableArray<NSString *> *titles = [NSMutableArray array];
+    for (const std::string &title : _reloads.titles()) [titles addObject:@(title.c_str())];
     return titles;
 }
 
@@ -233,12 +212,12 @@ struct ReloadOperation {
     NSString *initial = [NSString stringWithUTF8String:last.c_str()] ?: @"";
 
     NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = @"Sort by";
-    alert.informativeText = @"Title formatting pattern, for example %album artist% - %date% - %album%";
-    [alert addButtonWithTitle:@"Sort"];
-    [alert addButtonWithTitle:@"Cancel"];
+    alert.messageText = @(simplaylist::kSortPromptTitle);
+    alert.informativeText = @(simplaylist::kSortPromptText);
+    [alert addButtonWithTitle:@(simplaylist::kSortPromptButton)];
+    [alert addButtonWithTitle:@(simplaylist::kSortPromptCancel)];
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 320, 24)];
-    field.stringValue = initial.length ? initial : @"%artist%";
+    field.stringValue = initial.length ? initial : @(simplaylist::kSortPromptFirst);
     alert.accessoryView = field;
     alert.window.initialFirstResponder = field;
 
@@ -430,16 +409,7 @@ struct ReloadOperation {
 - (void)reloadInfoClicked:(NSMenuItem *)sender {
     if (_contextMenuHandles.get_count() == 0) return;
 
-    // Create a new reload operation to track progress. Main-thread only (menu
-    // action), so the counter needs no synchronisation.
-    static uint64_t sNextReloadOpID = 1;
-    uint64_t opID = sNextReloadOpID++;
-    _reloadOperations.push_back({
-        .opID = opID,
-        .totalCount = _contextMenuHandles.get_count(),
-        .processedCount = 0,
-        .completed = false
-    });
+    const uint64_t opID = _reloads.begin(_contextMenuHandles.get_count());
 
     // Copy handles for the async operation
     metadb_handle_list handles = _contextMenuHandles;
@@ -453,12 +423,7 @@ struct ReloadOperation {
         dispatch_async(dispatch_get_main_queue(), ^{
             SimPlaylistContextMenu *strongSelf = weakSelf;
             if (!strongSelf) return;
-            for (auto &op : strongSelf->_reloadOperations) {
-                if (op.opID != opID) continue;
-                op.completed = true;
-                op.processedCount = op.totalCount;
-                break;
-            }
+            strongSelf->_reloads.end(opID);
         });
     });
 

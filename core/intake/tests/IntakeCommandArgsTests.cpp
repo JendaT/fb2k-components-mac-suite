@@ -70,7 +70,7 @@ int envCount(const CliInvocation &inv, const std::string &name) {
 jl::intake::CliFiles g_files = filesOf();
 
 CliInvocation build(const CliConfig &config, const CliRequest &request) {
-    return jl::intake::buildInvocation(config, request, g_files);
+    return jl::intake::buildInvocation(config, request, g_files, kPosix);
 }
 
 bool refusedFor(const CliRequest &r) {
@@ -455,11 +455,11 @@ TEST(suite) {
     }
 
     std::vector<std::string> dirs =
-        jl::intake::defaultBunSearchDirs({"HOME=/Users/test/", "PATH=/x"});
+        jl::intake::defaultBunSearchDirs({"HOME=/Users/test/", "PATH=/x"}, kPosix);
     CHECK(dirs == std::vector<std::string>({"/Users/test/.bun/bin", "/opt/homebrew/bin", "/usr/local/bin"}),
           "default bun dirs: ~/.bun/bin, /opt/homebrew/bin, /usr/local/bin");
-    CHECK(jl::intake::defaultBunSearchDirs({"PATH=/x"}).size() == 2, "no HOME: ~/.bun/bin skipped");
-    CHECK(jl::intake::defaultBunSearchDirs({"HOME=relative"}).size() == 2, "relative HOME: skipped");
+    CHECK(jl::intake::defaultBunSearchDirs({"PATH=/x"}, kPosix).size() == 2, "no HOME: ~/.bun/bin skipped");
+    CHECK(jl::intake::defaultBunSearchDirs({"HOME=relative"}, kPosix).size() == 2, "relative HOME: skipped");
 
     // --- environment ---
     g_context = "env";
@@ -589,8 +589,8 @@ TEST(suite) {
         CHECK(jl::intake::isUndoId("u_0123456789ab") && !jl::intake::isUndoId("u_0123456789AB") &&
                   !jl::intake::isUndoId("u_0123456789a"),
               "undo ids: u_ and 12 lower-case hex digits");
-        CHECK(jl::intake::pathAtOrUnder("/a/b", "/a") && jl::intake::pathAtOrUnder("/a", "/a") &&
-                  !jl::intake::pathAtOrUnder("/ab", "/a") && jl::intake::pathAtOrUnder("/x", "/"),
+        CHECK(jl::intake::pathAtOrUnder("/a/b", "/a", kPosix) && jl::intake::pathAtOrUnder("/a", "/a", kPosix) &&
+                  !jl::intake::pathAtOrUnder("/ab", "/a", kPosix) && jl::intake::pathAtOrUnder("/x", "/", kPosix),
               "pathAtOrUnder: whole components");
     }
 
@@ -871,10 +871,10 @@ TEST(suite) {
     CHECK(!jl::intake::isSetupSpecFileName("intake-4242-7-1.out"), "the runner's files are not spec files");
     CHECK(!jl::intake::isSetupSpecFileName("setupspec-4242-7-1.json"), "a third number");
 
-    // Refused today. Whether the CLI takes drive and share paths is not decided.
+    // Posix takes no drive and share paths.
     g_context = "drive";
     for (const std::string path : {"C:\\Music\\A", "C:/Music/A", "\\\\nas\\music\\A"}) {
-        CHECK(!jl::intake::isLexicallyCleanAbsolute(path) && !jl::intake::pathAtOrUnder(path, "/"), "no absolute path");
+        CHECK(!jl::intake::isLexicallyCleanAbsolute(path, kPosix) && !jl::intake::pathAtOrUnder(path, "/", kPosix), "no absolute path");
         CliRequest r = req(CliCommand::Tags);
         r.releaseDir = path;
         CHECK(refusedFor(r), "a release dir");
@@ -886,4 +886,71 @@ TEST(suite) {
         c.cliPath = path;
         CHECK(build(c, req(CliCommand::Status)).status == BuildStatus::NoCli, "the CLI");
     }
+}
+
+TEST(windows) {
+    g_context = "windows";
+    CliConfig config;
+    config.cliPath = "C:\\intake\\intake.exe";
+    config.rulesDir = "D:\\rules";
+    config.baseEnvironment = std::vector<std::string>{
+        "Path=C:\\Windows\\system32;c:\\users\\test\\.BUN\\bin;;C:\\Tools", "UserProfile=C:\\Users\\Test",
+        "=C:=C:\\Windows", "intake_rules_dir=E:\\old", "KEEP=1"};
+    const std::string bun = "C:\\Users\\Test\\.bun\\bin\\bun.exe";
+    const jl::intake::CliFiles files{[&](const std::string &p) { return p == bun; }, [](const std::string &) { return true; }};
+    const auto built = [&](const CliRequest &r) { return jl::intake::buildInvocation(config, r, files, kWindows); };
+
+    CliInvocation inv = built(req(CliCommand::Status));
+    CHECK(inv.status == BuildStatus::Ok && inv.executable == config.cliPath, "a CLI on a drive");
+    CHECK(inv.environment == (std::vector<std::string>{
+              "UserProfile=C:\\Users\\Test", "KEEP=1", "Path=C:\\Users\\Test\\.bun\\bin;C:\\Windows\\system32;C:\\Tools",
+              "intake_rules_dir=D:\\rules"}),
+          "names in any case keep their spelling; bun first, then the inherited list, each once");
+
+    config.cliPath = "\\\\nas\\tools\\cli.ts";
+    inv = built(req(CliCommand::Status));
+    CHECK(inv.executable == bun && inv.arguments[1] == config.cliPath, "a script on a share runs with bun.exe");
+    config.baseEnvironment = std::vector<std::string>{};
+    CHECK(built(req(CliCommand::Status)).status == BuildStatus::NoCli, "no profile: bun is not found");
+    config.bunPath = bun;
+    inv = built(req(CliCommand::Status));
+    CHECK_EQ(envValue(inv, "PATH"), "C:\\Users\\Test\\.bun\\bin", "a list of its own when none is inherited");
+    for (const std::string path : {"/usr/bin/intake", "intake.exe", "C:intake.exe", "\\intake.exe"}) {
+        config.cliPath = path;
+        CHECK(built(req(CliCommand::Status)).status == BuildStatus::NoCli, "a CLI without a drive or share");
+    }
+    config.cliPath = "C:\\intake\\intake.exe";
+
+    CliRequest r = req(CliCommand::Init);
+    r.targetRulesDir = "D:\\rules";
+    r.specDirectory = "C:\\Users\\Test\\cache";
+    r.specFile = r.specDirectory + "\\setupspec-1-2.json";
+    CHECK(built(r).status == BuildStatus::Ok, "init");
+    r.specFile = "C:\\Users\\Test\\setupspec-1-2.json";
+    CHECK(built(r).status == BuildStatus::Refused, "a spec file somewhere else");
+    r.specFile = r.specDirectory + "\\other.json";
+    CHECK(built(r).status == BuildStatus::Refused, "a file that is no spec");
+
+    r = req(CliCommand::Bootstrap);
+    r.targetRulesDir = "D:\\rules";
+    r.trees = r.libraryRoots = {"\\\\nas\\music", "E:\\"};
+    CHECK(built(r).status == BuildStatus::Ok, "a whole share and a whole drive as trees");
+    r.trees = r.libraryRoots = {"E:\\", "e:\\hires"};
+    CHECK(built(r).status == BuildStatus::Refused, "one inside the other, whatever the case of the drive");
+    for (const std::string path : {"/music", "E:/music", "E:\\music\\", "E:\\a\\..\\b", "E:music", "\\music"}) {
+        r.trees = r.libraryRoots = {path};
+        CHECK(built(r).status == BuildStatus::Refused, "a tree that is not clean and absolute");
+    }
+
+    r = req(CliCommand::TagApply);
+    r.releaseDir = "\\\\nas\\music\\A";
+    r.incomeFolders = {"\\\\nas\\income"};
+    r.choicesFile = "C:\\cache\\choices.json";
+    CHECK(built(r).status == BuildStatus::Ok, "tag-apply on a share");
+    r.choicesFile = "/cache/choices.json";
+    CHECK(built(r).status == BuildStatus::Refused, "a choices file without a drive");
+    r = req(CliCommand::Scan);
+    r.income = "-web";
+    r.incomePath = "D:\\Income";
+    CHECK_EQ(built(r).arguments[2], "D:\\Income", "an income by its path");
 }

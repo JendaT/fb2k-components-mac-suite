@@ -3,9 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  The round trip a dropped URL makes across PlaylistEditHost (ImportURLString.h): PlaylistCommands writes it with
-//  importURLString, and SdkPlaylistHost::importURLs makes it a URL again with importURLFromString before
-//  importURLsAsync reads it. Each kind of URL a drop brings comes back the same in everything importURLsAsync reads:
-//  the string, whether it's a file URL, its scheme, its path (which a file reference URL resolves through the file
+//  importURLString, and what SdkPlaylistHost::importURLs reads of it is what a URL made of it again has. Each kind of URL
+//  a drop brings comes back the same in everything an import reads: the string, whether it's a file URL, its scheme, its path (which a file reference URL resolves through the file
 //  system), its last path component (the sort's key), and so which branch it takes and the string it hands the read.
 //  Kinds: a file URL, a file reference URL (file:///.file/id=..., as Finder drags give), a folder and its reference
 //  URL, a schemeless absolute path (a URL string drop), a relative URL, and web URLs with and without a query. The file
@@ -15,6 +14,8 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/ImportURLString.h"
+#include "simplaylist/ImportPaths.h"
+#include "../src/Core/CoreNames.h"
 #import "TestHarness.h"
 
 #include <string>
@@ -39,7 +40,7 @@ std::string text(NSString *string) {
     return utf8 ? utf8 : "(no utf-8)";
 }
 
-// What importURLsAsync (PlaylistImport.mm) hands the read for a URL, as it decides it there: a file URL's path, a
+// What an import has always handed the read for a URL (core/simplaylist/ImportPaths.h decides it now): a file URL's path, a
 // schemeless absolute path's path (its absoluteString would stay percent-encoded), and any other URL's absoluteString.
 // "file:" or "web:" says which branch it took.
 std::string handedToRead(NSURL *url) {
@@ -48,7 +49,7 @@ std::string handedToRead(NSURL *url) {
     return "web:" + text(url.absoluteString);
 }
 
-// url, through importURLString and importURLFromString, is the same URL to importURLsAsync. expectedRead is what it
+// url, through importURLString and importURLFromString, is the same URL to an import. expectedRead is what it
 // should hand the read, so the case is held to the branch it's for, not only to itself.
 void checkRoundTrip(const char *kind, NSURL *url, const std::string &expectedRead) {
     g_context = kind;
@@ -67,6 +68,10 @@ void checkRoundTrip(const char *kind, NSURL *url, const std::string &expectedRea
     CHECK_STR(text(back.lastPathComponent), text(url.lastPathComponent), "the same sort key");
     CHECK_STR(handedToRead(back), handedToRead(url), "handed to the read the same");
     CHECK_STR(handedToRead(back), expectedRead, "the branch it's for");
+    if (url.isFileReferenceURL) return;  // SdkPlaylistHost.mm resolves these first
+    const auto source = importSourceOfUrl(written);
+    CHECK(source.has_value(), "core reads it");
+    if (source) CHECK_STR((source->isWeb ? "web:" : "file:") + source->location, expectedRead, "and the same of it");
 }
 
 }  // namespace

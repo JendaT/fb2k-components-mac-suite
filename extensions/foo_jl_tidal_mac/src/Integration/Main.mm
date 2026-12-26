@@ -10,19 +10,17 @@
 #include "ComponentInfo.h"
 #include "../../../../shared/version.h"
 #include "tidal/fb2k/TidalConfig.h"
+#include "tidal/fb2k/TidalPrefsGuid.h"
 #include "../Core/KeychainHelper.h"
-#include "../Core/StreamCache.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/TidalQuit.h"
-#include "TidalDashCache.h"
+#include "SharedDashCache.h"
 #include "TidalLibrarySaver.h"
 #include "TidalLookupService.h"
-#include "TidalPrefsGuid.h"
 #include "TidalSourceProvider.h"
 #include "../API/TidalAPI.h"
-#include "../Services/TidalAlbumArtistStore.h"
 #include "../Services/TidalAuthService.h"
-#include "../Services/TidalStreamResolver.h"
+#include "../Services/TidalSharedServices.h"
 #import "../UI/TidalPreferencesController.h"
 #import "../UI/TidalBrowserController.h"
 #import "../UI/TidalDownloadPanel.h"
@@ -86,10 +84,8 @@ public:
         });
         refreshDebugLoggingCache();
 
-        // Album artists, from every album record TIDAL sends.
-        [JLTidalAPI shared].albumNoter = ^(NSArray<JLTidalAlbum *> *albums) {
-            [[JLTidalAlbumArtistStore shared] noteAlbums:albums];
-        };
+        // From here on every album record TIDAL sends names an album artist.
+        sharedServices();
 
         // Load stored session from Keychain
         [[JLTidalAuthService shared] loadStoredSession];
@@ -121,8 +117,8 @@ public:
         // Lookups first: their answers land through the API's completions.
         shutdownLookupService();
         [[JLTidalAPI shared] cancelAllRequests];
-        [[JLTidalStreamResolver shared] shutdown];
-        [[JLTidalDashCache shared] shutdown];
+        sharedServices().streams.shutdown();
+        sharedDashCache().shutdown();
         [[JLTidalLibrarySaver shared] shutdown];
 
         // Drop the console backend so logging from static destructors

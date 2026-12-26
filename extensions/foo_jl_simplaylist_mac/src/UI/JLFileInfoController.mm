@@ -10,27 +10,24 @@
 #import "../../../../shared/UIStyles.h"
 #include "../fb2k_sdk.h"
 #include "../Core/ConfigHelper.h"
-#include "simplaylist/FileInfoModel.h"
+#include "simplaylist/FileInfoPanel.h"
+#include "simplaylist/FileInfoText.h"
 #include "../Core/CoreNames.h"
 #include "simplaylist/PanelHostParams.h"
 #include "../Core/VolumeLocality.h"
 #include "../Integration/DragNativePath.h"
-#include "simplaylist/fb2k/FileInfoReader.h"
+#include "../Core/ShutdownGate.h"
+#include "../Integration/HostServices.h"
 #include "../Integration/SDKGuard.h"
+#include "simplaylist/fb2k/FileInfoTracks.h"
 #include "Bridge.h"
 
-#include <algorithm>
-#include <memory>
 #include <optional>
 #include <string>
 
 namespace fi = simplaylist::fileinfo;
 
 namespace {
-
-NSString *stringOf(const std::string &text) {
-    return [[NSString alloc] initWithBytes:text.data() length:text.size() encoding:NSUTF8StringEncoding] ?: @"";
-}
 
 void putOnPasteboard(NSString *text) {
     if (text.length == 0) return;
@@ -53,39 +50,43 @@ const char *sourceName(fi::ShownSource source) {
 }
 #endif
 
+struct Screen final : fi::FileInfoScreen {
+    __weak JLFileInfoController *controller = nil;
+
+    bool showing() override { return controller.viewLoaded && controller.infoView.isShowing; }
+    void show(const fi::FileInfoView &view) override { [controller.infoView showInfo:view]; }
+    void setCaption(const std::string &caption) override { [controller.infoView setCaption:jl::ns(caption)]; }
+};
+
+fi::DateFormatter dateFormatter() {
+    NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
+    formatter.dateStyle = NSDateFormatterMediumStyle;
+    formatter.timeStyle = NSDateFormatterMediumStyle;
+    return [formatter](int64_t seconds) {
+        return jl::str([formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)seconds]]);
+    };
+}
+
 }  // namespace
 
 @implementation JLFileInfoController {
     simplaylist::PanelHostParams _host;
-    std::unique_ptr<simplaylist::FileInfoWatch> _watch;
-    metadb_handle_list _selection;  // the last selection the core reported, in its order
-    metadb_handle_ptr _shownTrack;  // the track the text shows, null for none
-    fi::ShownTrack _shown;
-    size_t _shownCount;             // the selection's size at the last pass
-    fi::TrackFacts _facts;          // the shown track's, as read at the last render
-    fi::FileInfoView _model;
-    NSDateFormatter *_dateFormatter;
-    BOOL _queued;     // a pass is on the main queue
-    BOOL _dirty;      // a pass came while hidden; the next show runs one
-    BOOL _dataDirty;  // the shown track's info changed, or the look did: the next pass renders whatever it finds
-    BOOL _rendered;   // a pass has rendered
-    uint64_t _events;
-    uint64_t _passes;
-    uint64_t _renders;
+    Screen _screen;
+    std::optional<simplaylist::HostFileInfoTracks> _tracks;  // from loadView, as _panel; let go of after it
+    std::optional<fi::FileInfoPanel> _panel;
 }
 
 - (instancetype)initWithParameters:(NSDictionary *)params {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _host = simplaylist::parsePanelHostParams(jl::hostParameters(params));
-        _dateFormatter = [[NSDateFormatter alloc] init];
-        _dateFormatter.dateStyle = NSDateFormatterMediumStyle;
-        _dateFormatter.timeStyle = NSDateFormatterMediumStyle;
+        _screen.controller = self;
     }
     return self;
 }
 
 - (void)dealloc {
+    if (_tracks) _tracks->stop();
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
 }
@@ -112,7 +113,7 @@ const char *sourceName(fi::ShownSource source) {
         [weakSelf showInFinder];
     };
     view.onVisibilityChanged = ^{
-        [weakSelf visibilityChanged];
+        if (JLFileInfoController *strongSelf = weakSelf; strongSelf && strongSelf->_panel) strongSelf->_panel->shown();
     };
 
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -125,56 +126,13 @@ const char *sourceName(fi::ShownSource source) {
                                                           object:nil];
 
     // The callbacks exist from here, while this panel does (B.5): none while no File Info panel exists.
-    simplaylist::FileInfoEvents events;
-    events.selection = [weakSelf](metadb_handle_list_cref selection) { [weakSelf selectionChanged:selection]; };
-    events.focus = [weakSelf]() { [weakSelf focusChanged]; };
-    events.playback = [weakSelf]() { [weakSelf playbackChanged]; };
-    events.changed = [weakSelf](metadb_handle_list_cref tracks) { [weakSelf tracksChanged:tracks]; };
-    _watch = std::make_unique<simplaylist::FileInfoWatch>(std::move(events));
-    if (_watch->attached()) {
-        simplaylist::runGuarded("File Info selection seed", ^{
-            simplaylist::readSelection(self->_selection);
-        });
-        [self queuePass];
-    }
-}
-
-// --- Events (main) ---
-
-- (void)selectionChanged:(metadb_handle_list_cref)selection {
-    // Copied once; the pass reads it, never a second get_selection.
-    _selection.remove_all();
-    _selection.add_items(selection);
-    [self queuePass];
-}
-
-- (void)focusChanged {
-    // The focus picks among several selected only.
-    if (_selection.get_count() > 1) [self queuePass];
-}
-
-- (void)playbackChanged {
-    // The playing track is shown only with nothing selected.
-    if (_selection.get_count() == 0) [self queuePass];
-}
-
-- (void)tracksChanged:(metadb_handle_list_cref)tracks {
-    if (!_shownTrack.is_valid()) return;
-    if (metadb_handle_list_helper::bsearch_by_pointer(tracks, _shownTrack) == SIZE_MAX) return;
-    _dataDirty = YES;
-    [self queuePass];
+    _tracks.emplace([] { return simplaylist::hostIsShuttingDown(); });
+    _panel.emplace(*_tracks, _screen, simplaylist::hostExecutor(), dateFormatter());
+    _tracks->start(*_panel);
 }
 
 - (void)settingsChanged:(NSNotification *)notification {
-    if (![self isViewLoaded]) return;
-    if ([self applyLook]) {
-        _dataDirty = YES;
-        [self queuePass];
-    }
-}
-
-- (void)visibilityChanged {
-    if (_dirty && self.infoView.isShowing) [self queuePass];
+    if ([self isViewLoaded] && [self applyLook] && _panel) _panel->lookChanged();
 }
 
 // The backdrop and the font size from the settings; YES when the size changed, so the text renders again.
@@ -188,8 +146,8 @@ const char *sourceName(fi::ShownSource source) {
             simplaylist::panelBackground(glass, self->_host, fb2k_ui::shouldReduceTransparency());
         view.fill = background.fill;
         view.ownBlur = background.ownBlur;
-        const NSInteger size = (NSInteger)std::clamp<int64_t>(
-            simplaylist_config::getConfigInt(simplaylist_config::kDisplaySize, simplaylist_config::kDefaultDisplaySize), 0, 2);
+        const auto size = static_cast<NSInteger>(fi::sizeVariantOf(
+            simplaylist_config::getConfigInt(simplaylist_config::kDisplaySize, simplaylist_config::kDefaultDisplaySize)));
         if (size != view.sizeVariant) {
             view.sizeVariant = size;
             sizeChanged = YES;
@@ -198,95 +156,25 @@ const char *sourceName(fi::ShownSource source) {
     return sizeChanged;
 }
 
-// --- The pass: one per main-queue turn, whatever came before it ---
-
-- (void)queuePass {
-    _events++;
-    if (_queued) return;
-    _queued = YES;
-    __weak JLFileInfoController *weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [weakSelf runPass];
-    });
-}
-
-- (void)runPass {
-    _queued = NO;
-    // After on_quit nothing reads the host.
-    if (!_watch || !_watch->attached() || simplaylist::hostIsShuttingDown()) return;
-    if (![self isViewLoaded] || !self.infoView.isShowing) {
-        _dirty = YES;
-        return;
-    }
-    _dirty = NO;
-    _passes++;
-    simplaylist::runGuarded("File Info pass", ^{
-        [self passNow];
-    });
-}
-
-- (void)passNow {
-    const size_t count = _selection.get_count();
-    std::optional<size_t> focusIndex;
-    if (count > 1) {
-        metadb_handle_ptr focus;
-        if (playlist_manager::get()->activeplaylist_get_focus_item_handle(focus)) {
-            for (size_t i = 0; i < count; i++) {
-                if (_selection[i] == focus) {
-                    focusIndex = i;
-                    break;
-                }
-            }
-        }
-    }
-    metadb_handle_ptr playing;
-    const bool hasPlaying = count == 0 && playback_control::get()->get_now_playing(playing);
-    const fi::ShownTrack shown = fi::pickShownTrack(count, focusIndex, hasPlaying);
-    metadb_handle_ptr track;
-    if (shown.source == fi::ShownSource::Selection) track = _selection[shown.index];
-    if (shown.source == fi::ShownSource::Playing) track = playing;
-
-    if (_rendered && !_dataDirty && track == _shownTrack && shown.source == _shown.source) {
-        // The same track, its info as it was: only its place in the selection can differ.
-        _shown = shown;
-        _shownCount = count;
-        _model.caption = fi::captionFor(shown, count);
-        [self.infoView setCaption:stringOf(_model.caption)];
-        return;
-    }
-    _dataDirty = NO;
-    _rendered = YES;
-    _shown = shown;
-    _shownCount = count;
-    _shownTrack = track;
-    _facts = track.is_valid() ? simplaylist::readTrackFacts(track) : fi::TrackFacts();
-    NSDateFormatter *formatter = _dateFormatter;
-    const fi::DateFormatter formatDate = [formatter](int64_t seconds) {
-        NSString *text = [formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)seconds]];
-        return std::string(text.UTF8String ?: "");
-    };
-    _model = fi::buildView(shown, count, track.is_valid() ? &_facts : nullptr, formatDate);
-    [self.infoView showInfo:_model];
-    _renders++;
-}
-
 // --- Actions ---
 
 - (void)copyAll {
-    putOnPasteboard(stringOf(fi::copyText(_model)));
+    putOnPasteboard(jl::ns(_panel->copyAllText()));
 }
 
 - (void)copyPath {
-    putOnPasteboard(stringOf(_model.copyPath));
+    putOnPasteboard(jl::ns(_panel->copyPathText()));
 }
 
 - (void)showInFinder {
-    if (_model.finderPath.empty()) return;
-    NSString *path = stringOf(_model.finderPath);
+    const std::string &shownPath = _panel->view().finderPath;
+    if (shownPath.empty()) return;
+    NSString *path = jl::ns(shownPath);
     // A mac-volume path's text can be out of date: ask the resolver at the click, as a drag's read does (a user's action,
     // at most its 1 s on a volume that doesn't answer). With no answer the text stands.
-    if (_shownTrack.is_valid() && simplaylist::isMacVolumePath(_shownTrack->get_path())) {
-        NSString *resolved = simplaylist::dragPathAtRead(@(_shownTrack->get_path()));
+    const metadb_handle_ptr track = _tracks->shownTrack();
+    if (track.is_valid() && simplaylist::isMacVolumePath(track->get_path())) {
+        NSString *resolved = simplaylist::dragPathAtRead(@(track->get_path()));
         if (resolved.length > 0) path = resolved;
     }
     [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:path]]];
@@ -294,30 +182,32 @@ const char *sourceName(fi::ShownSource source) {
 
 #if SIMPLAYLIST_PROBE
 - (NSDictionary *)probeState {
+    const fi::FileInfoPanel::State state = _panel ? _panel->state() : fi::FileInfoPanel::State();
+    const fi::FileInfoView view = _panel ? _panel->view() : fi::FileInfoView();
     return @{
-        @"source" : @(sourceName(_shown.source)),
-        @"index" : @(_shown.index),
-        @"count" : @(_shownCount),
-        @"meta" : @(fi::sectionRowCount(_model, fi::kMetadataTitle)),
-        @"info" : @(fi::sectionRowCount(_model, fi::kTechnicalTitle)),
-        @"loc" : @(fi::sectionRowCount(_model, fi::kLocationTitle)),
-        @"meta_fields" : @(_facts.metas.size()),
-        @"info_fields" : @(_facts.infos.size()),
-        @"loaded" : @(_facts.infoLoaded ? 1 : 0),
-        @"path_ok" : @(_model.finderPath.empty() ? 0 : 1),
-        @"caption" : stringOf(_model.caption),
-        @"events" : @(_events),
-        @"passes" : @(_passes),
-        @"renders" : @(_renders),
-        @"queued" : @(_queued ? 1 : 0),
-        @"dirty" : @(_dirty ? 1 : 0),
-        @"attached" : @(_watch && _watch->attached() ? 1 : 0),
+        @"source" : @(sourceName(state.track.source)),
+        @"index" : @(state.track.index),
+        @"count" : @(state.selected),
+        @"meta" : @(fi::sectionRowCount(view, fi::kMetadataTitle)),
+        @"info" : @(fi::sectionRowCount(view, fi::kTechnicalTitle)),
+        @"loc" : @(fi::sectionRowCount(view, fi::kLocationTitle)),
+        @"meta_fields" : @(state.metas),
+        @"info_fields" : @(state.infos),
+        @"loaded" : @(state.infoLoaded ? 1 : 0),
+        @"path_ok" : @(view.finderPath.empty() ? 0 : 1),
+        @"caption" : jl::ns(view.caption),
+        @"events" : @(state.events),
+        @"passes" : @(state.passes),
+        @"renders" : @(state.renders),
+        @"queued" : @(state.queued ? 1 : 0),
+        @"dirty" : @(state.waitsForShow ? 1 : 0),
+        @"attached" : @(_tracks && _tracks->attached() ? 1 : 0),
         @"showing" : @([self isViewLoaded] && self.infoView.isShowing ? 1 : 0),
     };
 }
 
 - (const void *)probeShownTrack {
-    return _shownTrack.get_ptr();
+    return _tracks ? _tracks->shownTrack().get_ptr() : nullptr;
 }
 #endif
 

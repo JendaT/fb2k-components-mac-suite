@@ -11,52 +11,49 @@
 #include <memory>
 #import "../Services/TidalStreamResolver.h"
 #include "../fb2k_sdk.h"
-#include "TidalNamespace.h"
+#import "TidalConvert.h"
+#include "tidal/DownloadLink.h"
+#include "tidal/URLUtils.h"
 #include "tidal/fb2k/TidalConfig.h"
 #import "TidalModels.h"
-#import "SyncPlanner.h"
-#import "SyncMap.h"
-#import "FolderTreeWalker.h"
-#import "URLUtils.h"
-#import "DownloadLink.h"
+#import "TidalSyncPlanner.h"
+#import "TidalSyncMap.h"
 #import "../API/TidalAPI.h"
-#import "../Integration/TidalPlaylistLock.h"
+#include "tidal/fb2k/TidalPlaylistLock.h"
 
 // JLTidalSyncChange / JLTidalSyncReport implementations live in
-// SyncPlanner.mm so the pure planner and its tests link without this
+// TidalSyncPlanner.mm so the pure planner and its tests link without this
 // SDK-coupled orchestration file.
 
 #pragma mark - Downloaded files
 
 /// The TIDAL_TRACK_ID tag of a non-TIDAL entry (a file the saver
-/// downloaded), or nil. Info that is not loaded counts as no tag.
-static NSString *downloadedTrackTag(const metadb_handle_ptr &handle) {
+/// downloaded), or empty. Info that is not loaded counts as no tag.
+static std::string downloadedTrackTag(const metadb_handle_ptr &handle) {
     metadb_info_container::ptr info;
-    if (!handle->get_info_ref(info)) return nil;
+    if (!handle->get_info_ref(info)) return {};
     const char *value = info->info().meta_get("TIDAL_TRACK_ID", 0);
-    if (!value || !*value) return nil;
-    return [NSString stringWithUTF8String:value];
+    return value ? value : "";
 }
 
 /// The TIDAL track an entry stands for: the id of a tidal:// track, else
 /// the TIDAL_TRACK_ID tag of a downloaded file. nil for anything else.
 static NSString *entryTrackID(const metadb_handle_ptr &handle) {
-    NSString *path = [NSString stringWithUTF8String:handle->get_path()];
-    NSString *tag = tidal::isTidalURL(handle->get_path()) ? nil : downloadedTrackTag(handle);
-    return [JLTidalDownloadLink trackIDForPath:path tagValue:tag];
+    const char *path = handle->get_path();
+    return tidal::nsOrNil(tidal::trackIdFor(path, tidal::isTidalUrl(path) ? std::string() : downloadedTrackTag(handle)));
 }
 
 /// The ISRC tag of an entry that is no TIDAL location, normalized; nil without
 /// one or when its info is not loaded.
 static NSString *fileISRC(const metadb_handle_ptr &handle) {
     metadb_info_container::ptr info;
-    if (tidal::isTidalURL(handle->get_path()) || !handle->get_info_ref(info)) return nil;
+    if (tidal::isTidalUrl(handle->get_path()) || !handle->get_info_ref(info)) return nil;
     const char *value = info->info().meta_get("ISRC", 0);
-    return value ? [JLTidalSyncPlanner normalizedISRC:[NSString stringWithUTF8String:value]] : nil;
+    return value ? tidal::nsOrNil(tidal::comparableIsrc(value)) : nil;
 }
 
 /// As entryTrackID, and a file with neither path nor tag is the track its ISRC
-/// leads to in `idsByISRC` (see JLTidalSyncPlanner), if any.
+/// leads to in `idsByISRC` (see tidal/SyncPlanner.h), if any.
 static NSString *entryTrackID(const metadb_handle_ptr &handle, NSDictionary<NSString *, NSString *> *idsByISRC) {
     if (NSString *trackID = entryTrackID(handle)) return trackID;
     NSString *isrc = fileISRC(handle);
@@ -81,8 +78,8 @@ static LocalRows collectLocalRows(t_size playlistIdx, NSDictionary<NSString *, N
     for (t_size i = 0; i < count; i++) {
         @autoreleasepool {
             metadb_handle_ptr handle = pm->playlist_get_item_handle(playlistIdx, i);
-            if (handle.is_empty() || tidal::isTidalURL(handle->get_path())) continue;
-            NSString *trackID = [JLTidalDownloadLink trackIDForPath:nil tagValue:downloadedTrackTag(handle)];
+            if (handle.is_empty() || tidal::isTidalUrl(handle->get_path())) continue;
+            NSString *trackID = tidal::nsOrNil(tidal::trackIdFor({}, downloadedTrackTag(handle)));
             NSString *isrc = trackID ? nil : fileISRC(handle);
             if (isrc) trackID = idsByISRC[isrc];
             if (!trackID) continue;
@@ -126,7 +123,7 @@ static t_size resolvePlaylistIndex(const GUID &guid, t_size fallbackIdx) {
 /// without playlist GUIDs.
 static NSString *playlistGUIDString(t_size playlistIdx) {
     pfc::string8 text = pfc::print_guid(capturePlaylistGUID(playlistIdx));
-    return [JLTidalSyncMap playlistGUIDFromValue:[NSString stringWithUTF8String:text.c_str()]];
+    return tidal::nsOrNil(tidal::playlistGuid(text.c_str()));
 }
 
 static NSString *playlistName(t_size playlistIdx) {
@@ -210,21 +207,6 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
     return self;
 }
 
-#pragma mark - Naming
-
-- (NSString *)foobarNameForPlaylist:(JLTidalPlaylist *)playlist
-                         folderPath:(NSString *)folderPath {
-    return [JLTidalSyncPlanner foobarNameForTitle:playlist.title folderPath:folderPath];
-}
-
-- (NSString *)tidalTitleFromFoobarName:(NSString *)foobarName {
-    return [JLTidalSyncPlanner tidalTitleFromFoobarName:foobarName];
-}
-
-- (BOOL)isTidalSyncedName:(NSString *)foobarName {
-    return [JLTidalSyncPlanner isTidalSyncedName:foobarName];
-}
-
 #pragma mark - Pull from Tidal (Preview)
 
 - (void)previewPullFromTidalWithCompletion:(JLTidalSyncPreviewCompletion)completion {
@@ -237,7 +219,7 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
 
     dispatch_group_t group = dispatch_group_create();
     __block NSArray<JLTidalPlaylist *> *playlists = nil;
-    __block NSArray<JLTidalPlaylistFolder *> *folders = nil;
+    __block JLTidalFolderTree *folders = nil;
     __block NSArray<JLTidalTrack *> *favTracks = nil;
     __block NSArray<JLTidalAlbum *> *favAlbums = nil;
     __block NSError *playlistsError = nil;
@@ -266,7 +248,7 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
                               error.localizedDescription] UTF8String]);
             foldersError = error;
         }
-        folders = tree.folders ?: @[];
+        folders = tree;
         dispatch_group_leave(group);
     }];
 
@@ -302,11 +284,8 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
             return;
         }
 
-        // Build folder path mapping and UUID -> folder path mapping
-        NSDictionary<NSString *, NSString *> *folderPaths =
-            [JLTidalSyncPlanner folderPathsForFolders:folders];
         NSDictionary<NSString *, NSString *> *playlistFolderPaths =
-            [JLTidalSyncPlanner playlistFolderPathsForFolders:folders folderPaths:folderPaths];
+            [JLTidalSyncPlanner playlistFolderPathsForTree:folders];
 
         [self fetchTracksOfPlaylists:playlists
                           completion:^(NSDictionary<NSString *, NSArray<JLTidalTrack *> *> *allTracks,
@@ -392,7 +371,7 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
     NSMutableDictionary<NSString *, NSString *> *nameByUUID = [NSMutableDictionary dictionary];
     for (JLTidalPlaylist *playlist in playlists) {
         NSString *folderPath = playlistFolderPaths[playlist.playlistUUID];
-        nameByUUID[playlist.playlistUUID] = [self foobarNameForPlaylist:playlist folderPath:folderPath];
+        nameByUUID[playlist.playlistUUID] = jl::ns(tidal::syncedName(playlist.core->title, jl::str(folderPath)));
     }
 
     fb2k::inMainThread([self, playlists, allTracks, failedUUIDs,
@@ -415,11 +394,8 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
         snapshot.favoriteAlbums = favAlbums ?: @[];
         snapshot.favoriteAlbumsFailed = favAlbumsError != nil;
         snapshot.localPlaylists = localPlaylists;
-        JLTidalSyncMap *map = [self syncMapLinkingLocalPlaylists:localPlaylists
-                                                     wantedNames:[JLTidalSyncPlanner wantedNamesForSnapshot:snapshot]];
-        snapshot.nameToUUID = map.nameToUUID;
-        snapshot.uuidToName = map.uuidToName;
-        snapshot.uuidToGUID = map.uuidToGUID;
+        snapshot.syncMap = [self syncMapLinkingLocalPlaylists:localPlaylists
+                                                  wantedNames:[JLTidalSyncPlanner wantedNamesForSnapshot:snapshot]];
 
         for (JLTidalLocalPlaylist *local in [JLTidalSyncPlanner localPlaylistsToDiffForSnapshot:snapshot]) {
             [self readTracksOfLocalPlaylist:local];
@@ -441,7 +417,7 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
     // touch a playlist whose remote state is unknown)
     NSMutableDictionary *cached = [snapshot.tracksByUUID mutableCopy];
     if (!snapshot.favoriteTracksFailed) {
-        cached[[JLTidalSyncPlanner favoriteTracksKey]] = snapshot.favoriteTracks;
+        cached[jl::ns(tidal::kFavoriteTracksKey)] = snapshot.favoriteTracks;
     }
     self.cachedPlaylistTracks = [cached copy];
 
@@ -504,7 +480,7 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
 
                     case JLTidalSyncChangeTypeUpdate: {
                         // Filled by fetchAndApplyFavoriteAlbums below.
-                        if ([JLTidalSyncPlanner isFavoriteAlbumKey:change.tidalUUID]) break;
+                        if (tidal::isFavoriteAlbumKey(jl::str(change.tidalUUID))) break;
                         t_size idx = findPlaylist(change.playlistGUID, change.playlistName);
                         if (idx != SIZE_MAX) {
                             [self replaceTracksOfPlaylist:idx uuid:change.tidalUUID
@@ -624,10 +600,7 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
             NSArray<JLTidalSyncChange *> *(^plan)(NSArray<NSArray<JLTidalTrack *> *> *) =
                 ^(NSArray<NSArray<JLTidalTrack *> *> *unlinkedTracks) {
                 return [JLTidalSyncPlanner pushChangesForLocalPlaylists:localPlaylists
-                                                             uuidToName:map.uuidToName
-                                                             nameToUUID:map.nameToUUID
-                                                             uuidToGUID:map.uuidToGUID
-                                                              keptGUIDs:map.keptGUIDs
+                                                                syncMap:map
                                                          tidalPlaylists:tidalPlaylists
                                                          unlinkedTracks:unlinkedTracks];
             };
@@ -646,9 +619,7 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
             NSArray<JLTidalPlaylist *> *unlinked = created.count == 0 ? @[] :
                 [JLTidalSyncPlanner unlinkedPlaylistsOf:tidalPlaylists
                                          localPlaylists:localPlaylists
-                                             uuidToName:map.uuidToName
-                                             nameToUUID:map.nameToUUID
-                                             uuidToGUID:map.uuidToGUID];
+                                                syncMap:map];
 
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
                 [self fetchTracksOfPlaylists:unlinked
@@ -691,7 +662,7 @@ static NSString * const kSyncMapKey = @"foo_tidal.sync_map";
     for (JLTidalSyncChange *change in report.changes) {
         if (change.changeType == JLTidalSyncChangeTypeCreate) {
             dispatch_group_enter(group);
-            NSString *title = [self tidalTitleFromFoobarName:change.playlistName];
+            NSString *title = tidal::nsOrNil(tidal::titleOfSyncedName(change.core.playlistName));
 
             [[JLTidalAPI shared] createPlaylistWithTitle:title
                                             description:nil
@@ -924,8 +895,7 @@ private:
     static NSArray<NSString *> *trackIDsOfItems(metadb_handle_list_cref items) {
         NSMutableArray<NSString *> *ids = [NSMutableArray arrayWithCapacity:items.get_count()];
         for (t_size i = 0; i < items.get_count(); i++) {
-            NSString *trackID = [JLTidalDownloadLink trackIDForPath:
-                                 [NSString stringWithUTF8String:items[i]->get_path()] tagValue:nil];
+            NSString *trackID = tidal::nsOrNil(tidal::trackIdFor(items[i]->get_path(), {}));
             [ids addObject:trackID ?: @""];
         }
         return ids;
@@ -935,8 +905,7 @@ private:
         auto pm = playlist_manager::get();
         NSMutableArray<NSString *> *requested = [NSMutableArray array];
         for (t_size i = 0; i < m_paths.get_count(); i++) {
-            NSString *trackID = [JLTidalDownloadLink trackIDForPath:
-                                 [NSString stringWithUTF8String:m_paths[i]] tagValue:nil];
+            NSString *trackID = tidal::nsOrNil(tidal::trackIdFor(m_paths[i], {}));
             if (trackID) [requested addObject:trackID];
         }
         NSMutableSet<NSString *> *current = [NSMutableSet set];
@@ -972,14 +941,12 @@ private:
     static metadb_handle_list keepDownloadedFiles(metadb_handle_list_cref items,
                                                   NSArray<NSString *> *importedIDs,
                                                   const LocalRows &localRows) {
-        NSArray<NSNumber *> *subst =
-            [JLTidalDownloadLink substitutionIndicesForImportedIDs:importedIDs localIDs:localRows.trackIDs];
+        const auto local = tidal::substitutions(jl::strs(importedIDs), jl::strs(localRows.trackIDs));
         metadb_handle_list merged;
         size_t kept = 0;
         for (t_size i = 0; i < items.get_count(); i++) {
-            NSUInteger k = i < subst.count ? subst[i].unsignedIntegerValue : NSNotFound;
-            if (k != NSNotFound && k < localRows.handles.get_count()) {
-                merged.add_item(localRows.handles[k]);
+            if (i < local.size() && local[i] && *local[i] < localRows.handles.get_count()) {
+                merged.add_item(localRows.handles[*local[i]]);
                 kept++;
             } else {
                 merged.add_item(items[i]);
@@ -1158,9 +1125,7 @@ private:
             }
         }
     }
-    playlist.trackIDs = set;
-    playlist.otherRowCount = otherRows;
-    playlist.otherRowISRCs = otherISRCs;
+    [playlist setTrackIDs:set otherRowCount:otherRows otherRowISRCs:otherISRCs];
 }
 
 /// Resolve track IDs with ISRC fallback for non-tidal tracks.
@@ -1193,8 +1158,8 @@ private:
                 }
 
                 const char *path = handle->get_path();
-                auto parsed = tidal::parseURL(std::string(path));
-                if (parsed.has_value() && parsed->type == tidal::TidalContentType::Track) {
+                auto parsed = tidal::parseUrl(path);
+                if (parsed.has_value() && parsed->type == tidal::ContentType::Track) {
                     [resolvedIDs addObject:[NSString stringWithUTF8String:parsed->id.c_str()]];
                     continue;
                 }
@@ -1207,8 +1172,7 @@ private:
                     // A file the saver downloaded names its TIDAL track. Its
                     // ISRC could resolve to another release of the song.
                     const char *tagged = info->info().meta_get("TIDAL_TRACK_ID", 0);
-                    NSString *downloadedID = [JLTidalDownloadLink
-                        trackIDForPath:nil tagValue:(tagged ? [NSString stringWithUTF8String:tagged] : nil)];
+                    NSString *downloadedID = tidal::nsOrNil(tidal::trackIdFor({}, tagged ? tagged : ""));
                     if (downloadedID) {
                         resolvedIDs[resolvedIDs.count - 1] = downloadedID;
                         continue;
@@ -1295,7 +1259,7 @@ private:
     for (JLTidalSyncChange *change in report.changes) {
         if ((change.changeType == JLTidalSyncChangeTypeCreate ||
              change.changeType == JLTidalSyncChangeTypeUpdate) &&
-            [JLTidalSyncPlanner isFavoriteAlbumKey:change.tidalUUID]) {
+            tidal::isFavoriteAlbumKey(jl::str(change.tidalUUID))) {
             [albumChanges addObject:change];
         }
     }
@@ -1311,7 +1275,7 @@ private:
     dispatch_group_t group = dispatch_group_create();
 
     for (JLTidalSyncChange *change in albumChanges) {
-        NSString *albumID = [JLTidalSyncPlanner albumIDFromFavoriteAlbumKey:change.tidalUUID];
+        NSString *albumID = jl::ns(tidal::albumIdOfFavoriteAlbumKey(jl::str(change.tidalUUID)));
 
         dispatch_group_enter(group);
         [[JLTidalAPI shared] getCompleteAlbumTracksForAlbumID:albumID

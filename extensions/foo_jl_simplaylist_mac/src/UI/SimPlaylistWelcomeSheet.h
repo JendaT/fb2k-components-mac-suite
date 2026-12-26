@@ -31,12 +31,12 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// How the sheet's answer came.
+// How the sheet's answer came: WelcomeVia's.
 typedef NS_ENUM(NSInteger, SimPlaylistWelcomeVia) {
-    SimPlaylistWelcomeViaKey,     // Return, Escape, Command-period
-    SimPlaylistWelcomeViaButton,  // a click on Done or Skip
-    SimPlaylistWelcomeViaQuit,    // Closed: the app quit with the sheet up
-    SimPlaylistWelcomeViaWindow,  // Closed: its window closed with the sheet up (L8)
+    SimPlaylistWelcomeViaKey = (NSInteger)simplaylist::WelcomeVia::Key,
+    SimPlaylistWelcomeViaButton = (NSInteger)simplaylist::WelcomeVia::Button,
+    SimPlaylistWelcomeViaQuit = (NSInteger)simplaylist::WelcomeVia::Quit,
+    SimPlaylistWelcomeViaWindow = (NSInteger)simplaylist::WelcomeVia::Window,
 };
 
 // The sheet's end: the outcome, what the controls held then, and how it came. Called once, on main. For Closed the values

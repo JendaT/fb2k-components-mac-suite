@@ -5,37 +5,42 @@
 
 #import "JLSearchStripView.h"
 
-#include <cmath>
+#include "../Core/CoreNames.h"
+#include "Bridge.h"
+#include "simplaylist/SearchStrip.h"
+
+#include <iterator>
 
 namespace {
 
-constexpr CGFloat kLineHeight = 20;
-constexpr CGFloat kPadding = 4;  // above the first line and below the last
-constexpr CGFloat kSideInset = 12;
-constexpr CGFloat kGap = 6;
-constexpr CGFloat kSpinnerSize = 14;
-constexpr CGFloat kButtonRowHeight = 24;  // a prompt's buttons, under its text
-constexpr CGFloat kPromptTextGap = 2;     // between a prompt's text and its buttons
-
-NSFont *litFont() {
-    return [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:NSControlSizeSmall] weight:NSFontWeightMedium];
+SearchStripLine coreLine(JLSearchStripLine *line) {
+    return {.text = jl::str(line.text),
+            .action = jl::str(line.actionTitle),
+            .tag = line.tag,
+            .secondAction = jl::str(line.secondActionTitle),
+            .secondTag = line.secondTag,
+            .prompt = static_cast<bool>(line.prompt),
+            .lit = static_cast<bool>(line.lit),
+            .toolTip = jl::str(line.toolTip)};
 }
 
-NSFont *stripFont() {
-    return [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
-}
+// By kSearchStyleIcons' order.
+NSString *const kStyleSymbols[] = {@"list.bullet", @"rectangle.grid.1x2", @"square.grid.2x2"};
+static_assert(std::size(kStyleSymbols) == std::size(kSearchStyleIcons));
 
-// The style icons' segments, by DisplayStyle value (List 0, Rows 1, Grid 2): an SF Symbol and the name it says.
-struct StyleIcon {
-    NSString *symbol;
-    NSString *name;
+// The controls' sizes for the core's layout.
+struct Controls final : SearchStripControls {
+    NSArray<NSTextField *> *labels;
+    NSArray<NSButton *> *buttons, *secondButtons;
+    NSSegmentedControl *icons;
+
+    jl::Size button(size_t line, bool second) override { return jl::size((second ? secondButtons : buttons)[line].fittingSize); }
+    double textHeight(size_t line) override { return labels[line].fittingSize.height; }
+    double promptHeight(size_t line, double width) override {
+        return [labels[line].cell cellSizeForBounds:NSMakeRect(0, 0, width, 10000)].height;
+    }
+    jl::Size styleIcons() override { return jl::size(icons.fittingSize); }
 };
-const StyleIcon kStyleIcons[] = {
-    {@"list.bullet", @"List"},
-    {@"rectangle.grid.1x2", @"Rows"},
-    {@"square.grid.2x2", @"Grid"},
-};
-constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(kStyleIcons[0]));
 
 }  // namespace
 
@@ -97,10 +102,9 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
     NSMutableArray<NSButton *> *_buttons;        // one per line, hidden when the line has none
     NSMutableArray<NSButton *> *_secondButtons;  // one per line, hidden unless a prompt has a second
     NSProgressIndicator *_spinner;
-    BOOL _spinning;
     NSSegmentedControl *_styleIcons;
-    BOOL _styleIconsShown;
     NSInteger _litStyle;
+    SearchStrip _strip;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -110,7 +114,7 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
         _labels = [NSMutableArray array];
         _buttons = [NSMutableArray array];
         _secondButtons = [NSMutableArray array];
-        _spinner = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(0, 0, kSpinnerSize, kSpinnerSize)];
+        _spinner = [[NSProgressIndicator alloc] initWithFrame:NSZeroRect];
         _spinner.style = NSProgressIndicatorStyleSpinning;
         _spinner.controlSize = NSControlSizeSmall;
         _spinner.displayedWhenStopped = NO;
@@ -124,19 +128,19 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
 
 - (NSSegmentedControl *)makeStyleIcons {
     NSSegmentedControl *icons = [[NSSegmentedControl alloc] initWithFrame:NSZeroRect];
-    icons.segmentCount = kStyleIconCount;
+    icons.segmentCount = kSearchStyleIconCount;
     icons.trackingMode = NSSegmentSwitchTrackingSelectOne;
     icons.controlSize = NSControlSizeSmall;
-    for (NSInteger i = 0; i < kStyleIconCount; i++) {
-        NSImage *image = [NSImage imageWithSystemSymbolName:kStyleIcons[i].symbol
-                                   accessibilityDescription:kStyleIcons[i].name];
+    for (NSInteger i = 0; i < kSearchStyleIconCount; i++) {
+        NSString *name = @(kSearchStyleIcons[i].name);
+        NSImage *image = [NSImage imageWithSystemSymbolName:kStyleSymbols[i] accessibilityDescription:name];
         if (image) {
             [icons setImage:image forSegment:i];
             [icons setImageScaling:NSImageScaleProportionallyDown forSegment:i];
         } else {
-            [icons setLabel:kStyleIcons[i].name forSegment:i];
+            [icons setLabel:name forSegment:i];
         }
-        [icons setToolTip:[NSString stringWithFormat:@"Show the search view as %@", kStyleIcons[i].name] forSegment:i];
+        [icons setToolTip:@(kSearchStyleIcons[i].toolTip) forSegment:i];
     }
     icons.selectedSegment = -1;
     icons.target = self;
@@ -151,12 +155,12 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
 }
 
 - (BOOL)styleIconsShown {
-    return _styleIconsShown;
+    return _strip.styleIcons;
 }
 
 - (void)setStyleIconsShown:(BOOL)shown {
-    if (_styleIconsShown == shown) return;
-    _styleIconsShown = shown;
+    if (_strip.styleIcons == static_cast<bool>(shown)) return;
+    _strip.styleIcons = shown;
     _styleIcons.hidden = !shown;
     [self placeLines];
 }
@@ -166,19 +170,22 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
 }
 
 - (void)setLitStyle:(NSInteger)style {
-    _litStyle = style >= 0 && style < kStyleIconCount ? style : -1;
+    _litStyle = (NSInteger)searchStyleIconOf(style).value_or(-1);
     _styleIcons.selectedSegment = _litStyle;
 }
 
 - (void)styleIconClicked:(NSSegmentedControl *)sender {
-    const NSInteger style = sender.selectedSegment;
-    if (style < 0 || style >= kStyleIconCount) return;
-    if (self.onStyleClick) self.onStyleClick(style);
+    const std::optional<int64_t> style = searchStyleIconOf(sender.selectedSegment);
+    if (style && self.onStyleClick) self.onStyleClick((NSInteger)*style);
 }
 
-// The room the icons take at the first line's right end, their gap included: 0 while hidden.
-- (CGFloat)styleIconsRoom {
-    return _styleIconsShown ? _styleIcons.fittingSize.width + kGap : 0;
+- (Controls)controls {
+    Controls controls;
+    controls.labels = _labels;
+    controls.buttons = _buttons;
+    controls.secondButtons = _secondButtons;
+    controls.icons = _styleIcons;
+    return controls;
 }
 
 - (BOOL)isFlipped {
@@ -197,51 +204,52 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
     NSButton *button = [NSButton buttonWithTitle:@"" target:self action:@selector(buttonClicked:)];
     button.bezelStyle = NSBezelStyleInline;
     button.controlSize = NSControlSizeSmall;
-    button.font = stripFont();
+    button.font = jl::font(SearchStrip::buttonFont());
     [self addSubview:button];
     return button;
 }
 
 - (void)setLines:(NSArray<JLSearchStripLine *> *)lines {
     _lines = [lines copy] ?: @[];
+    _strip.lines.clear();
+    for (JLSearchStripLine *line in _lines) _strip.lines.push_back(coreLine(line));
     while (_labels.count < _lines.count) {
         NSTextField *label = [NSTextField labelWithString:@""];
-        label.font = stripFont();
         [self addSubview:label];
         [_labels addObject:label];
         [_buttons addObject:[self makeButton]];
         [_secondButtons addObject:[self makeButton]];
     }
     for (NSUInteger i = 0; i < _labels.count; i++) {
-        const BOOL used = i < _lines.count;
-        JLSearchStripLine *line = used ? _lines[i] : nil;
+        const bool used = i < _strip.lines.size();
+        const SearchStripLine line = used ? _strip.lines[i] : SearchStripLine();
         NSTextField *label = _labels[i];
-        label.stringValue = line.text ?: @"";
+        label.stringValue = jl::ns(line.text);
         label.hidden = !used;
-        label.textColor = line.lit ? [NSColor labelColor] : [NSColor secondaryLabelColor];
-        label.font = line.lit ? litFont() : stripFont();
+        label.textColor = jl::colour({SearchStrip::colourOf(line)}, nil);
+        label.font = jl::font(SearchStrip::fontOf(line));
         label.cell.wraps = line.prompt;
         label.lineBreakMode = line.prompt ? NSLineBreakByWordWrapping : NSLineBreakByTruncatingTail;
         label.maximumNumberOfLines = line.prompt ? 0 : 1;
-        _buttons[i].title = line.actionTitle ?: @"";
+        _buttons[i].title = jl::ns(line.action);
         _buttons[i].tag = line.tag;
-        _buttons[i].hidden = !used || line.actionTitle == nil;
+        _buttons[i].hidden = !SearchStrip::hasButton(line);
         [_buttons[i] sizeToFit];
-        _secondButtons[i].title = line.secondActionTitle ?: @"";
+        _secondButtons[i].title = jl::ns(line.secondAction);
         _secondButtons[i].tag = line.secondTag;
-        _secondButtons[i].hidden = !used || !line.prompt || line.secondActionTitle == nil;
+        _secondButtons[i].hidden = !SearchStrip::hasSecondButton(line);
         [_secondButtons[i] sizeToFit];
     }
     [self placeLines];
 }
 
 - (BOOL)spinning {
-    return _spinning;
+    return _strip.spinning;
 }
 
 - (void)setSpinning:(BOOL)spinning {
-    if (_spinning == spinning) return;
-    _spinning = spinning;
+    if (_strip.spinning == static_cast<bool>(spinning)) return;
+    _strip.spinning = spinning;
     if (spinning) {
         [_spinner startAnimation:nil];
     } else {
@@ -255,27 +263,9 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
     self.needsDisplay = YES;
 }
 
-// A prompt's text width at this strip width: short of the style icons on the first line.
-- (CGFloat)promptTextWidth:(NSUInteger)index width:(CGFloat)width {
-    return MAX(1, width - 2 * kSideInset - (index == 0 ? [self styleIconsRoom] : 0));
-}
-
-// A prompt's text at this strip width, wrapped.
-- (CGFloat)promptTextHeight:(NSUInteger)index width:(CGFloat)width {
-    const CGFloat textWidth = [self promptTextWidth:index width:width];
-    return std::ceil([_labels[index].cell cellSizeForBounds:NSMakeRect(0, 0, textWidth, 10000)].height);
-}
-
-- (CGFloat)lineHeight:(NSUInteger)index width:(CGFloat)width {
-    if (!_lines[index].prompt) return kLineHeight;
-    return [self promptTextHeight:index width:width] + kPromptTextGap + kButtonRowHeight;
-}
-
 - (CGFloat)preferredHeightForWidth:(CGFloat)width {
-    if (_lines.count == 0) return 0;
-    CGFloat height = 2 * kPadding;
-    for (NSUInteger i = 0; i < _lines.count && i < _labels.count; i++) height += [self lineHeight:i width:width];
-    return height;
+    Controls controls = [self controls];
+    return _strip.heightFor(width, controls);
 }
 
 - (NSArray<NSString *> *)shownTexts {
@@ -285,13 +275,8 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
 }
 
 - (NSString *)litLineSpoken {
-    for (JLSearchStripLine *line in _lines) {
-        if (!line.lit) continue;
-        NSString *sign = @" \u21B5";
-        NSString *text = [line.text hasSuffix:sign] ? [line.text substringToIndex:line.text.length - sign.length] : line.text;
-        return [text stringByReplacingOccurrencesOfString:@"\u21B5" withString:@"Return"];  // "· ↵ to show"
-    }
-    return nil;
+    const std::optional<std::string> words = _strip.litLineSpoken();
+    return words ? jl::ns(*words) : nil;
 }
 
 - (void)announceLitLine {
@@ -317,72 +302,25 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
     [self placeLines];
 }
 
-// Places buttons right to left from right, kGap apart; returns where the leftmost begins less kGap.
-- (CGFloat)placeButtons:(NSArray<NSButton *> *)buttons right:(CGFloat)right top:(CGFloat)top height:(CGFloat)height {
-    for (NSButton *button in buttons) {
-        if (button.hidden) continue;
-        const NSSize size = button.fittingSize;
-        const CGFloat x = MAX(kSideInset, right - size.width);
-        button.frame = NSMakeRect(x, top + std::floor((height - size.height) / 2), MIN(size.width, right - x), size.height);
-        right = x - kGap;
-    }
-    return right;
-}
-
-// The lines' tooltips are the strip's, by line: it answers the mouse for its labels.
-- (void)placeToolTips {
-    [self removeAllToolTips];
-    const CGFloat width = self.bounds.size.width;
-    CGFloat top = kPadding;
-    for (NSUInteger i = 0; i < _lines.count && i < _labels.count; i++) {
-        const CGFloat height = [self lineHeight:i width:width];
-        const CGFloat right = width - (i == 0 ? [self styleIconsRoom] : 0);
-        if (_lines[i].toolTip.length > 0 && right > 0) {
-            [self addToolTipRect:NSMakeRect(0, top, right, height) owner:self userData:(void *)(intptr_t)i];
-        }
-        top += height;
-    }
-}
-
 - (NSString *)view:(NSView *)view stringForToolTip:(NSToolTipTag)tag point:(NSPoint)point userData:(void *)data {
     const NSUInteger index = (NSUInteger)(intptr_t)data;
     return index < _lines.count ? _lines[index].toolTip ?: @"" : @"";
 }
 
-// Each line's label from the left, its button after the text at the right; a prompt's text over the whole width and its
-// buttons under it at the right; at the first line's right end the style icons, and the spinner left of them.
+// The lines' tooltips are the strip's, by line: it answers the mouse for its labels.
 - (void)placeLines {
-    [self placeToolTips];
-    const CGFloat width = self.bounds.size.width;
-    const CGFloat iconsRoom = [self styleIconsRoom];
-    const CGFloat spinnerRoom = _spinning ? kSpinnerSize + kGap : 0;
-    CGFloat top = kPadding;
-    for (NSUInteger i = 0; i < _lines.count && i < _labels.count; i++) {
-        NSTextField *label = _labels[i];
-        if (_lines[i].prompt) {
-            const CGFloat textHeight = [self promptTextHeight:i width:width];
-            label.frame = NSMakeRect(kSideInset, top, [self promptTextWidth:i width:width], textHeight);
-            [self placeButtons:@[_buttons[i], _secondButtons[i]]
-                         right:width - kSideInset
-                           top:top + textHeight + kPromptTextGap
-                        height:kButtonRowHeight];
-            top += textHeight + kPromptTextGap + kButtonRowHeight;
-            continue;
-        }
-        const CGFloat right = [self placeButtons:@[_buttons[i]]
-                                           right:width - kSideInset - (i == 0 ? iconsRoom + spinnerRoom : 0)
-                                             top:top
-                                          height:kLineHeight];
-        const CGFloat labelHeight = label.fittingSize.height;
-        label.frame = NSMakeRect(kSideInset, top + std::floor((kLineHeight - labelHeight) / 2), MAX(0, right - kSideInset),
-                                 labelHeight);
-        top += kLineHeight;
+    [self removeAllToolTips];
+    Controls controls = [self controls];
+    const SearchStripPlaces places = _strip.place(self.bounds.size.width, controls);
+    for (size_t i = 0; i < places.lines.size(); i++) {
+        const SearchStripPlaces::Line &line = places.lines[i];
+        _labels[i].frame = jl::cg(line.text);
+        if (line.button) _buttons[i].frame = jl::cg(*line.button);
+        if (line.secondButton) _secondButtons[i].frame = jl::cg(*line.secondButton);
+        if (line.toolTip) [self addToolTipRect:jl::cg(*line.toolTip) owner:self userData:(void *)(intptr_t)i];
     }
-    _spinner.frame = NSMakeRect(width - kSideInset - iconsRoom - kSpinnerSize,
-                                kPadding + std::floor((kLineHeight - kSpinnerSize) / 2), kSpinnerSize, kSpinnerSize);
-    const NSSize icons = _styleIcons.fittingSize;
-    _styleIcons.frame = NSMakeRect(MAX(kSideInset, width - kSideInset - icons.width),
-                                   kPadding + std::floor((kLineHeight - icons.height) / 2), icons.width, icons.height);
+    _spinner.frame = jl::cg(places.spinner);
+    _styleIcons.frame = jl::cg(places.styleIcons);
 }
 
 - (void)buttonClicked:(NSButton *)sender {
@@ -390,15 +328,9 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
 }
 
 - (NSInteger)lineIndexAtPoint:(NSPoint)point {
-    const CGFloat width = self.bounds.size.width;
-    if (point.x < 0 || point.x >= width) return -1;
-    CGFloat top = kPadding;
-    for (NSUInteger i = 0; i < _lines.count && i < _labels.count; i++) {
-        const CGFloat height = [self lineHeight:i width:width];
-        if (point.y >= top && point.y < top + height) return (NSInteger)i;
-        top += height;
-    }
-    return -1;
+    Controls controls = [self controls];
+    const std::optional<size_t> line = _strip.lineAt(jl::point(point), self.bounds.size.width, controls);
+    return line ? (NSInteger)*line : -1;
 }
 
 // A label takes no click: the strip answers for it, so a click on a line's text reaches mouseDown: here. Buttons and
@@ -409,11 +341,10 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
 }
 
 - (void)mouseDown:(NSEvent *)event {
-    const NSInteger index = [self lineIndexAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
-    if (index < 0 || (NSUInteger)index >= _lines.count) return;
-    JLSearchStripLine *line = _lines[(NSUInteger)index];
-    if (line.prompt || line.tag < 0) return;
-    if (self.onLineClick) self.onLineClick(line.tag);
+    Controls controls = [self controls];
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    const std::optional<int64_t> source = _strip.sourceAt(jl::point(point), self.bounds.size.width, controls);
+    if (source && self.onLineClick) self.onLineClick((NSInteger)*source);
 }
 
 - (NSMenu *)menuAtPoint:(NSPoint)point {
@@ -446,10 +377,10 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
-    if (!_showsBorder || _lines.count == 0) return;
-    const NSRect bounds = self.bounds;
+    const std::optional<jl::Rect> border = _showsBorder ? _strip.border(jl::size(self.bounds.size)) : std::nullopt;
+    if (!border) return;
     [[NSColor separatorColor] setFill];
-    NSRectFill(NSIntersectionRect(dirtyRect, NSMakeRect(0, bounds.size.height - 1, bounds.size.width, 1)));
+    NSRectFill(NSIntersectionRect(dirtyRect, jl::cg(*border)));
 }
 
 @end

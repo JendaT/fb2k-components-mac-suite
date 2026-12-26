@@ -20,6 +20,36 @@ An interactive waveform display and seekbar for foobar2000 macOS.
 
 ![Waveform Seekbar in the Classic Solid style](../../docs/images/waveform-classic-solid.png)
 
+GPU designs, 7 of 24 ([all of them](../../docs/waveform.md#gpu-designs)):
+
+Canyon Sun (Light)
+
+![Canyon Sun](../../docs/images/waveform-designs/canyon-sun.webp)
+
+Towfish (Signal)
+
+![Towfish](../../docs/images/waveform-designs/towfish.webp)
+
+Hysteresis (Matter)
+
+![Hysteresis](../../docs/images/waveform-designs/hysteresis.webp)
+
+Light Cone (Structure)
+
+![Light Cone](../../docs/images/waveform-designs/light-cone.webp)
+
+One Wind (Arcade)
+
+![One Wind](../../docs/images/waveform-designs/one-wind.webp)
+
+Raked Ink (Craft)
+
+![Raked Ink](../../docs/images/waveform-designs/raked-ink.webp)
+
+Daybreak (Cosmos)
+
+![Daybreak](../../docs/images/waveform-designs/daybreak.webp)
+
 ## Requirements
 
 - foobar2000 for Mac 2.x
@@ -90,6 +120,8 @@ Settings sit on four cards, plus the cache. Keys and values carried over from be
 
 | Card | Setting | Description | Default |
 |------|---------|-------------|---------|
+| Appearance | Category | Classic (the styles below) or Light, Signal, Matter, Structure, Arcade, Craft: 20 animated designs drawn by the GPU, each with its own sliders. They show the whole track; zoom, glass, the level scale and the played part settings are Classic's (`docs/GPU-RENDERERS.md`) | Classic |
+| Appearance | Design | The design within the category; remembered per category | First of the category |
 | Appearance | Style | Layered (peak envelope around a momentary loudness body tinted by the spectral balance, on a dBFS axis, L and R in their own lanes); Simple: Two-tone, Glow, Heat (split L/R lanes, linear); Classic: Solid, Heat map, Rainbow (the original styles) | Simple — Two-tone |
 | Appearance | Body tint | Layered: the body darker where bass dominates, lighter where highs do: Off, Subtle, Strong | Off |
 | Appearance | Gradient bands | Classic Solid: steps from the centre out (0 = flat, up to 32) | 8 |
@@ -120,12 +152,14 @@ foo_jl_wave_seekbar_mac/
 │   │   ├── cfg_var_legacy_stubs.cpp # SDK compatibility
 │   │   └── pfc_debug.cpp            # Debug build support
 │   ├── UI/                          # Cocoa views
-│   │   ├── WaveformSeekbarView.h/mm # Main waveform NSView
-│   │   ├── WaveformSeekbarController.h/mm # View controller
-│   │   └── WaveformPreferences.h/mm # Preferences page
+│   │   ├── WaveformSeekbarView.h/mm # The NSView around core's SeekbarScene
+│   │   ├── SeekbarPainter.h/mm      # Its drawing in Core Graphics
+│   │   ├── WaveformSeekbarController.h/mm # The panel: size, timer, glass, menu
+│   │   ├── GpuEngine, GpuWaveView   # The GPU designs in Metal, for core's DesignProgram and DesignViewModel
+│   │   ├── DesignPanelMac.h/mm      # The design's view, live data and checks for core's SeekbarSession
+│   │   └── WaveformPreferences.h/mm # Core's settings page as controls
 │   ├── Integration/                 # SDK registration
-│   │   ├── Main.mm                  # Component registration
-│   │   └── PlaybackCallback.h/mm    # The controllers on core's playback events
+│   │   └── Main.mm                  # Component registration
 │   ├── fb2k_sdk.h                   # SDK configuration
 │   └── Prefix.pch                   # Precompiled header
 ├── Resources/
@@ -144,9 +178,13 @@ foo_jl_wave_seekbar_mac/
 ```
 
 The settings, themes, analysis, its cache (`WaveformDatabase`), geometry,
-colours, effects, the mixer (`MixerController`) and the loop engine are in `core/wave_seekbar/` at the repository's root, with
-their tests. Its `fb2k/` folder is the code on the foobar2000 SDK: the scanner,
-the service, the cache's place in the profile, the "Beat loop" DSP and the playback events.
+colours, effects, what a frame shows and what the mouse does (`SeekbarScene`),
+the track, position checks and locked size (`SeekbarSession`), the preferences as data (`SeekbarSettingsPage`),
+what is stored of the GPU designs (`DesignChoice`),
+the mixer (`MixerController`) and the loop engine are in `core/wave_seekbar/` at
+the repository's root, with their tests. Its `fb2k/` folder is the code on the foobar2000 SDK: the scanner,
+the service, the cache's place in the profile, the "Beat loop" DSP, the playback events
+and `SeekbarHost`, which joins a session to them.
 
 ## Technical Details
 

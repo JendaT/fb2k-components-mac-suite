@@ -1,5 +1,6 @@
 #include "scrobble/LastFmReply.h"
 
+#include "scrobble/LastFmErrors.h"
 #include "scrobble/ReplyValues.h"
 
 JL_COMPONENT_BEGIN(scrobble)
@@ -30,13 +31,19 @@ Reply decode(std::string_view body) {
         return reply;
     }
     reply.kind = Reply::Kind::ApiError;
-    reply.errorCode = countOf(error);
-    reply.message = textIn(reply.json, "message").value_or("Unknown error");
+    const Json* code = error->asObject() ? error->find("code") : error;
+    // An error without a readable code says nothing about the track: retriable
+    const std::int64_t number = countOf(code);
+    reply.errorCode = number > 0 ? number : LastFmErrorOperationFailed;
+    reply.message = (error->asObject() ? textIn(*error, "#text") : textIn(reply.json, "message")).value_or("Unknown error");
     return reply;
 }
 
-ScrobbleCounts scrobbleCounts(const Json& reply) {
-    return {countOf(at(reply, {"scrobbles", "@attr", "accepted"})), countOf(at(reply, {"scrobbles", "@attr", "ignored"}))};
+std::optional<ScrobbleCounts> scrobbleCounts(const Json& reply) {
+    const Json* accepted = at(reply, {"scrobbles", "@attr", "accepted"});
+    // A number to Foundation is also true or false
+    if (!accepted || !(accepted->asString() || accepted->numberAsInt())) return std::nullopt;
+    return ScrobbleCounts{countOf(accepted), countOf(at(reply, {"scrobbles", "@attr", "ignored"}))};
 }
 
 bool confirmsNowPlaying(const Json& reply) {

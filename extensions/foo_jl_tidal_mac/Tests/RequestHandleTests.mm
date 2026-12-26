@@ -2,25 +2,15 @@
 //  RequestHandleTests.mm
 //  foo_jl_tidal_mac
 //
-//  The request handle's state machine, driven by event tables: a request
-//  delivers exactly once, gives its slot back exactly once, refuses attempts
-//  after a cancel, and reports cancelled whenever a cancel came before the
-//  ending. Then the operation handle, and a concurrency run of cancel against
-//  finish.
+//  The Objective-C handles over those of core/tidal, whose own tests hold the
+//  state machine: a request's, an operation's with children and a cancel
+//  handler, and a concurrency run of cancel against finish.
 //
 
 #import <Foundation/Foundation.h>
 #import "../src/API/TidalRequestHandle.h"
 #include "TestHarness.h"
 #include <atomic>
-#include <vector>
-
-@interface FakeTask : NSObject <JLTidalCancellableTask>
-@property (atomic) int cancelCount;
-@end
-@implementation FakeTask
-- (void)cancel { self.cancelCount = self.cancelCount + 1; }
-@end
 
 @interface FakeChild : NSObject <JLTidalCancellable>
 @property (atomic) int cancelCount;
@@ -30,110 +20,31 @@
 - (BOOL)isCancelled { return self.cancelCount > 0; }
 @end
 
-#pragma mark - Request handle table
+#pragma mark - Request handle
 
-namespace {
-
-enum Event { Acquire, Begin1, Begin2, Cancel, Finish };
-
-struct Row {
-    const char *name;
-    std::vector<Event> events;
-    // Expected return of each Acquire / Begin, in order of appearance.
-    std::vector<bool> proceeds;
-    int deliveries;          // finishes that said deliver
-    int slotReleases;        // finishes that said releaseSlot
-    bool deliveredCancelled; // the delivering finish said asCancelled
-    JLTidalRequestState finalState;
-    bool cancelled;
-    int task1Cancels;
-    int task2Cancels;
-};
-
-const Row kRows[] = {
-    {"plain success", {Acquire, Begin1, Finish},
-     {true, true}, 1, 1, false, JLTidalRequestStateDone, false, 0, 0},
-    {"retry registers the new task", {Acquire, Begin1, Begin2, Finish},
-     {true, true, true}, 1, 1, false, JLTidalRequestStateDone, false, 0, 0},
-    {"cancel while queued: slot back at once, cancelled", {Cancel, Acquire, Finish},
-     {false}, 1, 1, true, JLTidalRequestStateDone, true, 0, 0},
-    {"cancel between slot and first attempt", {Acquire, Cancel, Begin1, Finish},
-     {true, false}, 1, 1, true, JLTidalRequestStateDone, true, 0, 0},
-    {"cancel in flight aborts the task", {Acquire, Begin1, Cancel, Finish},
-     {true, true}, 1, 1, true, JLTidalRequestStateDone, true, 1, 0},
-    {"cancel during a retry aborts only the current task", {Acquire, Begin1, Begin2, Cancel, Finish},
-     {true, true, true}, 1, 1, true, JLTidalRequestStateDone, true, 0, 1},
-    {"cancel in the retry wait refuses the next attempt", {Acquire, Begin1, Cancel, Begin2, Finish},
-     {true, true, false}, 1, 1, true, JLTidalRequestStateDone, true, 1, 0},
-    {"cancel twice is one cancel", {Acquire, Begin1, Cancel, Cancel, Finish},
-     {true, true}, 1, 1, true, JLTidalRequestStateDone, true, 1, 0},
-    {"cancel after the ending is a no-op", {Acquire, Begin1, Finish, Cancel},
-     {true, true}, 1, 1, false, JLTidalRequestStateDone, false, 0, 0},
-    {"second finish delivers nothing, releases nothing", {Acquire, Begin1, Finish, Finish},
-     {true, true}, 1, 1, false, JLTidalRequestStateDone, false, 0, 0},
-    {"data that arrives after a cancel is still cancelled", {Acquire, Begin1, Cancel, Finish, Finish},
-     {true, true}, 1, 1, true, JLTidalRequestStateDone, true, 1, 0},
-    {"ending before any slot releases nothing", {Finish},
-     {}, 1, 0, false, JLTidalRequestStateDone, false, 0, 0},
-    {"late slot after the ending is still given back", {Finish, Acquire, Finish},
-     {false}, 1, 1, false, JLTidalRequestStateDone, false, 0, 0},
-    {"no attempt after the ending", {Acquire, Finish, Begin1},
-     {true, false}, 1, 1, false, JLTidalRequestStateDone, false, 0, 0},
-};
-
-void runRow(const Row &row) {
-    JLTidalRequestHandle *h = [[JLTidalRequestHandle alloc] init];
-    FakeTask *t1 = [FakeTask new];
-    FakeTask *t2 = [FakeTask new];
-    std::vector<bool> proceeds;
-    int deliveries = 0, releases = 0;
-    bool deliveredCancelled = false;
-    for (Event e : row.events) {
-        switch (e) {
-            case Acquire: proceeds.push_back([h slotAcquired]); break;
-            case Begin1: proceeds.push_back([h beginAttemptWithTask:t1]); break;
-            case Begin2: proceeds.push_back([h beginAttemptWithTask:t2]); break;
-            case Cancel: [h cancel]; break;
-            case Finish: {
-                JLTidalRequestEnding end = [h finish];
-                if (end.deliver) {
-                    ++deliveries;
-                    deliveredCancelled = end.asCancelled;
-                }
-                if (end.releaseSlot) ++releases;
-                break;
-            }
-        }
-    }
-    CHECK(proceeds == row.proceeds, "%s: acquire/begin answers", row.name);
-    CHECK_EQ(deliveries, row.deliveries, "%s: deliveries (%d)", row.name, deliveries);
-    CHECK_EQ(releases, row.slotReleases, "%s: slot releases (%d)", row.name, releases);
-    CHECK_EQ(deliveredCancelled, row.deliveredCancelled, "%s: delivered as cancelled", row.name);
-    CHECK_EQ(h.state, row.finalState, "%s: final state (%ld)", row.name, (long)h.state);
-    CHECK_EQ((bool)h.isCancelled, row.cancelled, "%s: isCancelled", row.name);
-    CHECK_EQ(t1.cancelCount, row.task1Cancels, "%s: task 1 cancels (%d)", row.name, t1.cancelCount);
-    CHECK_EQ(t2.cancelCount, row.task2Cancels, "%s: task 2 cancels (%d)", row.name, t2.cancelCount);
-}
-
-} // namespace
-
-static void testRequestHandleTable(void) {
-    for (const Row &row : kRows) runRow(row);
-}
-
-static void testStatesOnTheWay(void) {
-    JLTidalRequestHandle *h = [[JLTidalRequestHandle alloc] init];
+static void testRequestHandle(void) {
+    const auto core = std::make_shared<jl::tidal::RequestHandle>();
+    JLTidalRequestHandle *h = [[JLTidalRequestHandle alloc] initWithCore:core];
     CHECK_EQ(h.state, JLTidalRequestStateQueued, "new handle is queued");
-    [h slotAcquired];
+    core->slotAcquired();
     CHECK_EQ(h.state, JLTidalRequestStateRunning, "slot taken: running");
+    CHECK(!h.isCancelled, "not cancelled");
     [h cancel];
+    CHECK(core->isCancelled() && h.isCancelled, "cancels the request it stands for");
     CHECK_EQ(h.state, JLTidalRequestStateCancelled, "cancelled before the ending");
-    [h finish];
+    CHECK(core->finish().asCancelled, "the request ends as cancelled");
     CHECK_EQ(h.state, JLTidalRequestStateDone, "ended");
+}
 
-    JLTidalRequestHandle *q = [[JLTidalRequestHandle alloc] init];
-    [q cancel];
-    CHECK_EQ(q.state, JLTidalRequestStateCancelled, "cancelled while queued");
+static void testOperationOfTheCore(void) {
+    const auto core = std::make_shared<jl::tidal::OperationHandle>();
+    JLTidalOperationHandle *op = [[JLTidalOperationHandle alloc] initWithCore:core];
+    FakeChild *child = [FakeChild new];
+    CHECK([op addChild:child], "child added");
+    [op cancel];
+    CHECK(core->isCancelled() && op.isCancelled, "cancels the operation it stands for");
+    CHECK_EQ(child.cancelCount, 1, "and its child");
+    CHECK(core->finish().asCancelled && op.isFinished, "its ending shows");
 }
 
 #pragma mark - Operation handle
@@ -185,38 +96,11 @@ static void testOperationWithHandler(void) {
 
 #pragma mark - Concurrency
 
-// Cancel and finish race on many threads. Whatever wins, the completion is
-// delivered once and the slot comes back once. Blocks capture the counters by
-// pointer: std::atomic cannot be copied into a block.
+// Cancel and finish race on many threads: one of them ends the operation.
+// Blocks capture the counters by pointer: std::atomic cannot be copied into a
+// block.
 static void testCancelFinishRace(void) {
     const int kRounds = 2000;
-    std::atomic<int> badDeliveries{0}, badReleases{0};
-    std::atomic<int> *pBadDeliveries = &badDeliveries, *pBadReleases = &badReleases;
-    dispatch_apply(kRounds, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t) {
-        JLTidalRequestHandle *h = [[JLTidalRequestHandle alloc] init];
-        [h slotAcquired];
-        [h beginAttemptWithTask:[FakeTask new]];
-        std::atomic<int> deliveries{0}, releases{0};
-        std::atomic<int> *pDeliveries = &deliveries, *pReleases = &releases;
-        dispatch_group_t g = dispatch_group_create();
-        for (int i = 0; i < 4; ++i) {
-            dispatch_group_async(g, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-                if (i % 2 == 0) {
-                    [h cancel];
-                } else {
-                    JLTidalRequestEnding end = [h finish];
-                    if (end.deliver) pDeliveries->fetch_add(1);
-                    if (end.releaseSlot) pReleases->fetch_add(1);
-                }
-            });
-        }
-        dispatch_group_wait(g, DISPATCH_TIME_FOREVER);
-        if (pDeliveries->load() != 1) pBadDeliveries->fetch_add(1);
-        if (pReleases->load() != 1) pBadReleases->fetch_add(1);
-    });
-    CHECK_EQ(badDeliveries.load(), 0, "every round delivered exactly once (%d bad)", badDeliveries.load());
-    CHECK_EQ(badReleases.load(), 0, "every round released exactly once (%d bad)", badReleases.load());
-
     std::atomic<int> badEndings{0}, handlerCalls{0}, finishes{0};
     std::atomic<int> *pBadEndings = &badEndings, *pHandlerCalls = &handlerCalls, *pFinishes = &finishes;
     dispatch_apply(kRounds, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t) {
@@ -246,8 +130,8 @@ static void testCancelFinishRace(void) {
 
 int main(void) {
     @autoreleasepool {
-        testRequestHandleTable();
-        testStatesOnTheWay();
+        testRequestHandle();
+        testOperationOfTheCore();
         testOperationWithoutHandler();
         testOperationWithHandler();
         testCancelFinishRace();

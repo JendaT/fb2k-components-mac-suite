@@ -2,84 +2,94 @@
 //  Submitter.h
 //  foo_jl_scrobble_mac
 //
-//  Sends the plays that wait in the queue, one batch at a time, and what is being played
+//  Sends the plays that wait in one service's queue, one batch at a time, and what is being played
 //
 
 #pragma once
 
+#include <atomic>
+
 #include "common/Collections.h"
-#include "common/Log.h"
-#include "scrobble/AuthFlow.h"
+#include "scrobble/Backend.h"
 #include "scrobble/QueueStore.h"
-#include "scrobble/ScrobblePolicy.h"
-#include "scrobble/ScrobbleSettings.h"
 
 JL_COMPONENT_BEGIN(scrobble)
 
+/// Whether the user has connected the service. The numbers are stored.
+enum class Connection : std::int64_t {
+    None = 0,                                       // not connected: plays are not queued
+    NeedsSignIn = 1,                                // credentials rejected: plays are queued
+    Active = 2                                      // plays are queued and submitted
+};
+
 enum class SubmitterState {
-    Unauthenticated,                                // no session: plays only wait
     Idle,
-    Processing,                                     // a request is on its way
+    Processing,                                     // a batch is on its way
     Sleeping,                                       // waits to try again
-    Suspended,                                      // Last.fm refuses the API key: nothing more until the next start
-    ShuttingDown,
-    ShutDown
+    Paused,                                         // unusable; tried again every 30 minutes
+    Stopped                                         // shutting down
 };
 
 /// Main thread, except where it says otherwise
 class Submitter {
 public:
-    Submitter(LastFmApi& api, AuthFlow& auth, QueueStore& queue, ScrobbleSettings& settings, std::shared_ptr<Clock> clock,
-              std::shared_ptr<Executor> executor, std::shared_ptr<Log> log);
-
-    // Each is told before the call that caused it returns
-    ObserverList<> stateChanged;
-    ObserverList<const LastFmReply::ScrobbleCounts&> scrobbled;
-    ObserverList<const ApiError&, std::size_t> dropped;     // plays given up, and how many
-    ObserverList<const Track*> nowPlayingChanged;           // null: nothing is
+    struct Events {
+        std::function<void()> stateChanged;
+        std::function<void(std::int64_t accepted, std::int64_t ignored)> accepted;
+        /// The service rejected the credentials; the connection is NeedsSignIn already
+        std::function<void()> needsSignIn;
+        /// Without an error they were too old
+        std::function<void(std::size_t count, const std::optional<ApiError>& error)> dropped;
+    };
+    Submitter(Backend& backend, QueueStore& queue, TokenBucket requests, std::shared_ptr<Clock> clock, std::shared_ptr<Executor> executor, Events events);
 
     SubmitterState state() const { return state_; }
-    /// Accepted by Last.fm since the start
+    const std::optional<ApiError>& lastError() const { return lastError_; }
+    /// Accepted by the service since the start
     std::int64_t sessionCount() const { return sessionCount_; }
 
-    void start();
+    /// Any thread
+    Connection connection() const { return connection_.load(); }
+    /// Even to the same value, it starts a new connection: a reply to an earlier request then only settles its own tracks
+    void setConnection(Connection connection);
+
+    /// Ignored when not connected or a duplicate
+    void submit(const Track& track);
+    /// Only saves the play, before it returns: a request would not be answered before the process ends. It goes out after
+    /// the next start. Any thread.
+    void keepForNextStart(const Track& track);
+    void process();
+    void sendNowPlaying(const Track& track);
+
+    /// Forgets everything queued, the batch that is being sent too
+    void discardQueue();
     /// Writes the queue before it returns
     void stop();
-    void process();
-
-    void submit(const Track& track);
-    /// Only saves the play, before it returns: a request would not be answered before the process ends, and a play that is
-    /// being sent isn't saved. It goes out after the next start. Any thread.
-    void keepForNextStart(const Track& track);
-
-    void sendNowPlaying(const Track& track);
-    void clearNowPlaying() { nowPlayingChanged.notify(nullptr); }
 
 private:
     void setState(SubmitterState state);
-    void accountChanged();
-    bool wants(const Track& track);
-    void handleReply(const std::vector<Track>& batch, const ApiReply<LastFmReply::ScrobbleCounts>& reply);
-    void handleError(const std::vector<Track>& batch, const ApiError& error);
-    void sleep(Millis delay);
+    bool enqueue(const Track& track);
+    std::vector<Track> withoutExpired(std::vector<Track> batch);
+    void handleResult(SubmitResult result, const std::vector<Track>& batch, std::uint64_t generation);
+    void credentialsRejected(const std::optional<ApiError>& error);
+    void sleep(Millis delay, SubmitterState state);
 
-    LastFmApi& api_;
-    AuthFlow& auth_;
+    Backend& backend_;
     QueueStore& queue_;
-    ScrobbleSettings& settings_;
+    TokenBucket requests_;
     std::shared_ptr<Clock> clock_;
     std::shared_ptr<Executor> executor_;
-    std::shared_ptr<Log> log_;
+    Events events_;
 
-    SubmitterState state_ = SubmitterState::Unauthenticated;
+    SubmitterState state_ = SubmitterState::Idle;
+    std::atomic<Connection> connection_ = Connection::None;
+    std::optional<ApiError> lastError_;
     std::int64_t sessionCount_ = 0;
-    TokenBucket requests_;
     double backoff_ = kScrobbleInitialBackoff;      // seconds
-    TimerToken retryTimer_;
-    std::uint64_t lastWait_ = 0;
-    // Signing out and in doesn't stop a wait. It ends in the middle of the one that follows, and stop() leaves it too.
-    std::vector<TimerToken> forgottenTimers_;
-    ObserverList<>::Token accountToken_;
+    std::uint64_t generation_ = 0;                  // of the connection: replies carry the one they started with
+    std::size_t batchFailures_ = 0;                 // answered with an error, in a row
+    std::size_t singlesLeft_ = 0;                   // tracks still to send one by one after a split
+    TimerToken wakeTimer_;
     LifeToken life_;
 };
 

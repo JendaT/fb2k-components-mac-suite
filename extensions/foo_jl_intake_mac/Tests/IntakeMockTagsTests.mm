@@ -25,7 +25,6 @@
 //  touched.
 //
 // TEST_DEPS: src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>

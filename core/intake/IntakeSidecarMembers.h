@@ -194,7 +194,8 @@ bool isSafeRelativePath(std::string_view path, path::Style style = path::kNative
 // The `files[].path` list of a sidecar document; false when the document is
 // not acceptable (see above). Unknown fields are ignored. `singles`
 // (optional): set to whether `singles` is the JSON boolean true.
-bool parseSidecarMemberPaths(std::string_view json, std::vector<std::string> &paths, bool *singles = nullptr);
+bool parseSidecarMemberPaths(std::string_view json, std::vector<std::string> &paths, bool *singles = nullptr,
+                             path::Style style = path::Style::Posix);
 
 // Classifies every record (one entry per record id). `needsMembers` decides
 // which roots are worth I/O; an empty function means every root. `previous`
@@ -207,6 +208,7 @@ MemberTable loadMembers(const std::vector<IntakeRecord> &records,
                         const std::function<bool(const IntakeRecord &)> &needsMembers,
                         MemberLoadStats *stats = nullptr,
                         const MemberLoadLimits &limits = MemberLoadLimits(),
-                        const MemberReuse &reuse = MemberReuse());
+                        const MemberReuse &reuse = MemberReuse(),
+                        path::Style style = path::Style::Posix);
 
 JL_COMPONENT_END

@@ -1,5 +1,6 @@
 #include "album_art/ArtworkSearch.h"
 #include "album_art/Deezer.h"
+#include "album_art/ITunes.h"
 #include "common/Text.h"
 #include "common/tests/Check.h"
 #include "common/tests/Fakes.h"
@@ -14,7 +15,8 @@ struct FakeSource final : ArtworkSource {
     const char* id() const override { return id_.c_str(); }
     const char* name() const override { return name_.c_str(); }
     bool configured() const override { return on; }
-    void search(const TrackInfo& track, Done done) override {
+    void search(const TrackInfo& track, Millis budget, Done done) override {
+        CHECK_EQ(budget.count(), 35000);
         artists.push_back(track.artist);
         if (atOnce) done(*atOnce, std::nullopt); else waiting.push_back(std::move(done));
     }
@@ -58,11 +60,12 @@ struct Panel {
     std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>();
     std::shared_ptr<TestLog> log = std::make_shared<TestLog>();
     std::vector<std::string> events;
+    std::string last;                                              // failure
     std::vector<RemoteArtwork> found;
     bool online = true;
     std::shared_ptr<ArtworkSearch> search;
 
-    explicit Panel(ArtworkSources sources, std::shared_ptr<ManualExecutor> shared = nullptr) {
+    explicit Panel(ArtworkSearch::MakeSources sources, std::shared_ptr<ManualExecutor> shared = nullptr) {
         if (shared) executor = std::move(shared);
         search = std::make_shared<ArtworkSearch>(std::move(sources), executor, [this] { return online; }, log, SearchEvents{
             .started = [this] { events.push_back("start"); },
@@ -73,8 +76,10 @@ struct Panel {
                 events.push_back("found" + names);
                 found = a;
             },
-            .failed = [this](const SourceError& e) { events.push_back("failed " + std::to_string(static_cast<int>(e.code)) + " " + e.message); },
-            .completed = [this] { events.push_back("complete"); }});
+            .failed = [this](const SourceError& e) {
+                last = std::to_string(static_cast<int>(e.code)) + " " + e.message;
+                events.push_back("failed " + last);
+            }});
     }
     // What has happened since the last look, once all has settled.
     std::string look() {
@@ -88,7 +93,7 @@ struct Panel {
 struct Two : Panel {
     std::shared_ptr<FakeSource> a, b;
     explicit Two(std::shared_ptr<FakeSource> first = std::make_shared<FakeSource>("alpha", "Alpha"), std::shared_ptr<FakeSource> second = std::make_shared<FakeSource>("beta", "Beta"))
-        : Panel({first, second}), a(first), b(second) {}
+        : Panel([first, second] { return ArtworkSources{first, second}; }), a(first), b(second) {}
 };
 
 TEST(findsAndMerges) {
@@ -98,7 +103,7 @@ TEST(findsAndMerges) {
     t.search->search(track());
     CHECK(t.events.empty());                                       // nothing from inside the call
     CHECK(t.search->searching());
-    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found 1 shared|Searching Beta|found 1 shared 2|3 images found|complete");
+    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found 1 shared|Searching Beta|found 1 shared 2|3 images found");
     CHECK(!t.search->searching());
     CHECK_EQ(t.found.size(), 3u);
     CHECK_EQ(t.found[1].sourceId, "alpha");
@@ -116,7 +121,7 @@ TEST(order) {
     CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found b2 b1|Searching Alpha");
     t.a->end({picture("alpha", "a1", RemoteType::Front, 10), picture("unknown", "a2", RemoteType::Front, 10), picture("alpha", "b1", RemoteType::Front, 99),
               picture("alpha", "a3", RemoteType::Front, 11), picture("alpha", "a4", RemoteType::Front, 10)});
-    CHECK_EQ(t.look(), "found a3 a1 a4 b2 a2 b1|6 images found|complete");
+    CHECK_EQ(t.look(), "found a3 a1 a4 b2 a2 b1|6 images found");
 }
 
 // So many, of three sizes in turn, that an unstable sort would mix up the equal ones.
@@ -137,21 +142,59 @@ TEST(errors) {
     t.search->search(track());
     t.a->end({picture("alpha", "a1")});
     t.b->end({}, SourceError{ArtworkError::Timeout, "Request timed out"});
-    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found a1|Searching Beta|found a1|1 images found|complete");
+    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found a1|Searching Beta|found a1|1 images found|failed 1002 Beta didn't answer in time.");
     CHECK_EQ(text::join(t.log->lines, "|"), "Beta search failed: Request timed out");
 
     t.search->search(track());
-    t.a->end({}, SourceError{ArtworkError::Timeout, "Request timed out"});
+    t.a->end({});
     t.b->end({});
-    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|Searching Beta|0 images found|failed 1005 No artwork found|complete");
+    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|Searching Beta|0 images found|failed 1005 No cover found.");
     CHECK(!t.search->searching());
+}
+
+// What the user reads when some of three sources fail
+TEST(whatFailed) {
+    using enum ArtworkError;
+    using Ends = std::vector<std::optional<SourceError>>;
+    const auto say = [](const Ends& ends, bool found = false) {
+        std::vector<std::shared_ptr<FakeSource>> s{std::make_shared<FakeSource>("a", "Alpha"), std::make_shared<FakeSource>("b", "Beta"), std::make_shared<FakeSource>("c", "Gamma")};
+        Panel p([s] { return ArtworkSources(s.begin(), s.end()); });
+        p.search->search(track());
+        for (std::size_t i = 0; i < 3; ++i) s[i]->end(found && i == 2 ? std::vector{picture("c", "x")} : std::vector<RemoteArtwork>(), ends[i]);
+        p.look();
+        CHECK(!p.search->searching());
+        return p.last;
+    };
+    const auto e = [](ArtworkError code, std::string service = {}) { return std::optional(SourceError{code, "for the log", std::move(service)}); };
+    const std::nullopt_t ok = std::nullopt;
+    CHECK_EQ(say({ok, ok, ok}), "1005 No cover found.");
+    CHECK_EQ(say({ok, ok, ok}, true), "");
+    CHECK_EQ(say({e(NoResults), e(InvalidMetadata), ok}), "1005 No cover found.");
+    CHECK_EQ(say({e(NoResults), ok, ok}, true), "");
+    CHECK_EQ(say({e(ApiError), ok, ok}), "1003 Alpha didn't answer. Nothing in the other sources.");
+    CHECK_EQ(say({e(ApiError), ok, ok}, true), "1003 Alpha didn't answer.");
+    CHECK_EQ(say({e(RateLimited, "MusicBrainz"), ok, ok}), "1004 MusicBrainz is busy. Try again in a minute.");
+    CHECK_EQ(say({e(RateLimited, "MusicBrainz"), e(RateLimited), ok}, true), "1004 MusicBrainz and Beta are busy. Try again in a minute.");
+    CHECK_EQ(say({ok, e(Timeout), e(Timeout)}), "1002 Beta and Gamma didn't answer in time. Nothing in the other sources.");
+    CHECK_EQ(say({e(ApiError), e(Timeout), e(RateLimited)}), "1003 Gamma is busy. Beta didn't answer in time. Alpha didn't answer. Try again in a minute.");
+    CHECK_EQ(say({e(ApiError), e(ApiError), e(NetworkUnavailable)}), "1003 Alpha, Beta and Gamma didn't answer.");
+    CHECK_EQ(say({e(NetworkUnavailable), e(NetworkUnavailable), e(NetworkUnavailable)}), "1001 Offline.");
+    CHECK_EQ(say({e(NetworkUnavailable), e(NetworkUnavailable), ok}), "1001 Alpha and Beta didn't answer. Nothing in the other sources.");
+}
+
+// With an error a source may have found something all the same.
+TEST(picturesAndAnError) {
+    Two t;
+    t.search->search(track());
+    t.a->end({picture("alpha", "a")}, SourceError{ArtworkError::Timeout, "Out of time"});
+    t.b->end({});
+    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found a|Searching Beta|found a|1 images found|failed 1002 Alpha didn't answer in time.");
 }
 
 TEST(refused) {
     Two t;
     TrackInfo noAlbum = track(), noArtist = track("");
     noAlbum.album.clear();
-    noArtist.albumArtist = "Somebody";
     for (const TrackInfo& bad : {noAlbum, noArtist}) {
         t.search->search(bad);
         CHECK(t.events.empty());
@@ -159,7 +202,7 @@ TEST(refused) {
     }
     t.online = false;
     t.search->search(track());
-    CHECK_EQ(t.look(), "failed 1001 Network unavailable");
+    CHECK_EQ(t.look(), "failed 1001 Offline.");
     t.online = true;
     t.a->on = t.b->on = false;
     t.search->search(track());
@@ -180,13 +223,16 @@ TEST(sourceThatIsOff) {
     t.b->on = false;
     t.a->atOnce = {picture("alpha", "a")};
     t.search->search(track());
-    CHECK_EQ(t.look(), "start|Searching Alpha|found a|1 images found|complete");
+    CHECK_EQ(t.look(), "start|Searching Alpha|found a|1 images found");
     CHECK(t.b->artists.empty());
-    // A cancel goes to all, also to the ones that weren't asked.
-    t.a->atOnce.reset();
-    t.search->search(track());
-    t.search->cancel();
-    CHECK_EQ(t.b->cancels, 1);
+}
+
+TEST(anAlbumArtistIsEnough) {
+    Two t;
+    TrackInfo onlyAlbumArtist = track("");
+    onlyAlbumArtist.albumArtist = "Somebody";
+    t.search->search(onlyAlbumArtist);
+    CHECK_EQ(t.look(), "start|Searching Alpha, Beta");
 }
 
 TEST(lateAnswerOfAnOlderSearch) {
@@ -200,7 +246,7 @@ TEST(lateAnswerOfAnOlderSearch) {
     CHECK_EQ(t.look(), "start|Searching Alpha");
     CHECK(t.search->searching());
     t.a->end({picture("alpha", "fresh")});
-    CHECK_EQ(t.look(), "found fresh|1 images found|complete");
+    CHECK_EQ(t.look(), "found fresh|1 images found");
 }
 
 TEST(cancelled) {
@@ -234,7 +280,7 @@ TEST(timeout) {
     t.executor->advance(Millis(44999));
     CHECK_EQ(t.look(), "");
     t.executor->advance(Millis(1));
-    CHECK_EQ(t.look(), "failed 1002 Search timed out|complete");
+    CHECK_EQ(t.look(), "found a|1 images found|failed 1002 Beta didn't answer in time.");   // the pictures stay
     CHECK_EQ(t.a->cancels, 1);
     CHECK_EQ(t.b->cancels, 1);
     CHECK(!t.search->searching());
@@ -250,7 +296,7 @@ TEST(timeout) {
     t.executor->advance(Millis(30000));
     CHECK_EQ(t.look(), "");
     t.executor->advance(Millis(15000));
-    CHECK_EQ(t.look(), "failed 1002 Search timed out|complete");
+    CHECK_EQ(t.look(), "failed 1002 Alpha and Beta didn't answer in time.");
 }
 
 TEST(panelGone) {
@@ -261,39 +307,52 @@ TEST(panelGone) {
     t.a->end({});
     t.executor->advance(Millis(60000));
     CHECK_EQ(t.look(), "");
-    CHECK_EQ(t.a->cancels, 0);
+    CHECK_EQ(t.a->cancels, 1);
 }
 
-// A cancel in one panel stops the request of the other, whose search then runs out of time.
-TEST(twoPanelsShareTheSources) {
+// Each search has its own sources, so a cancel in one panel doesn't touch the other.
+TEST(twoPanels) {
     const auto executor = std::make_shared<ManualExecutor>();
     const auto http = std::make_shared<FakeHttp>([](const HttpRequest&) { return FakeHttp::text(200, R"({"data":[{"cover_xl":"https://img.example/a.jpg"}]})"); });
-    const auto deezer = std::make_shared<AlbumSearchSource>(kDeezer, http, executor);
-    Panel one({deezer}, executor), two({deezer}, executor);
+    const auto deezer = [&] { return ArtworkSources{std::make_shared<AlbumSearchSource>(kDeezer, http, executor, std::shared_ptr<Clock>(executor, &executor->clock()))}; };
+    constexpr const char* kFound = "start|Searching Deezer|found https://img.example/a.jpg|1 images found";
+    Panel one(deezer, executor), two(deezer, executor);
     one.search->search(track("One"));
     two.search->search(track("Two"));
     one.search->cancel();
     http->deliverAll();
-    CHECK_EQ(two.look(), "start|Searching Deezer");
+    CHECK_EQ(two.look(), kFound);
     CHECK_EQ(one.look(), "");
-    executor->advance(Millis(45000));
-    CHECK_EQ(two.look(), "failed 1002 Search timed out|complete");
 
-    // If the first searches again at once, the other hears that its request was cancelled.
     one.search->search(track("One"));
     two.search->search(track("Two"));
     one.search->search(track("One again"));
     http->deliverAll();
-    CHECK_EQ(two.look(), "start|Searching Deezer|0 images found|failed 1005 No artwork found|complete");
-    CHECK_EQ(two.log->lines.back(), "Deezer search failed: cancelled");
-    CHECK_EQ(one.look(), "start|Searching Deezer|found https://img.example/a.jpg|1 images found|complete");
+    CHECK_EQ(two.look(), kFound);
+    CHECK_EQ(one.look(), kFound);
+    CHECK(two.log->lines.empty());
 
-    // Without it both are answered.
+    // Nor does one that goes.
     one.search->search(track("One"));
     two.search->search(track("Two"));
+    one.search.reset();
     http->deliverAll();
-    CHECK_EQ(two.look(), "start|Searching Deezer|found https://img.example/a.jpg|1 images found|complete");
-    CHECK_EQ(one.look(), "start|Searching Deezer|found https://img.example/a.jpg|1 images found|complete");
+    CHECK_EQ(two.look(), kFound);
+}
+
+// A source that runs out of time keeps what the others have found.
+TEST(oneIsOutOfTime) {
+    const auto executor = std::make_shared<ManualExecutor>();
+    const auto http = std::make_shared<FakeHttp>([](const HttpRequest&) { return FakeHttp::text(200, R"({"data":[{"cover_xl":"https://img.example/a.jpg"}]})"); });
+    const auto clock = std::shared_ptr<Clock>(executor, &executor->clock());
+    Panel p([&] { return ArtworkSources{std::make_shared<AlbumSearchSource>(kDeezer, http, executor, clock), std::make_shared<AlbumSearchSource>(kITunes, http, executor, clock)}; }, executor);
+    p.search->search(track());
+    http->deliver();
+    CHECK_EQ(p.look(), "start|Searching Deezer, iTunes|found https://img.example/a.jpg|Searching iTunes");
+    executor->advance(Millis(34999));
+    CHECK_EQ(p.look(), "");
+    executor->advance(Millis(1));
+    CHECK_EQ(p.look(), "found https://img.example/a.jpg|1 images found|failed 1002 iTunes didn't answer in time.");
 }
 
 }  // namespace

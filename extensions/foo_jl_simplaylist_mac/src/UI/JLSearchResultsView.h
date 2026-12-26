@@ -2,28 +2,17 @@
 //  JLSearchResultsView.h
 //  foo_simplaylist_mac
 //
-//  The jl_search element's result sections (unified-search design 3.2, U3-1 P3): what SearchSession's layout() says,
-//  one item a line, each line the same height, so an item's place is its index (y = index x lineHeight, under a small
-//  top padding). The element shows it over its embedded Browser while the results show (the Browser's root at alpha 0,
-//  D8), or under the strip with jl_browser=none.
+//  The jl_search element's result sections (unified-search design 3.2, U3-1 P3). The element shows it over its embedded
+//  Browser while the results show (the Browser's root at alpha 0, D8), or under the strip with jl_browser=none. The lines,
+//  the selection, what keys and the mouse do and what is painted: core/simplaylist/SearchResultsModel.h.
 //
-//  - Items: a source's header (two or more sources), a section's title ("Tracks"), a row and Show all. A row draws its
-//    title, "subtitle · detail", a badge when it has one (its note the tooltip) and the duration at the right; a stale row
-//    the same, dimmed; a placeholder grey bars; a blank nothing. Show all its text, or a grey bar while its count isn't
-//    known. One drawRect: draws them all, no subview per row; a scroll view holds them when they are taller than the view.
-//  - Usable items (a filled row, Show all with its count; SearchSession's usable()) can be selected. The rest are inert:
-//    no selection, verb or click (D21).
-//  - Keys, as first responder: Up and Down over the usable items, Up on the first one to the field (onMoveToField); Esc to
-//    the field; Return and Enter (Shift too: U3-1 D9), Option+Return and Q handed to onVerb. A click on a usable item
-//    selects it and takes focus, a double-click is Return; a click on a source's header hands its source to
-//    onMarkSource; anything else does nothing. Each selection move goes to onSelect, so the element marks its source.
-//  - Accessibility (M11): the rows view is a list; its children are the usable items, each labelled "title, subtitle,
-//    section" (Show all its text); stale rows and placeholders aren't there. A selection move posts the focused-element
-//    and selected-children changes.
+//  - One drawRect: draws the lines, no subview per row; a scroll view holds them when they are taller than the view.
+//  - The rows view is the first responder for the keys.
+//  - Accessibility (M11): the rows view is a list, its children the usable items. A selection move posts the
+//    focused-element and selected-children changes.
 //  - Drops (I5): the types refuseDragTypes: names (the covered Browser's) are registered and refused, so nothing passing
 //    over the cover lands in the Browser below it.
-//  - Drags (U3-1 P5): a usable row dragged past a few points starts a drag of one item, the element's writer for it
-//    (dragWriter, so the view stays SDK-free); none when that is nil (a container row, Show all). Copy only, inside the
+//  - Drags (U3-1 P5): a drag of one row is the element's writer for it (dragWriter, so the view stays SDK-free); none when that is nil (a container row, Show all). Copy only, inside the
 //    app and out of it.
 //  - Background: fill draws SimPlaylist's background, ownBlur adds the panels' glass behind the rows, both as the
 //    element's panelBackground says (core/simplaylist/PanelHostParams.h); neither, under the shell or with the window's own glass.
@@ -33,6 +22,10 @@
 //
 
 #import <Cocoa/Cocoa.h>
+
+#ifdef __cplusplus
+#include "simplaylist/SearchResultsModel.h"
+#endif
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -70,6 +63,9 @@ typedef NS_ENUM(NSInteger, JLSearchResultVerb) {
 @property (nonatomic, copy) NSString *badge;      // "" none
 @property (nonatomic, copy) NSString *badgeNote;  // the badge's tooltip; "" none
 @property (nonatomic) BOOL usable;
+#ifdef __cplusplus
++ (instancetype)itemWith:(const jl::simplaylist::SearchResultItem &)item;
+#endif
 @end
 
 @interface JLSearchResultsView : NSView

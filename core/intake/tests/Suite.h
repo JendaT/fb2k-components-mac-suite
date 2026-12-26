@@ -1,8 +1,12 @@
 #pragma once
+#include "common/Path.h"
 #include "common/tests/Check.h"
 
 // These suites say for each check what it stands for. That text and g_context are in the line of a failed check.
 inline std::string g_context;
+
+// The tests run on both systems, so they name the style of their paths.
+inline constexpr auto kPosix = jl::path::Style::Posix, kWindows = jl::path::Style::Windows;
 
 JL_BEGIN
 namespace test {

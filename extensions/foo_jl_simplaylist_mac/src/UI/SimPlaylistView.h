@@ -165,7 +165,6 @@ JL_COMPONENT_END
 - (void)selectRowAtIndex:(NSInteger)index extendSelection:(BOOL)extend;
 - (void)selectAll;
 - (void)deselectAll;
-- (void)toggleSelectionAtIndex:(NSInteger)index;
 // The host's selection, written into the view's set: tells the delegate nothing, and doesn't redraw.
 - (void)applySelection:(NSIndexSet *)selection;
 // What a playlist index names may have changed: a press held for the mouse coming up, and the click it
@@ -179,7 +178,6 @@ JL_COMPONENT_END
 
 // Focus management
 - (void)setFocusIndex:(NSInteger)index;
-- (void)moveFocusBy:(NSInteger)delta extendSelection:(BOOL)extend;
 - (void)scrollRowToVisible:(NSInteger)row;
 // Find's jump (H4): the track's row, or in Grid its tile or its row in the open group, to the viewport's middle when any
 // of it is out of view; nothing when it's all in view, or the track has no row.
@@ -447,7 +445,7 @@ JL_COMPONENT_END
 // What Integration/OpenPathProbe.mm reads from the view, and the only way it reads
 // it. Compiled out of normal builds. Code that moves keeps this working.
 @interface SimPlaylistView (OpenPathProbe)
-// The rows a draw of this rect covers, derived as -drawSparseModelInRect: does.
+// The rows a draw of this rect covers, derived as the plan (RowPaintPlan.h) does.
 - (void)probeRowsInRect:(NSRect)rect first:(NSInteger *)outFirst last:(NSInteger *)outLast;
 // The groups detection found. Estimated ones aren't groups to anything that reads this.
 - (NSInteger)probeGroupCount;

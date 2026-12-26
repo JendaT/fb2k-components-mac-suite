@@ -65,6 +65,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <cstddef>
 #include <map>
@@ -223,7 +224,7 @@ struct TagsParseResult {
     size_t skipped = 0;  // malformed candidates, rows or records left out
 };
 
-TagsParseResult parseTagsReply(const Json &data, const TagReleaseRef &want);
+TagsParseResult parseTagsReply(const Json &data, const TagReleaseRef &want, path::Style style = path::kNative);
 
 // --- the `tag-apply` reply ---
 

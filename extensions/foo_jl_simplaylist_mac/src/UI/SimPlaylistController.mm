@@ -46,7 +46,7 @@
 #include "simplaylist/StylePreview.h"
 #include "../Core/CoreNames.h"
 #include "../Integration/BackgroundLayoutBuilder.h"
-#include "../Integration/ConfigAnchorStore.h"
+#include "simplaylist/fb2k/ConfigAnchorStore.h"
 #import "../Integration/DragSourceBuilder.h"
 #include "../Integration/GroupDetectionService.h"
 #include "../Integration/LayoutCache.h"
@@ -176,32 +176,19 @@
 // the panel is bound: it registers as one with the callbacks (SimPlaylistPanelSide::showing). One that doesn't parse
 // (Unknown) shows the active playlist, as before, and says so once, here. Before the first open.
 - (void)bindTarget {
-    if (_hostParams.bind == simplaylist::PanelBindKind::Guid && _hostParams.bindRef) {
-        _target = std::make_unique<simplaylist::GuidTarget>(*_host, *_hostParams.bindRef);
-        _session->setTarget(_target.get());
-    } else if (_hostParams.bind == simplaylist::PanelBindKind::Browser ||
-               _hostParams.bind == simplaylist::PanelBindKind::NowPlaying) {
-        _panelRole = _hostParams.bind == simplaylist::PanelBindKind::Browser ? simplaylist::PanelRole::Browser
-                                                                              : simplaylist::PanelRole::NowPlaying;
-        const simplaylist::PanelRole role = _panelRole;
-        // The host is stateless and the controller's for its lifetime; the target goes with the controller.
-        const std::shared_ptr<simplaylist::SdkPlaylistHost> host = _host;
-        auto target = std::make_unique<simplaylist::RoleTarget>([host, role]() -> std::optional<simplaylist::PlaylistRef> {
-            const std::optional<size_t> index = simplaylist::findRole(role);
-            if (!index) return std::nullopt;
-            return host->refAt(*index);
-        });
-        _roleTarget = target.get();
-        _target = std::move(target);
-        _session->setTarget(_target.get());
-    } else if (_hostParams.bind == simplaylist::PanelBindKind::Unknown) {
-        // What was typed, cut short at a character's start: a layout line is the user's own text.
-        const std::string &typed = _hostParams.bindText;
-        size_t cut = std::min<size_t>(typed.size(), 64);
-        while (cut > 0 && cut < typed.size() && ((unsigned char)typed[cut] & 0xC0) == 0x80) cut--;
-        FB2K_console_formatter() << "[SimPlaylist] jl_bind=" << typed.substr(0, cut).c_str()
-                                 << " isn't guid:{8-4-4-4-12 hex}; the panel shows the active playlist";
+    // The host is stateless and the controller's for its lifetime; the target goes with the controller.
+    const std::shared_ptr<simplaylist::SdkPlaylistHost> host = _host;
+    simplaylist::PanelTarget made = simplaylist::panelTarget(_hostParams, *host, [host](simplaylist::PanelRole role) {
+        const std::optional<size_t> index = simplaylist::findRole(role);
+        return index ? host->refAt(*index) : std::nullopt;
+    });
+    if (made.role) {
+        _roleTarget = made.role;
+        _panelRole = made.panelRole;
     }
+    _target = std::move(made.target);
+    if (_target) _session->setTarget(_target.get());
+    if (!made.note.empty()) FB2K_console_formatter() << made.note.c_str();
 }
 
 - (void)loadView {

@@ -362,30 +362,6 @@ void testTheFirstTracksTwoWriters() {
     [board releaseGlobally];
 }
 
-void testWhenPromisesGo() {
-    g_context = "when a drag's promises go";
-    const double end = 1000;
-    const struct {
-        double now;
-        double lastRead;
-        double wait;
-        const char *what;
-    } rows[] = {
-        {end, 0, 5, "no read: the grace, from the session's end"},
-        {end + 5, 0, 0, "and then they go"},
-        {end, end - 2, 5, "a read before the end changes nothing"},
-        {end + 5, end + 3, 3, "a read after the end: the grace, from that read"},
-        {end + 8, end + 3, 0, "and then they go"},
-        {end + 110, end + 109, 4, "reads going on keep them"},
-        {end + 119, end + 118, 1, "up to the limit"},
-        {end + 120, end + 119.9, 0, "where they go, with a read just gone"},
-        {end + 400, end + 399, -280, "and past it"},
-    };
-    for (const auto &row : rows) {
-        CHECK_DOUBLE_EQ(dragPromiseRetractWait(row.now, end, row.lastRead), row.wait, row.what);
-    }
-}
-
 // A read that took this long after the writer had answered: what AppKit's stat of the URL does on this thread.
 void waitOnThisThread(double seconds) {
     usleep((useconds_t)(seconds * 1000 * 1000));
@@ -773,7 +749,6 @@ int main() {
         testHowSlowIsTooSlow();
         testAPasteboardOfPromisesOnAShareThatIsGone();
         testTheFirstTracksTwoWriters();
-        testWhenPromisesGo();
         testAReadRefreshesTheGrace();
         testTheTextCheckKeepsItsOwnStats();
         testTheFirstItemFromAURL();

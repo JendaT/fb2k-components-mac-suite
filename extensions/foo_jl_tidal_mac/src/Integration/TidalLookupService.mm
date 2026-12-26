@@ -14,10 +14,10 @@
 #import "../API/TidalAPI.h"
 #import "../Services/TidalAuthService.h"
 #import "../Core/TidalErrors.h"
-#include "../Core/TidalNamespace.h"
+#import "../Core/TidalConvert.h"
 #include "tidal/TidalLog.h"
-#import "../Core/TrackMatcher.h"
-#import "../Core/URLUtils.h"
+#include "tidal/TrackMatcher.h"
+#include "tidal/URLUtils.h"
 
 #include <deque>
 #include <memory>
@@ -40,7 +40,7 @@ struct Descriptor {
     NSString *trackID = nil;    // tidal:// entries
     NSString *isrc = nil;       // normalised, nil when absent or malformed
     NSString *artist = nil;     // first ARTIST value, for the search query
-    NSArray<NSString *> *artists = @[];  // folded names, for matching
+    std::vector<std::string> artists;  // folded names, for matching
     NSString *title = nil;
     double length = 0;
     bool haveInfo = false;
@@ -50,27 +50,25 @@ struct Descriptor {
 Descriptor describe(const metadb_handle_ptr &item) {
     Descriptor d;
     const char *path = item->get_path();
-    if (tidal::isPlayableTidalTrackURL(path)) {
-        auto url = tidal::parseURL(path);
-        if (url && url->isValid()) d.trackID = str(url->id.c_str());
+    if (tidal::isPlayableTrackUrl(path)) {
+        if (const auto url = tidal::parseUrl(path)) d.trackID = jl::ns(url->id);
     }
     metadb_info_container::ptr info;
     if (item->get_info_ref(info)) {
         d.haveInfo = true;
         const file_info &fi = info->info();
-        d.isrc = [JLTidalTrackMatcher normalizedISRC:str(fi.meta_get("ISRC", 0))];
+        d.isrc = tidal::nsOrNil(tidal::normalizedIsrc(jl::str(str(fi.meta_get("ISRC", 0)))));
         NSMutableArray<NSString *> *values = [NSMutableArray array];
         for (t_size i = 0, n = fi.meta_get_count_by_name("ARTIST"); i < n; i++) {
             NSString *v = str(fi.meta_get("ARTIST", i));
             if (v.length) [values addObject:v];
         }
         d.artist = values.firstObject;
-        d.artists = [JLTidalTrackMatcher artistNamesFromTagValues:values];
+        d.artists = tidal::artistNames(jl::strs(values));
         d.title = str(fi.meta_get("TITLE", 0));
         d.length = fi.get_length();
     }
-    d.cacheKey = [JLTidalTrackMatcher cacheKeyForTrackID:d.trackID isrc:d.isrc
-                                                 artists:d.artists title:d.title length:d.length];
+    d.cacheKey = tidal::nsOrNil(tidal::cacheKey(jl::str(d.trackID), jl::str(d.isrc), d.artists, jl::str(d.title), d.length));
     return d;
 }
 
@@ -79,7 +77,7 @@ jl_tidal_track_facts factsForTrack(JLTidalTrack *track, jl_tidal_match match) {
     f.status = jl_tidal_status_found;
     f.match = match;
     f.bpm = (float)track.bpm;
-    f.key = [JLTidalTrackMatcher keyNameForKey:track.key scale:track.keyScale].UTF8String;
+    f.key = tidal::keyName(jl::str(track.key), jl::str(track.keyScale)).c_str();
     f.tidal_track_id = track.trackID.UTF8String;
     return f;
 }
@@ -119,23 +117,30 @@ jl_tidal_track_facts factsWithStatus(jl_tidal_lookup_status status) {
     return f;
 }
 
+JLTidalTrack *bestMatch(NSArray<JLTidalTrack *> *tracks, const std::vector<std::string> &artists, const std::string &title,
+                        double length) {
+    std::vector<const tidal::Track *> candidates;
+    for (JLTidalTrack *track in tracks) candidates.push_back(track.core.get());
+    const auto best = tidal::bestMatch(candidates, artists, title, length);
+    return best ? tracks[*best] : nil;
+}
+
 void resolveBySearch(const Descriptor &d, ResolveDone done) {
     if (d.artist.length == 0 || d.title.length == 0 || d.length <= 0) {
         done(factsWithStatus(jl_tidal_status_not_found));
         return;
     }
-    NSArray<NSString *> *artists = d.artists;
-    NSString *title = d.title;
+    const std::vector<std::string> artists = d.artists;
+    const std::string title = jl::str(d.title);
     double length = d.length;
-    NSString *query = [JLTidalTrackMatcher searchQueryForArtist:d.artist title:d.title];
+    NSString *query = jl::ns(tidal::searchQuery(jl::str(d.artist), title));
     [[JLTidalAPI shared] searchTracksWithQuery:query limit:kSearchLimit offset:0
                                     completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
         if (error) {
             done(factsWithStatus(jl_tidal_status_unavailable));
             return;
         }
-        JLTidalTrack *match = [JLTidalTrackMatcher bestMatchIn:tracks ?: @[] artists:artists
-                                                         title:title length:length];
+        JLTidalTrack *match = bestMatch(tracks, artists, title, length);
         if (!match) {
             done(factsWithStatus(jl_tidal_status_not_found));
             return;

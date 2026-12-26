@@ -43,7 +43,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// one-device-pixel hairline inside its edge.
 ///
 /// Compact's notches (P15): with a notch set, the fill and the hairline
-/// follow the notched outline (core/shell/ShellGeometry.h, notchedOutline), drawn
+/// follow the notched outline (core/shell/OutlinePath.h, notchedPanel), drawn
 /// by two shape layers, the fill behind the content and the hairline above
 /// it; the panel's own corners stay continuous, a notch's are circular. The
 /// clipping stays the rounded rectangle, so a corner button in a header

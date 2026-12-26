@@ -78,7 +78,7 @@ struct RecordingResolver {
 
 std::string key(const std::string &path) {
     std::string out;
-    normalizePath(path, out);
+    normalizePath(path, out, kPosix);
     return out;
 }
 
@@ -86,15 +86,15 @@ std::string key(const std::string &path) {
 
 static void testParseWatchFolders() {
     g_context = "parse-watch-folders";
-    WatchFolderList l = parseWatchFolders("/fixture/a\n  /fixture/b  \r\n\n\trelative/c\r/fixture/a\n~/d\n/fixture/e");
+    WatchFolderList l = parseWatchFolders("/fixture/a\n  /fixture/b  \r\n\n\trelative/c\r/fixture/a\n~/d\n/fixture/e", kPosix);
     CHECK(l.folders.size() == 3 && l.folders[0] == "/fixture/a" && l.folders[1] == "/fixture/b" &&
               l.folders[2] == "/fixture/e",
           "absolute lines, trimmed, in order, duplicates once; \\n, \\r\\n and \\r all split");
     CHECK(l.ignored.size() == 2 && l.ignored[0] == "relative/c" && l.ignored[1] == "~/d",
           "relative lines and ~ are reported as ignored");
-    WatchFolderList empty = parseWatchFolders("");
+    WatchFolderList empty = parseWatchFolders("", kPosix);
     CHECK(empty.folders.empty() && empty.ignored.empty(), "the default (empty) watches nothing extra");
-    CHECK(parseWatchFolders(" \n\t\n").folders.empty(), "blank lines only");
+    CHECK(parseWatchFolders(" \n\t\n", kPosix).folders.empty(), "blank lines only");
 }
 
 static void testLexical() {

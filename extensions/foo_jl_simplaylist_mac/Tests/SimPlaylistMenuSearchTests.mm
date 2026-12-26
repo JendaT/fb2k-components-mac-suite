@@ -68,9 +68,14 @@
 // One that goes to an album or artist, as every jl_search does, with whether its page was asked for in vain.
 @interface MenuSearchTestNavigator : MenuSearchTestBackOwner
 @property (nonatomic) BOOL pageUnanswered;
+@property (nonatomic) NSInteger pageAsked;  // how often: jl_search's answer forgets the page once the element is seen
 @end
 
 @implementation MenuSearchTestNavigator
+- (BOOL)pageUnanswered {
+    self.pageAsked++;
+    return _pageUnanswered;
+}
 - (void)navigateTo:(const BrowserLinks::Navigation &)navigation {
 }
 @end
@@ -453,14 +458,17 @@ int main(void) {
         MenuSearchTestNavigator *first = element(page);
         CHECK(searchReachable(first, true), "on screen with a Browser panel: yes");
         CHECK(!searchReachable(first, false), "on screen with none, so nothing would bring one up: no");
+        CHECK_EQ(first.pageAsked, 0, "neither asks for the page's answer, which would make it forget");
         page.hidden = YES;
         CHECK(searchReachable(first, false), "on a hidden page of a visible window: the shell can show it");
         first.pageUnanswered = YES;
         CHECK(!searchReachable(first, false), "but not once its page was asked for in vain");
+        first.pageAsked = 0;
         CHECK(searchReachable(first, true), "while a Browser panel shows, it counts");
         first.pageUnanswered = NO;
         window.shown = NO;
         CHECK(!searchReachable(first, false) && !searchReachable(first, true), "in a closed window: no");
+        CHECK_EQ(first.pageAsked, 0, "and none of these asks");
         window.shown = YES;
         CHECK(anySearchReachable(false), "and any reachable one makes links live");
         MenuSearchTestOwner *plain = [[MenuSearchTestOwner alloc] init];

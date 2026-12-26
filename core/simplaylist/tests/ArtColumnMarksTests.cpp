@@ -50,7 +50,7 @@ int main() {
         };
         for (const auto &c : kCases) CHECK(std::fabs(artColumnRightEdge(c.column, c.side, c.scale) - c.right) < 1e-9, c.what);
 
-        // What the row skip in -drawSparseModelInRect: rests on: a cover in its column marks nothing past the width.
+        // What the row skip of ListGeometry::drawsRow rests on: a cover in its column marks nothing past the width.
         for (const double scale : {1.0, 2.0, 3.0}) {
             for (double column = 40; column <= 320; column += 0.125) {
                 const double side = column - 14;

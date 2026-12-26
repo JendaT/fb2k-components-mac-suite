@@ -1,0 +1,145 @@
+{
+ "title": "Dedispersion",
+ "category": "Signal",
+ "tagline": "The unplayed track is a signal that crossed a galaxy: every hit arrives smeared into a curved frequency sweep, and the playhead is the receiver that swings the arcs upright.",
+ "params": [
+  {
+   "name": "dispersion",
+   "label": "Dispersion",
+   "min": 0,
+   "max": 2,
+   "default": 1
+  },
+  {
+   "name": "reach",
+   "label": "Straightening zone",
+   "min": 0.5,
+   "max": 2,
+   "default": 1
+  },
+  {
+   "name": "gamma",
+   "label": "Spectrogram gamma",
+   "min": 0.4,
+   "max": 1.5,
+   "default": 0.7
+  },
+  {
+   "name": "noise",
+   "label": "Noise floor",
+   "min": 0,
+   "max": 1,
+   "default": 0.5
+  },
+  {
+   "name": "profile",
+   "label": "Profile lane height",
+   "min": 0.15,
+   "max": 0.45,
+   "default": 0.3
+  },
+  {
+   "name": "streak",
+   "label": "Streak length",
+   "min": 0,
+   "max": 1,
+   "default": 0.5
+  },
+  {
+   "name": "colour",
+   "label": "Colour amount",
+   "min": 0,
+   "max": 1,
+   "default": 0.7
+  },
+  {
+   "name": "curve",
+   "label": "Curve (frequency ratio)",
+   "min": 1.5,
+   "max": 4,
+   "default": 2.2
+  }
+ ],
+ "textures": [
+  {
+   "name": "flag",
+   "size": [
+    1,
+    1
+   ],
+   "format": "rgba32f",
+   "pingpong": true
+  },
+  {
+   "name": "spx",
+   "size": [
+    4096,
+    128
+   ],
+   "format": "rgba16f",
+   "mip": true
+  },
+  {
+   "name": "col",
+   "size": [
+    4096,
+    1
+   ],
+   "format": "r16f",
+   "mip": true
+  }
+ ],
+ "passes": [
+  {
+   "type": "compute",
+   "fn": "prep",
+   "threads": "tex:spx",
+   "tex": [
+    "flag",
+    "spx"
+   ],
+   "settles": 2
+  },
+  {
+   "type": "compute",
+   "fn": "prepCol",
+   "threads": "tex:col",
+   "tex": [
+    "flag",
+    "spx",
+    "col"
+   ],
+   "settles": 2
+  },
+  {
+   "type": "mipmaps",
+   "tex": "spx",
+   "settles": 2
+  },
+  {
+   "type": "mipmaps",
+   "tex": "col",
+   "settles": 2
+  },
+  {
+   "type": "fragment",
+   "fn": "mark",
+   "target": "flag.next",
+   "tex": [
+    "flag",
+    "col"
+   ],
+   "settles": 2
+  },
+  {
+   "type": "fragment",
+   "fn": "image",
+   "target": "screen",
+   "tex": [
+    "spx",
+    "flag",
+    "col"
+   ]
+  }
+ ]
+}

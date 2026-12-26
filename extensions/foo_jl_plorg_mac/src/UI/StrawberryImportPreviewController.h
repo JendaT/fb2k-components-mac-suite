@@ -2,39 +2,23 @@
 //  StrawberryImportPreviewController.h
 //  foo_jl_plorg
 //
+//  The sheet with Strawberry's playlists (core/plorg/StrawberryPreview.h).
+//
 
 #import <Cocoa/Cocoa.h>
+
+#include "plorg/StrawberryPreview.h"
+
+#include <string>
+#include <vector>
 
 @class TreeNode;
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Represents a playlist item from Strawberry for preview
-@interface StrawberryPlaylistItem : NSObject
-@property (nonatomic, copy) NSString *name;
-@property (nonatomic, copy) NSString *uiPath;  // Folder path in Strawberry
-@property (nonatomic, assign) int64_t playlistId;
-@property (nonatomic, assign) NSInteger trackCount;
-@property (nonatomic, assign) BOOL isSelected;
-@property (nonatomic, strong, readonly) NSMutableArray<NSString *> *trackPaths;  // Cached track paths
-@end
-
-// Represents a folder in the preview tree
-@interface StrawberryPreviewFolder : NSObject
-@property (nonatomic, copy) NSString *name;
-@property (nonatomic, strong, readonly) NSMutableArray<NSObject *> *children;  // Elements are StrawberryPreviewFolder or StrawberryPlaylistItem only
-@property (nonatomic, assign) BOOL isExpanded;
-- (BOOL)isFolder;
-- (NSInteger)totalTrackCount;
-- (BOOL)hasSelectedItems;
-- (BOOL)allItemsSelected;
-- (void)setAllSelected:(BOOL)selected;
-@end
-
 @protocol StrawberryImportPreviewDelegate <NSObject>
-- (void)strawberryImportDidComplete:(NSArray<StrawberryPlaylistItem *> *)selectedPlaylists
+- (void)strawberryImportDidComplete:(const std::vector<jl::plorg::FoundPlaylist> &)selectedPlaylists
                        targetFolder:(nullable TreeNode *)targetFolder;
-- (void)strawberryImportDidCancel;
 @end
 
 @interface StrawberryImportPreviewController : NSWindowController <NSOutlineViewDataSource, NSOutlineViewDelegate>
@@ -42,7 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, weak, nullable) id<StrawberryImportPreviewDelegate> delegate;
 @property (nonatomic, strong, nullable) TreeNode *targetFolder;  // Where to import into plorg tree
 
-- (void)loadFromStrawberryDatabase;
+- (instancetype)initWithServices:(jl::plorg::StrawberryPreview::Services)services;
+- (void)loadDatabase:(const std::string &)path;  // once the sheet is open
 
 @end
 

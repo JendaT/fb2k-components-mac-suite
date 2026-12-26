@@ -22,7 +22,8 @@ struct HeaderCell {
 };
 struct HeaderPlan {                                                // painted in this order
     Rect background; std::optional<Rect> groupDivider;
-    std::vector<HeaderCell> cells; std::vector<Rect> dividers;
+    std::vector<HeaderCell> cells;                                 // without the dragged one
+    int firstDivider = 0; std::vector<Rect> dividers;              // of the columns from firstDivider on, the dragged one too: each right after its cell
     std::optional<Rect> dropMark;
     std::optional<HeaderCell> dragged; double draggedAlpha = 0.9; Rect draggedBorder;   // alpha: of its background only. The border is a line 1 wide along this rectangle
     Rect bottomLine;
@@ -45,16 +46,22 @@ public:
     // end nothing: they are what a resize brings. Every event may call this.
     void setState(HeaderState state);
     void setMetrics(HeaderMetrics metrics);
+    void columnsReplaced();                                        // for a host that ends the gesture even if the new columns look the same
     int columnAt(double x) const;                                  // half-open
     int handleAt(double x) const;                                  // closed interval; kGroupColumn first
     Rect rectOf(int column) const;
     void press(const PointerInput& p); void drag(const PointerInput& p); void release(const PointerInput& p);
+    // The press ends without a release, as when the window loses the pointer's capture. A resize ends where it is, and
+    // the host hears of its end: it has the widths already and stores them now. A column stays where it was.
+    void cancel();
     void hover(std::optional<Point> at);                           // nothing: the pointer left
+    void cursorWanted(Point at);                                   // the system asks anew: answers even if it's the same cursor
     HeaderPlan plan(Size bounds, double scale, const Rect& dirty, TextMeasurer& text) const;
 private:
     int count() const { return static_cast<int>(state_.columns.size()); }
     double left(int column) const;                                 // count() gives the end of the last one
     void show(Cursor c);
+    void endResize(Cursor c);
     void track(Point at);
     HeaderCell cell(int column, double x, bool highlighted, TextMeasurer& text) const;
 

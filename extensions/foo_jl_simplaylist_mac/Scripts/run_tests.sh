@@ -122,7 +122,7 @@ MAC_DEFINE=-DJL_OBJC_PREFIX=foo_jl_simplaylist
 MAC_LIB="$TEST_BUILD_DIR/libmac.a"
 echo "==> Compiling shared/mac..."
 mac_objects=()
-for source in MacBridge.mm MacClock.cpp MacExecutor.mm MacFiles.cpp; do
+for source in MacBridge.mm MacClock.cpp MacExecutor.mm MacFiles.cpp MacText.mm; do
     mac_kind=()
     [[ "$source" != *.mm ]] || mac_kind=(-x objective-c++ -fobjc-arc)
     core_cxx ${mac_kind[@]+"${mac_kind[@]}"} -std=gnu++20 -mmacosx-version-min=12.0 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \

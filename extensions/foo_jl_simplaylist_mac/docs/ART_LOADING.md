@@ -99,7 +99,7 @@ short side up. These images aren't for anything that keeps a cover's shape. The 
 308 is 308 x 256, from the store's 512 x 256, and only its long side is 1:1. A cover whose source is smaller than the size stays
 that small and is drawn up.
 
-- **A 1:1 draw needs a rect on whole device pixels.** `-artRectAtX:y:points:` puts the corner on the nearest device pixel,
+- **A 1:1 draw needs a rect on whole device pixels.** `artBox` (`core/simplaylist/ListGeometry.h`) puts the corner on the nearest device pixel,
   in the view's own coordinates, and makes the side a whole number of them. An odd gap in the group column centres a cover on half a
   point, which at 1x is half a pixel. Off a whole pixel, every pixel of a cover is resampled. A cover moves by at most half a device
   pixel for this. The layer's raster is the view's own and a scroll only moves it, so the rect doesn't depend on the scroll, and strips

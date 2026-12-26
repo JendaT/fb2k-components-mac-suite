@@ -127,7 +127,7 @@
 #import "IntakePrefsPage.h"
 #import "IntakePrefsSetup.h"
 
-#include "../Integration/IntakeConfig.h"
+#include "intake/fb2k/IntakeConfig.h"
 #include "../Integration/IntakeMounts.h"
 #include "../Integration/IntakeService.h"
 #include "../Integration/IntakeSetupFlow.h"

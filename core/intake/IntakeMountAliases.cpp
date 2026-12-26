@@ -125,12 +125,12 @@ std::shared_ptr<const MountAliases> MountAliases::build(const std::vector<MountE
     std::string mountKey;
     std::string aliasKey;
     for (const MountEntry &m : mounts) {
-        if (normalizePath(m.mountPoint, mountKey) != PathStatus::Ok) continue;
+        if (normalizePath(m.mountPoint, mountKey, path::Style::Posix) != PathStatus::Ok) continue;
         aliasKey.clear();
         if (m.fsType == "smbfs") {
             const std::string share = smbShareKey(m.source);
             if (!share.empty() &&
-                normalizePath(std::string(kSmbAliasPrefix) + share, aliasKey) != PathStatus::Ok) {
+                normalizePath(std::string(kSmbAliasPrefix) + share, aliasKey, path::Style::Posix) != PathStatus::Ok) {
                 aliasKey.clear();
             }
         }
@@ -172,7 +172,7 @@ std::shared_ptr<const MountAliases> MountAliases::build(const std::vector<MountE
             ignore(shareLinkStatusText(read.status));
             continue;
         }
-        if (normalizePath(read.linkPath, linkKey) != PathStatus::Ok) {
+        if (normalizePath(read.linkPath, linkKey, path::Style::Posix) != PathStatus::Ok) {
             ignore("not an absolute path");
             continue;
         }
@@ -200,7 +200,7 @@ std::shared_ptr<const MountAliases> MountAliases::build(const std::vector<MountE
             ignore("on a network volume");
             continue;
         }
-        if (normalizePath(read.rawTarget, targetNorm) != PathStatus::Ok) {
+        if (normalizePath(read.rawTarget, targetNorm, path::Style::Posix) != PathStatus::Ok) {
             ignore("its target is not an absolute path");
             continue;
         }

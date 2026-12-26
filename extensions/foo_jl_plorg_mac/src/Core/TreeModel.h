@@ -10,6 +10,8 @@
 #import <Foundation/Foundation.h>
 #import "TreeNode.h"
 
+#include "plorg/PlaylistTree.h"
+
 NS_ASSUME_NONNULL_BEGIN
 
 // Notification posted when tree structure changes
@@ -59,13 +61,8 @@ typedef NS_ENUM(NSInteger, TreeModelChangeType) {
 - (nullable NSString *)foobarNameForNode:(nullable TreeNode *)node;
 // Finds a tree node by its foobar2000 encoded name
 - (nullable TreeNode *)findPlaylistForFoobarName:(NSString *)foobarName;
-// Migration between plain and encoded names
-- (void)migrateToPathEncodedNames;
-- (void)migrateFromPathEncodedNames;
 // One-time repair for corrupted foobar names (from verifyEncodedNames double-encoding)
 - (void)repairCorruptedFoobarNames;
-// Count leaf names that would collide when migrating OFF
-- (NSInteger)countPathEncodingCollisions;
 // Migration generation counter (increments on batch rename operations)
 @property (nonatomic, assign) NSUInteger migrationGeneration;
 
@@ -84,8 +81,10 @@ typedef NS_ENUM(NSInteger, TreeModelChangeType) {
 // Persistence
 - (void)loadFromConfig;
 - (void)saveToConfig;
-- (NSString *)toYaml;  // Export tree as YAML
 
 @end
+
+// The tree itself. It lives as long as the model.
+JL_HIDDEN jl::plorg::PlaylistTree &treeOf(TreeModel *model);
 
 NS_ASSUME_NONNULL_END

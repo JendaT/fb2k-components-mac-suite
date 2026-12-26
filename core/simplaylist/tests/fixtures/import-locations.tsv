@@ -1,0 +1,72 @@
+# What an import gives the host for a URL and the name the URL is sorted by, from NSURL on macOS 27; (none) where there is
+# neither. Read by ImportPathsTests.cpp and the component's HostQuitTests.mm.
+file:///m/10%20b.flac	/m/10 b.flac	10 b.flac
+file:///m/A%20Folder/	/m/A Folder	A Folder
+file:///	/	/
+file:/m/one.mp3	/m/one.mp3	one.mp3
+file://localhost/m/one.mp3	/m/one.mp3	one.mp3
+file://server/share/one.mp3	/share/one.mp3	one.mp3
+file:///m/a%2Fb.mp3	/m/a%2Fb.mp3	a%2Fb.mp3
+file:///m/a%00b.mp3	/m/a%00b.mp3	a%00b.mp3
+file:///m/%C3%A9t%C3%A9.mp3	/m/\xC3\xA9t\xC3\xA9.mp3	\xC3\xA9t\xC3\xA9.mp3
+file:///m/%FF.mp3	(none)	(none)
+file:///m/x.mp3?q=1#f	/m/x.mp3	x.mp3
+file:///m//double//x.mp3	/m//double//x.mp3	x.mp3
+file:///m/../x.mp3	/m/../x.mp3	x.mp3
+file:x.mp3	(none)	(none)
+FILE:///m/upper.mp3	/m/upper.mp3	upper.mp3
+/m/plain.mp3	/m/plain.mp3	plain.mp3
+/m/with%20space.mp3	/m/with space.mp3	with space.mp3
+/m/with space.mp3	/m/with space.mp3	with space.mp3
+/m/folder/	/m/folder	folder
+/	/	/
+/m/x.mp3?q=1	/m/x.mp3	x.mp3
+//host/m/x.mp3	/m/x.mp3	x.mp3
+m/relative.mp3	m/relative.mp3	relative.mp3
+?q	?q	(none)
+https://example.com/a/b%20c.mp3?sig=a%2Fb&n=1#t	https://example.com/a/b%20c.mp3?sig=a%2Fb&n=1#t	b c.mp3
+https://example.com	https://example.com	
+https://example.com/	https://example.com/	/
+https://example.com/dir/	https://example.com/dir/	dir
+https://example.com/a b.mp3	https://example.com/a%20b.mp3	a b.mp3
+https://example.com/\xC3\xA9.mp3	https://example.com/%C3%A9.mp3	\xC3\xA9.mp3
+https://example.com/%C3%A9.mp3	https://example.com/%C3%A9.mp3	\xC3\xA9.mp3
+https://example.com/a%2Fb	https://example.com/a%2Fb	b
+https://user:pw@example.com:8080/x	https://user:pw@example.com:8080/x	x
+HTTPS://Example.COM/X	HTTPS://Example.COM/X	X
+https://\xC3\xA9xample.com/x	https://xn--xample-9ua.com/x	x
+http://[::1]/x.mp3	http://[::1]/x.mp3	x.mp3
+tidal://track/12345	tidal://track/12345	12345
+tidal://track/12345/	tidal://track/12345/	12345
+cloud:abc	cloud:abc	(none)
+mailto:someone@example.com	mailto:someone@example.com	(none)
+soundcloud://some-user/some-track	soundcloud://some-user/some-track	some-track
+mac-volume://A1/music/x.flac	mac-volume://A1/music/x.flac	x.flac
+100%	100%25	100%
+https://example.com/100%	https://example.com/100%25	100%
+https://example.com/a|b	https://example.com/a%7Cb	a|b
+https://exa mple.com/x	(none)	(none)
+:x	:x	(none)
+:/x	/x	x
+::x	::x	(none)
+://h/a.mp3	/a.mp3	a.mp3
+:%2Fb.mp3	:%2Fb.mp3	(none)
+x:	x:	(none)
+\xFF	(none)	(none)
+/m/a%2Fb.mp3	/m/a/b.mp3	b.mp3
+/m/%FF.mp3	/m/%FF.mp3	(none)
+/m//x.mp3	/m//x.mp3	x.mp3
+/m/x.mp3/	/m/x.mp3	x.mp3
+/m/x%	/m/x%	x%
+file://user@host:80/m/x.mp3	/m/x.mp3	x.mp3
+file:///m/a%5Cb.mp3	/m/a\\b.mp3	a\\b.mp3
+file:///m/x%	/m/x%	x%
+file:///C:/Music/x.mp3	/C:/Music/x.mp3	x.mp3
+file:///m/x.mp3/	/m/x.mp3	x.mp3
+file:///m/a:b.mp3	/m/a:b.mp3	a:b.mp3
+file://	(none)	(none)
+file:	(none)	(none)
+https://example.com/..	https://example.com/..	..
+https://example.com/a%FFb	https://example.com/a%FFb	(none)
+https://example.com/a%FFb/c	https://example.com/a%FFb/c	(none)
+https://example.com/a?b/c	https://example.com/a?b/c	a

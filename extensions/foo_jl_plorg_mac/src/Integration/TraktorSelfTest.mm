@@ -17,11 +17,14 @@
 #import "../Core/TreeModel.h"
 #import "LinkService.h"
 #include "../Core/MacDisk.h"
+#include "Bridge.h"
+#include "common/Text.h"
 #include "plorg/TraktorNml.h"
 #include "plorg/TraktorSync.h"
 
 #include <cstdio>
 #include <fstream>
+#include <optional>
 
 using namespace plorg_link;
 
@@ -37,6 +40,8 @@ NSString *logFolder() {
 NSString *triggerPath() {
     return [logFolder() stringByAppendingPathComponent:@"jl_plorg_traktor_selftest.run"];
 }
+
+NSString *textOrNil(const std::optional<std::string> &text) { return text ? jl::ns(*text) : nil; }
 
 int g_failures = 0;
 std::string g_collection;
@@ -74,14 +79,19 @@ void waitFor(NSString *what, double seconds, BOOL (^condition)(void), void (^the
 
 PlorgLinkService *service() { return [PlorgLinkService shared]; }
 
-PlorgLinkInfo *linkWithId(NSString *linkId) {
-    for (PlorgLinkInfo *link in service().links) if ([link.linkId isEqualToString:linkId]) return link;
-    return nil;
+std::optional<LinkInfo> linkWithId(const std::string &linkId) {
+    for (const LinkInfo &link : [service() links]) if (link.id == linkId) return link;
+    return std::nullopt;
 }
 
-NSString *describe(PlorgLinkInfo *link) {
+BOOL isLink(const std::string &linkId, LinkState state) {
+    const auto link = linkWithId(linkId);
+    return link && link->state == state;
+}
+
+NSString *describe(const std::optional<LinkInfo> &link) {
     static NSString *const names[] = {@"not checked", @"in sync", @"suggested", @"waiting", @"broken"};
-    return link ? [NSString stringWithFormat:@"%@ (%@)", names[link.state], link.sentence] : @"no link";
+    return link ? [NSString stringWithFormat:@"%@ (%@)", names[(int)link->state], jl::ns(link->sentence)] : @"no link";
 }
 
 t_size indexOf(NSString *name) {
@@ -129,9 +139,9 @@ void settings(BOOL on) {
 
 void finish(BOOL cleanUp) {
     if (cleanUp) {
-        for (PlorgLinkInfo *link in service().links) if (g_made[link.playlistGUID]) [service() unlink:link.linkId];
+        for (const LinkInfo &link : [service() links]) if (g_made[jl::ns(link.playlistId)]) playlistLinks().unlink(link.id);
         for (NSString *name in g_made.allValues) removePlaylist(name);
-        if (service().links.count == 0) settings(NO);
+        if ([service() links].empty()) settings(NO);
         else check(NO, @"links are left, the settings stay as they are");
         check(!service().active, @"links are off again");
     }
@@ -146,9 +156,9 @@ std::unique_ptr<NmlDocument> readCopy() {
     return doc;
 }
 
-StringList keysOf(NSString *uuid) {
+StringList keysOf(const std::string &uuid) {
     auto doc = readCopy();
-    const int node = doc ? doc->findPlaylist(uuid.UTF8String) : -1;
+    const int node = doc ? doc->findPlaylist(uuid) : -1;
     return node < 0 ? StringList() : doc->playlistKeys(node);
 }
 
@@ -163,69 +173,71 @@ BOOL writeCopy(const std::string &text) {
     return rename(temp.c_str(), g_collection.c_str()) == 0;
 }
 
-void collect(PlorgRemoteNode *node, NSMutableArray<PlorgRemoteNode *> *out, NSUInteger *total) {
+void collect(const RemoteNode &node, std::vector<RemoteNode> &out, size_t &total) {
     if (!node.isFolder) {
-        (*total)++;
-        if (!node.problem && node.trackCount >= 5 && node.trackCount <= 60) [out addObject:node];
+        total++;
+        if (!node.problem && node.trackCount >= 5 && node.trackCount <= 60) out.push_back(node);
     }
-    for (PlorgRemoteNode *child in node.children) collect(child, out, total);
+    for (const RemoteNode &child : node.children) collect(child, out, total);
 }
 
-void applyReview(NSString *linkId, void (^then)(PlorgLinkResult *result)) {
-    waitFor(@"a review is there", 30, ^BOOL { return linkWithId(linkId).state == PlorgLinkStateSuggested; }, ^(BOOL ok) {
-        PlorgLinkReview *review = nil;
-        for (PlorgLinkReview *r in service().reviews) if ([r.linkId isEqualToString:linkId]) review = r;
-        if (!ok || !review) { then(nil); return; }
-        PlorgLinkPreview *preview = [review previewForMode:LinkMode::Merge order:LinkOrder::Auto];
-        logLine([NSString stringWithFormat:@"     review: %@, %zu rows, notes: %@%@", preview.summary, (size_t)preview.rows.count,
-            [review.notes componentsJoinedByString:@" "], preview.orderConflict ? @", order conflict" : @""]);
-        [service() apply:@[[PlorgLinkChoice choiceWithReview:review mode:LinkMode::Merge order:LinkOrder::Auto]]
-              completion:^(NSArray<PlorgLinkResult *> *results) { then(results.firstObject); }];
+void applyReview(std::string linkId, void (^then)(BOOL done, NSString *message)) {
+    waitFor(@"a review is there", 30, ^BOOL { return isLink(linkId, LinkState::Suggested); }, ^(BOOL ok) {
+        LinkReviewPtr review;
+        for (const LinkReviewPtr &r : playlistLinks().reviews()) if (r->linkId == linkId) review = r;
+        if (!ok || !review) { then(NO, nil); return; }
+        const LinkPreview preview = review->preview(LinkMode::Merge, LinkOrder::Auto);
+        logLine([NSString stringWithFormat:@"     review: %@, %zu rows, notes: %@%@", jl::ns(preview.summary), preview.lines->size(),
+            jl::ns(jl::text::join(review->notes, " ")), preview.orderConflict ? @", order conflict" : @""]);
+        playlistLinks().apply({{review, LinkMode::Merge, LinkOrder::Auto}}, [then](const std::vector<LinkResult> &results) {
+            if (results.empty()) then(NO, nil);
+            else then(results.front().outcome == LinkOutcome::Done, jl::ns(results.front().message));
+        });
     });
 }
 
 // --- Phase 1 ---------------------------------------------------------------------
 
-void partThree(NSString *hubA, NSString *linkA, NSString *hubB);
+void partThree(NSString *hubA, std::string linkA, NSString *hubB);
 
 // Traktor changes its side: drops the last track.
-void partTwo(NSString *hubA, NSString *linkA, PlorgRemoteNode *remoteA, NSString *hubB) {
+void partTwo(NSString *hubA, std::string linkA, RemoteNode remoteA, NSString *hubB) {
     StringList keys = keysOf(remoteA.remoteId);
     keys.pop_back();
     NmlEdit edit;
-    edit.playlistKeys[remoteA.remoteId.UTF8String] = keys;
+    edit.playlistKeys[remoteA.remoteId] = keys;
     std::string text, err;
     {
         auto doc = readCopy();
         if (!doc || !applyEdit(*doc, edit, text, err) || !writeCopy(text)) { check(NO, @"changing the copy"); finish(YES); return; }
     }
     const t_size before = countIn(hubA);
-    [service() checkNow];
-    applyReview(linkA, ^(PlorgLinkResult *result) {
-        check(result && result.outcome == PlorgLinkOutcomeDone, [NSString stringWithFormat:@"Traktor's change is taken over: %@", result.message]);
+    playlistLinks().checkNow();
+    applyReview(linkA, ^(BOOL done, NSString *message) {
+        check(done, [NSString stringWithFormat:@"Traktor's change is taken over: %@", message]);
         check(countIn(hubA) == before - 1, @"the track is gone here too");
-        check(linkWithId(linkA).state == PlorgLinkStateInSync, [@"link A is " stringByAppendingString:describe(linkWithId(linkA))]);
+        check(isLink(linkA, LinkState::InSync), [@"link A is " stringByAppendingString:describe(linkWithId(linkA))]);
         partThree(hubA, linkA, hubB);
     });
 }
 
 // A playlist that is new to Traktor, in a new folder.
-void partThree(NSString *hubA, NSString *linkA, NSString *hubB) {
-    NSString *why = [service() linkPlaylist:hubB toNewPlaylist:@"plorg self-test" inFolder:@[@"plorg self-test folder"]];
-    PlorgLinkInfo *link = [service() linkForPlaylist:hubB];
-    if (!check(!why && link, [NSString stringWithFormat:@"link to a new playlist %@", why ?: @""])) { finish(YES); return; }
-    NSString *linkB = link.linkId, *uuid = link.remoteId;
-    applyReview(linkB, ^(PlorgLinkResult *result) {
-        check(result && result.outcome == PlorgLinkOutcomeDone, [NSString stringWithFormat:@"the new playlist is written: %@", result.message]);
+void partThree(NSString *hubA, std::string linkA, NSString *hubB) {
+    NSString *why = textOrNil(playlistLinks().linkToNew(jl::str(hubB), "plorg self-test", {"plorg self-test folder"}));
+    const auto link = [service() linkForPlaylist:hubB];
+    if (!check(!why && link.has_value(), [NSString stringWithFormat:@"link to a new playlist %@", why ?: @""])) { finish(YES); return; }
+    const std::string linkB = link->id, uuid = link->remoteId;
+    applyReview(linkB, ^(BOOL done, NSString *message) {
+        check(done, [NSString stringWithFormat:@"the new playlist is written: %@", message]);
         auto doc = readCopy();
-        const int node = doc ? doc->findPlaylist(uuid.UTF8String) : -1;
+        const int node = doc ? doc->findPlaylist(uuid) : -1;
         if (check(node >= 0, @"it is in the collection")) {
             const NmlNode &n = doc->nodes()[(size_t)node], &folder = doc->nodes()[(size_t)n.parent];
             check(n.name == "plorg self-test" && folder.name == "plorg self-test folder", @"in its folder");
             check(n.entryCount == countIn(hubB), @"with all tracks");
         }
-        [service() unlink:linkB];
-        check(service().links.count == 1 && indexOf(hubB) != pfc_infinite, @"unlinking leaves the playlist");
+        playlistLinks().unlink(linkB);
+        check([service() links].size() == 1 && indexOf(hubB) != pfc_infinite, @"unlinking leaves the playlist");
         removePlaylist(hubB);
         [[NSString stringWithFormat:@"2\n%s\n%@\n", g_collection.c_str(), hubA] writeToFile:triggerPath() atomically:YES
                                                                                   encoding:NSUTF8StringEncoding error:nil];
@@ -234,12 +246,13 @@ void partThree(NSString *hubA, NSString *linkA, NSString *hubB) {
     });
 }
 
-void partOne(PlorgRemoteNode *remoteA, NSString *hubB) {
-    [service() importTraktorPlaylist:remoteA toFolder:@[] linked:YES completion:^(NSString *name, NSString *message) {
+void partOne(RemoteNode remoteA, NSString *hubB) {
+    playlistLinks().import(remoteA, {}, true, [remoteA, hubB](const std::optional<std::string> &newName, const std::string &problem) {
+        NSString *name = textOrNil(newName), *message = jl::ns(problem);
         if (name) remember(name);
-        PlorgLinkInfo *link = name ? [service() linkForPlaylist:name] : nil;
-        if (!check(link != nil, [NSString stringWithFormat:@"import and link: %@", message])) { finish(YES); return; }
-        check(link.state == PlorgLinkStateInSync, [@"link A is " stringByAppendingString:describe(link)]);
+        const auto link = name ? [service() linkForPlaylist:name] : std::nullopt;
+        if (!check(link.has_value(), [NSString stringWithFormat:@"import and link: %@", message])) { finish(YES); return; }
+        check(link->state == LinkState::InSync, [@"link A is " stringByAppendingString:describe(link)]);
 
         StringList wanted = keysOf(remoteA.remoteId);
         check(wanted.size() == countIn(name), @"as many tracks on both sides");
@@ -253,36 +266,37 @@ void partOne(PlorgRemoteNode *remoteA, NSString *hubB) {
         std::vector<t_size> order;
         for (t_size i = pm->playlist_get_item_count(index); i-- > 0;) order.push_back(i);
         pm->playlist_reorder_items(index, order.data(), order.size());
-        NSString *linkA = link.linkId;
-        check(linkWithId(linkA).state == PlorgLinkStateWaiting, [@"after an edit link A is " stringByAppendingString:describe(linkWithId(linkA))]);
+        const std::string linkA = link->id;
+        check(isLink(linkA, LinkState::Waiting), [@"after an edit link A is " stringByAppendingString:describe(linkWithId(linkA))]);
         NSDate *start = [NSDate date];
-        waitFor(@"the edit is written by itself", 75, ^BOOL { return linkWithId(linkA).state == PlorgLinkStateInSync; }, ^(BOOL ok) {
+        waitFor(@"the edit is written by itself", 75, ^BOOL { return isLink(linkA, LinkState::InSync); }, ^(BOOL ok) {
             logLine([NSString stringWithFormat:@"     after %.0f s", -start.timeIntervalSinceNow]);
             check(ok && keysOf(remoteA.remoteId) == wanted, @"Traktor's playlist holds the same, in the same order");
-            check(linkWithId(linkA).state == PlorgLinkStateInSync, @"and it stays in sync");
+            check(isLink(linkA, LinkState::InSync), @"and it stays in sync");
             if (ok) partTwo(name, linkA, remoteA, hubB);
             else finish(YES);
         });
-    }];
+    });
 }
 
 // Finds a Traktor playlist all of whose tracks are here.
-void tryImport(NSArray<PlorgRemoteNode *> *candidates, NSUInteger at) {
-    if (at >= candidates.count || at >= 40) { check(NO, @"no playlist with all tracks here"); finish(YES); return; }
-    PlorgRemoteNode *node = candidates[at];
+void tryImport(std::shared_ptr<const std::vector<RemoteNode>> candidates, size_t at) {
+    if (at >= candidates->size() || at >= 40) { check(NO, @"no playlist with all tracks here"); finish(YES); return; }
     NSDate *start = [NSDate date];
-    [service() importTraktorPlaylist:node toFolder:@[] linked:NO completion:^(NSString *name, NSString *message) {
-        logLine([NSString stringWithFormat:@"     import %zu: %zu tracks, %.2f s, %@", (size_t)at, (size_t)node.trackCount,
-            -start.timeIntervalSinceNow, message.length ? message : @"all found"]);
+    playlistLinks().import((*candidates)[at], {}, false, [=](const std::optional<std::string> &newName, const std::string &problem) {
+        const RemoteNode &node = (*candidates)[at];
+        NSString *name = textOrNil(newName);
+        logLine([NSString stringWithFormat:@"     import %zu: %zu tracks, %.2f s, %@", at, node.trackCount,
+            -start.timeIntervalSinceNow, problem.empty() ? @"all found" : jl::ns(problem)]);
         if (name) remember(name);
-        if (name && message.length == 0) { partOne(node, name); return; }
+        if (name && problem.empty()) { partOne(node, name); return; }
         if (name) removePlaylist(name);
         after(0.05, ^{ tryImport(candidates, at + 1); });
-    }];
+    });
 }
 
 void phaseOne() {
-    if (service().links.count > 0 || plorg_config::getConfigBool(plorg_config::kTraktorEnabled, false) ||
+    if (![service() links].empty() || plorg_config::getConfigBool(plorg_config::kTraktorEnabled, false) ||
         plorg_config::getConfigString(plorg_config::kTraktorCollection, "").length > 0) {
         logLine(@"SKIP links are in use already");
         return;
@@ -294,45 +308,46 @@ void phaseOne() {
     waitFor(@"the Media Library is loaded", 180, ^BOOL { return library.is_empty() || library->is_initialized(); }, ^(BOOL ok) {
         if (!ok) { finish(YES); return; }
         NSDate *start = [NSDate date];
-        [service() loadTraktorTree:^(PlorgRemoteNode *root, NSString *error) {
-            NSMutableArray<PlorgRemoteNode *> *candidates = [NSMutableArray array];
-            NSUInteger total = 0;
-            if (root) collect(root, candidates, &total);
-            check(total > 0, [NSString stringWithFormat:@"tree: %zu playlists, %.2f s %@", (size_t)total, -start.timeIntervalSinceNow, error ?: @""]);
+        playlistLinks().loadRemote([start](std::shared_ptr<const RemoteNode> root, const std::optional<std::string> &error) {
+            const auto candidates = std::make_shared<std::vector<RemoteNode>>();
+            size_t total = 0;
+            if (root) collect(*root, *candidates, total);
+            check(total > 0, [NSString stringWithFormat:@"tree: %zu playlists, %.2f s %@", total, -start.timeIntervalSinceNow, jl::ns(error.value_or(""))]);
             logLine([@"     " stringByAppendingString:service().statusText]);
-            std::vector<FolderRule> saved;
-            check(![service() getSavedFolderRules:saved], @"no saved folder rules");
-            [service() suggestFolderRules:^(std::vector<FolderRule> rules, NSString *problem) {
-                check(!problem && !rules.empty(), [NSString stringWithFormat:@"%zu folder rules suggested %@", rules.size(), problem ?: @""]);
+            check(!playlistLinks().savedRules(), @"no saved folder rules");
+            playlistLinks().suggestRules([candidates](const std::vector<FolderRule> &rules, const std::optional<std::string> &problem) {
+                check(!problem && !rules.empty(), [NSString stringWithFormat:@"%zu folder rules suggested %@", rules.size(), jl::ns(problem.value_or(""))]);
                 tryImport(candidates, 0);
-            }];
-        }];
+            });
+        });
     });
 }
 
 // --- Phase 2 ----------------------------------------------------------------------
 
 void phaseTwo(NSString *hubA) {
-    if (!check(service().links.count == 1, @"the link is still there")) { finish(NO); return; }
-    PlorgLinkInfo *link = service().links.firstObject;
-    NSString *linkA = link.linkId;
-    g_made[link.playlistGUID] = hubA;
-    check([link.playlistName isEqualToString:hubA], @"with its playlist");
-    waitFor(@"it is in sync after the restart", 180, ^BOOL { return linkWithId(linkA).state == PlorgLinkStateInSync; }, ^(BOOL ok) {
+    if (!check([service() links].size() == 1, @"the link is still there")) { finish(NO); return; }
+    const LinkInfo link = [service() links].front();
+    const std::string linkA = link.id;
+    NSString *playlistId = jl::ns(link.playlistId);
+    g_made[playlistId] = hubA;
+    check(link.playlistName == jl::str(hubA), @"with its playlist");
+    waitFor(@"it is in sync after the restart", 180, ^BOOL { return isLink(linkA, LinkState::InSync); }, ^(BOOL ok) {
         logLine([@"     link A is " stringByAppendingString:describe(linkWithId(linkA))]);
-        check(service().reviews.count == 0, @"nothing to review");
+        check(playlistLinks().reviews().empty(), @"nothing to review");
         const t_size index = indexOf(hubA);
         if (!check(ok && index != pfc_infinite, @"the playlist is there")) { finish(YES); return; }
         auto pm = playlist_manager::get();
         NSString *other = [hubA stringByAppendingString:@" renamed"];
         pm->playlist_rename(index, other.UTF8String, strlen(other.UTF8String));
-        g_made[link.playlistGUID] = other;
+        g_made[playlistId] = other;
         after(1, ^{
-            check([linkWithId(linkA).playlistName isEqualToString:other], @"the link follows a rename");
+            const auto renamed = linkWithId(linkA);
+            check(renamed && renamed->playlistName == jl::str(other), @"the link follows a rename");
             removePlaylist(other);
             after(1, ^{
-                check(linkWithId(linkA).state == PlorgLinkStateBroken, [@"without its playlist it is " stringByAppendingString:describe(linkWithId(linkA))]);
-                [service() unlink:linkA];
+                check(isLink(linkA, LinkState::Broken), [@"without its playlist it is " stringByAppendingString:describe(linkWithId(linkA))]);
+                playlistLinks().unlink(linkA);
                 finish(YES);
             });
         });

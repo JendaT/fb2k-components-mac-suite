@@ -295,7 +295,7 @@ a real group checks `isGroupDetected:`:
 
 | What | With an estimated group |
 |---|---|
-| Header row (`drawSparseHeaderRow:`) | A blank band: no text, time, badge or line |
+| Header row (`RowPaintPlan.cpp`) | A blank band: no text, time, badge or line |
 | Art loop (`drawAlbumArtInRect:`), style 3's text | Skipped, so no look-up and no placeholder |
 | Art plan (`prepareArtForDraw`, `-prepareArtForGroupRange:`) | Only the detected part of what's in reach. See `docs/ART_LOADING.md` |
 | Click on a header or the art column (`mouseDown:`) | Not a group click. The normal click takes a track and ignores any other row |

@@ -14,12 +14,12 @@
 #define PLORG_VERSION_INT 152
 
 // Waveform Seekbar
-#define WAVEFORM_VERSION "2.1.1"
-#define WAVEFORM_VERSION_INT 211
+#define WAVEFORM_VERSION "2.3.0"
+#define WAVEFORM_VERSION_INT 230
 
 // Last.fm Scrobbler
-#define SCROBBLE_VERSION "1.4.1"
-#define SCROBBLE_VERSION_INT 141
+#define SCROBBLE_VERSION "1.5.0"
+#define SCROBBLE_VERSION_INT 150
 
 // Album Art (Extended)
 #define ALBUMART_VERSION "1.2.0"

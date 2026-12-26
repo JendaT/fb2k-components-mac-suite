@@ -42,6 +42,9 @@ inline constexpr BoolSetting kStreakDisplay{"foo_scrobble.streak_display_enabled
 inline constexpr IntSetting kStreakCacheDuration{"foo_scrobble.streak_cache_duration", 3600};   // seconds
 inline constexpr IntSetting kStreakRequestInterval{"foo_scrobble.streak_request_interval", 5};  // seconds
 
+/// Of these an open widget is told
+inline constexpr const char* kShownAtOnce[] = {kDisplayStyle.key, kGlassBackground.key, kBackgroundColor.key, kStreakDisplay.key};
+
 } // namespace Settings
 
 class ScrobbleSettings {
@@ -54,6 +57,8 @@ public:
     void set(const BoolSetting& s, bool v) { store_->setBool(s.key, v); }
     void set(const IntSetting& s, std::int64_t v) { store_->setInt(s.key, v); }
     void set(const TextSetting& s, const std::string& v) { store_->setString(s.key, v); }
+
+    SettingsStore& store() const { return *store_; }
 
 private:
     std::shared_ptr<SettingsStore> store_;

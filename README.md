@@ -12,7 +12,7 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 |-----------|-------------|---------|------|
 | [SimPlaylist](#simplaylist) | Lightweight playlist viewer with album art and grouping | 2.0.1 | [📖](docs/simplaylist.md) |
 | [Playlist Organizer](#playlist-organizer) | Tree-based playlist management | 1.5.2 | [📖](docs/plorg.md) |
-| [Waveform Seekbar](#waveform-seekbar) | Waveform seekbar with loudness analysis | 2.1.1 | [📖](docs/waveform.md) |
+| [Waveform Seekbar](#waveform-seekbar) | Waveform seekbar with loudness analysis | 2.3.0 | [📖](docs/waveform.md) |
 | [Spectrum Analyzer](#spectrum-analyzer) | Real-time frequency spectrum with bars or curve display | 1.1.2 | [📖](docs/spectrum.md) |
 | [Vectorscope](#vectorscope) | Stereo goniometer with afterglow and phase correlation meter | 1.1.2 | [📖](docs/vectorscope.md) |
 | [Spectrogram](#spectrogram) | Scrolling spectrogram with sharp bass lines and transients | 0.1.1 | [📖](docs/spectrogram.md) |
@@ -20,11 +20,11 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 | [BPM Analyzer](#bpm-analyzer) | Tempo analysis and BPM tagging, with TIDAL lookup | 0.1.0 | [📖](docs/bpm.md) |
 | [Album Art (Extended)](#album-art-extended) | Multi-type album art viewer with selection support | 1.2.0 | [📖](docs/albumart.md) |
 | [Queue Manager](#queue-manager) | Visual playback queue management | 1.2.1 | [📖](docs/queuemanager.md) |
-| [Last.fm Scrobbler](#lastfm-scrobbler) | Last.fm integration and scrobbling | 1.4.1 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#scrobble) |
+| [Last.fm Scrobbler](#lastfm-scrobbler) | Scrobbles to Last.fm, ListenBrainz, Libre.fm and more, with a Last.fm stats widget | 1.5.0 | [📖](docs/scrobbler.md) |
 | [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#effects_dsp) |
 | [Playback Controls](extensions/foo_jl_playback_controls_ext/README.md) | Transport buttons, volume and track info in one panel | 0.2.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#playback-controls) |
+| [LAN Remote](#lan-remote) | Phone web remote: playback, playlists and fine dB volume over your local network | 0.1.0 | [Guide](docs/remote.md) |
 | [JL Shell](extensions/foo_jl_shell_mac/README.md) | Experimental: one window hosting JL components in a fixed sidebar, pages and inspector layout | 0.2.2 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#shell) |
-| [LAN Remote](#lan-remote) | Phone web remote: playback, playlists and fine dB volume over your local network | 0.1.0 | [📖](docs/remote.md) |
 
 ---
 
@@ -74,8 +74,23 @@ Waveform seekbar with per-track loudness analysis. This one was my favorite, a n
 |----------|----------|
 | ![Waveform Seekbar in the Layered style with Split channels, the hover readout and the loudness summary](docs/images/waveform-layered-split.png)<br>![Waveform Seekbar in the Two-tone style (P31 green) with Split channels](docs/images/waveform-twotone-split.png)<br>![Waveform Seekbar in the Glow style with Split channels](docs/images/waveform-glow-split.png)<br>![Waveform Seekbar in the Heat style with Split channels](docs/images/waveform-heat-split.png)<br>![Waveform Seekbar in the Classic Solid style](docs/images/waveform-classic-solid.png) | ![Waveform Settings](docs/images/waveform-settings-v3.png) |
 
+**GPU designs** (7 of 24):
+
+| | |
+|---|---|
+| Canyon Sun<br>(Light) | ![Canyon Sun](docs/images/waveform-designs/canyon-sun.webp) |
+| Towfish<br>(Signal) | ![Towfish](docs/images/waveform-designs/towfish.webp) |
+| Hysteresis<br>(Matter) | ![Hysteresis](docs/images/waveform-designs/hysteresis.webp) |
+| Light Cone<br>(Structure) | ![Light Cone](docs/images/waveform-designs/light-cone.webp) |
+| One Wind<br>(Arcade) | ![One Wind](docs/images/waveform-designs/one-wind.webp) |
+| Raked Ink<br>(Craft) | ![Raked Ink](docs/images/waveform-designs/raked-ink.webp) |
+| Daybreak<br>(Cosmos) | ![Daybreak](docs/images/waveform-designs/daybreak.webp) |
+
+[All 24 designs](docs/waveform.md#gpu-designs)
+
 **Features:**
 - Layered style: peak envelope around a momentary loudness body on a dBFS axis, tinted by the spectral balance
+- 24 animated GPU designs in seven categories, each with its own settings; High or Normal quality
 - Simple (Two-tone, Glow, Heat) and Classic (Heat map, Rainbow, Solid) styles; stereo, mono or split (L up, R down)
 - Hover readout (LUFS-S, peak, crest, correlation, Lo/Mid/Hi) and click-to-seek
 - Loudness summary: integrated, LRA, true peak, PLR, clip count; clip markers
@@ -224,16 +239,19 @@ Visual playback queue manager - functionality that exists in Windows foobar2000 
 
 ### Last.fm Scrobbler
 
-Last.fm integration for scrobbling and now-playing updates. An absolute necesity for us, who celebrated 20 years of last.fm scrobbling this year.
+Scrobbles what you play to Last.fm and other services, any number at once. An absolute necessity for us, who celebrated 20 years of last.fm scrobbling this year.
 
 ![Last.fm Scrobbler Settings](docs/images/scrobbler-settings.png)
 
 **Features:**
+- Last.fm, Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito and Pleroma, plus other GNU FM and ListenBrainz servers
 - Automatic track scrobbling after 50% or 4 minutes
 - Now Playing notifications
-- Browser-based Last.fm authentication
-- Offline queue with automatic retry
-- Library-only and dynamic source filtering
+- A separate offline queue for each service, with automatic retry
+- Tokens and sessions stored in the macOS Keychain
+- Optional stats widget: Last.fm charts, recent tracks, listening streak and a slideshow
+
+📖 **[Full Documentation](docs/scrobbler.md)**
 
 ---
 
@@ -262,9 +280,10 @@ Control foobar2000 from your phone's browser. The component runs a small web ser
 **Features:**
 - Now playing (title, artist, album) with a progress bar; tap it to seek
 - Play/pause, stop, previous and next
-- Fine volume control in dB: a slider over an adjustable range, and −/+ buttons with a selectable step (0.1 to 2 dB) that repeat when held
+- Fine volume control in dB: a slider that follows perceived loudness over an adjustable range, and −/+ buttons with a selectable step (0.1 to 2 dB) that repeat when held
 - Volume ceiling: + never goes above the slider's top, so a quiet setting can't jump loud by accident
 - The playing playlist under the controls: tap a track to play it
+- Current List: the whole playing playlist, opened at the playing track, with a drag handle for long lists
 - Playlist browser: all playlists, their tracks, tap to play; the playing one is highlighted
 - Playlist Organizer folders, from its path-encoded playlist names
 - Themes: System, Dark, Light, High contrast, plus Dim and Red for use at night

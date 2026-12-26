@@ -413,6 +413,35 @@ void testRowsTextFitsTheRect() {
     CHECK_EQ(host.source.rowsAsked.count, (NSUInteger)0, "the same rows again come from the cache");
 }
 
+// With no headers a rule from the text to 8 points short of the right edge parts an album from the one above it: none over the
+// first, beside the cover, above a selected track or between estimated groups.
+void testRuleBetweenAlbums() {
+    g_context = "a rule between albums";
+    const RGBA background = resolved([NSColor controlBackgroundColor], kLight);
+    const auto ink = [&](const Bitmap &bitmap, const HostedView &host, NSInteger index, CGFloat x0, CGFloat x1) {
+        const CGFloat y = NSMinY(trackRect(host, index));
+        return inkCount(bitmap, x0, y, x1, y + 1, background, 2);
+    };
+    HostedView host = rowsView(rowsSettings(0), rawGrouped());
+    [host.view selectAndFocusPlaylistIndex:12];
+    const Bitmap bitmap = drawSlice(host.view, host.view.bounds, kLight);
+    CHECK_EQ(ink(bitmap, host, 5, kTextX, 392), 392 - (int)kTextX, "the whole rule over the second album's first track");
+    CHECK_EQ(ink(bitmap, host, 5, 0, kTextX) + ink(bitmap, host, 5, 392, 400), 0, "and nothing beside it");
+    CHECK_EQ(inkCount(bitmap, kTextX, NSMinY(trackRect(host, 5)) + 1, 392, NSMinY(trackRect(host, 5)) + 2, background, 2), 0,
+             "one point thick");
+    CHECK_EQ(ink(bitmap, host, 0, 0, 400), 0, "none over the first album");
+    CHECK_EQ(ink(bitmap, host, 6, 0, 400), 0, "nor inside one");
+    [host.view selectAndFocusPlaylistIndex:0];
+    const Bitmap other = drawSlice(host.view, host.view.bounds, kLight);
+    CHECK_EQ(ink(other, host, 12, kTextX, 392), 392 - (int)kTextX, "a selected track's comes back when it isn't");
+    CHECK(sameRGB(bitmap.at(392 - 1, NSMinY(trackRect(host, 12))), bitmap.at(394, NSMinY(trackRect(host, 12))), 2),
+          "and is hidden while it is");
+    HostedView window = rowsView(rowsSettings(0), rawWindow(), 8);
+    const Bitmap estimated = drawSlice(window.view, window.view.bounds, kLight);
+    CHECK(ink(estimated, window, 20, kTextX, 392) > 300, "a detected album has it");
+    CHECK_EQ(ink(estimated, window, 24, 0, 400) + ink(estimated, window, 8, 0, 400), 0, "an estimated one none");
+}
+
 // Light headers are 28 points at display size 1 (25 and 32 at the other two), with the header's text and a rule along
 // the top of every one but the first; with none the first track's row starts at 0.
 void testHeaderGeometry() {
@@ -1129,6 +1158,7 @@ int main() {
         testArtAskedAtGroupStarts();
         testTextBands();
         testRowsTextFitsTheRect();
+        testRuleBetweenAlbums();
         testHeaderGeometry();
         testSelectionFromZero();
         testEcho();

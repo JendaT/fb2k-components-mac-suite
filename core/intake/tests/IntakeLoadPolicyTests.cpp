@@ -90,7 +90,7 @@ static IntakeRecord record(const std::string &id, const std::string &rootPath,
     IntakeRecord r;
     r.id = id;
     r.rootPath = rootPath;
-    normalizePath(rootPath, r.rootKey);
+    normalizePath(rootPath, r.rootKey, kPosix);
     r.status = status;
     return r;
 }

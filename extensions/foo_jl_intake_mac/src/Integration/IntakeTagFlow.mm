@@ -11,7 +11,7 @@
 #include "IntakeActivityHub.h"
 #include "IntakeDecoratorProvider.h"
 #include "IntakeMounts.h"
-#include "IntakeNativePath.h"
+#include "intake/fb2k/IntakeNativePath.h"
 #include "IntakeService.h"
 
 #include "intake/IntakeActivity.h"
@@ -23,7 +23,10 @@
 #include "../Core/IntakeTagChoicesFiles.h"
 #include "intake/IntakeTagFlowRules.h"
 #include "intake/IntakeTagReread.h"
-#include "../Core/IntakeTagWriteRun.h"
+#include "../Core/IntakeCliMac.h"
+#include "../Core/IntakeRunFiles.h"
+#include "../Core/IntakeRunProcesses.h"
+#include "intake/IntakeTagWriteRun.h"
 #include "intake/IntakeView.h"
 #include "../UI/IntakeTagSession.h"
 
@@ -63,7 +66,7 @@ struct RunningWrite {
     std::string releaseDir;               // CLI namespace
     std::vector<std::string> trackPaths;  // relative; empty for an adopted run
     std::string choicesPath;
-    pid_t pid = 0;
+    std::int64_t pid = 0;
     bool stuck = false;  // past its 30 min deadline
     std::shared_ptr<ProcessExitWatch> watch;  // adopted runs
     std::function<bool(const TagWriteOutcome &)> done;  // own writes: the session's
@@ -299,7 +302,7 @@ void armStuckTimer(uint64_t serial) {
         FlowState &f = flow();
         if (f.stopped || !f.write || f.write->serial != serial) return;
         f.write->stuck = true;
-        logInfo(tagWriteStuckLine(f.write->label, f.write->pid));
+        logInfo(tagWriteStuckLine(f.write->label, static_cast<int>(f.write->pid)));
     });
 }
 
@@ -351,7 +354,7 @@ std::string startWrite(const TagWriteJob &job, std::function<bool(const TagWrite
     const TagWriteForm form = job.form;
     const std::string label = job.label;
     TagWriteRunHandlers handlers;
-    handlers.spawned = [serial](pid_t pid, bool written, const std::string &error) {
+    handlers.spawned = [serial](std::int64_t pid, bool written, const std::string &error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             FlowState &st = flow();
             if (st.write && st.write->serial == serial) st.write->pid = pid;
@@ -384,8 +387,8 @@ std::string startWrite(const TagWriteJob &job, std::function<bool(const TagWrite
     auto sharedHandlers = std::make_shared<TagWriteRunHandlers>(std::move(handlers));
     dispatch_async(flowQueue(), ^{
         std::string refusal;
-        if (startTagWriteRun(actionsRunner(), *sharedConfig, *sharedRequest, *sharedSpec, flowQueue(),
-                             *sharedHandlers, refusal)) {
+        if (startTagWriteRun(actionsRunner(), cliHostOnMac(), runFilesOnDisk(), *sharedConfig, *sharedRequest,
+                             *sharedSpec, laneOn(flowQueue()), *sharedHandlers, refusal)) {
             return;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -445,7 +448,8 @@ void watchAdopted(RunningWrite &w, const RunFile &file) {
     const std::string stem = w.stem;
     const TagWriteForm form = w.form;
     const std::string label = w.label;
-    w.watch = std::make_shared<ProcessExitWatch>(file.pid, file.start, flowQueue(), [serial, dir, stem, form, label]() {
+    w.watch = std::make_shared<ProcessExitWatch>(static_cast<pid_t>(file.pid), file.start, flowQueue(),
+                                                [serial, dir, stem, form, label]() {
         std::string text, error;
         if (!readRunOutput(dir, runOutputName(stem), text, error)) text.clear();
         auto outcome = std::make_shared<TagWriteOutcome>(outcomeFor(form, parseDetachedOutput(text, error), label));

@@ -7,12 +7,15 @@
 
 #import "SimPlaylistRoleBand.h"
 #import "PreferencesMenu.h"
+#include "../../../../shared/mac/Bridge.h"
+#include "../../../../shared/mac/Services.h"
+#include "simplaylist/RoleBandPlan.h"
 
-// The text's inset from the left edge, and the button's from the right; the gap between the text's end and the button.
-static const CGFloat kBandInset = 8;
+using jl::cg, jl::rect, jl::size;
 
 @implementation SimPlaylistRoleBand {
     NSButton *_button;
+    std::shared_ptr<jl::TextMeasurer> _measurer;
     void (^_buttonAction)(void);
 }
 
@@ -20,6 +23,7 @@ static const CGFloat kBandInset = 8;
     self = [super initWithFrame:frame];
     if (self) {
         _text = @"";
+        _measurer = jl::makeTextMeasurer();
         // Always at its root's top: a host's resize keeps it there and gives it the width (SimPlaylistLayoutPanelStack).
         self.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
         _headerSize = fb2k_ui::SizeVariant::Normal;
@@ -110,14 +114,10 @@ static const CGFloat kBandInset = 8;
     [self placeButton];
 }
 
-// At the right end, centred in the height.
 - (void)placeButton {
     if (_button.hidden) return;
     [_button sizeToFit];
-    NSRect frame = _button.frame;
-    frame.origin.x = NSWidth(self.bounds) - kBandInset - NSWidth(frame);
-    frame.origin.y = floor((NSHeight(self.bounds) - NSHeight(frame)) / 2);
-    _button.frame = frame;
+    _button.frame = cg(jl::simplaylist::roleBandButton(size(self.bounds.size), size(_button.frame.size)));
 }
 
 // The column header's background, its top highlight and its bottom line, then the text from the left, up to the button.
@@ -135,35 +135,32 @@ static const CGFloat kBandInset = 8;
         [highlight setFill];
         NSRectFill(NSMakeRect(0, 0, NSWidth(bounds), 1));
     }
+    const jl::simplaylist::RoleBandPlan plan = jl::simplaylist::roleBandPlan(
+        size(bounds.size), _headerSize, jl::str(_text), _button.hidden ? std::nullopt : std::optional(rect(_button.frame)), *_measurer);
     [fb2k_ui::headerBottomBorderColor() setFill];
-    NSRectFill(NSMakeRect(0, NSHeight(bounds) - 1, NSWidth(bounds), 1));
+    NSRectFill(cg(plan.bottomLine));
 
-    if (_text.length == 0) return;
+    if (plan.text.empty()) return;
     NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
     style.lineBreakMode = NSLineBreakByTruncatingTail;
-    NSDictionary *attributes = @{
-        NSFontAttributeName: [NSFont systemFontOfSize:fb2k_ui::headerFontSize(_headerSize) weight:NSFontWeightSemibold],
-        NSForegroundColorAttributeName: fb2k_ui::textColor(),
-        NSParagraphStyleAttributeName: style,
-    };
-    const CGFloat right = _button.hidden ? NSWidth(bounds) - kBandInset : NSMinX(_button.frame) - kBandInset;
-    if (right <= kBandInset) return;
-    const CGFloat textHeight = [_text sizeWithAttributes:attributes].height;
-    const NSRect textRect = NSMakeRect(kBandInset, floor((NSHeight(bounds) - textHeight) / 2), right - kBandInset, textHeight);
-    [_text drawInRect:textRect withAttributes:attributes];
+    [_text drawInRect:cg(plan.textBox)
+        withAttributes:@{
+            NSFontAttributeName: jl::font(plan.font),
+            NSForegroundColorAttributeName: fb2k_ui::textColor(),
+            NSParagraphStyleAttributeName: style,
+        }];
 }
 
 @end
 
 void SimPlaylistLayoutPanelStack(NSView *root, SimPlaylistRoleBand *band, NSView *header, NSScrollView *scrollView,
                                  BOOL headerShown, CGFloat headerHeight, CGFloat topInset) {
-    const NSSize size = root.bounds.size;
-    const CGFloat bandHeight = band ? headerHeight : 0;
-    // Where the column header's top is: the root's, under the find bar when it's open, or the band's bottom.
-    const CGFloat top = MAX(0, size.height - topInset);
-    band.frame = NSMakeRect(0, top - bandHeight, size.width, bandHeight);
-    const CGFloat headerTop = top - bandHeight;
-    header.frame = NSMakeRect(0, headerTop - headerHeight, size.width, headerHeight);
+    const NSSize whole = root.bounds.size;
+    const jl::simplaylist::StackFrames frames = jl::simplaylist::stackFrames(size(whole), band != nil, headerShown, headerHeight, topInset);
+    // The root isn't flipped.
+    const auto up = [&](const jl::Rect &r) { return NSMakeRect(r.x, whole.height - r.bottom(), r.w, r.h); };
+    band.frame = up(frames.band);
+    header.frame = up(frames.header);
     header.hidden = !headerShown;
-    scrollView.frame = NSMakeRect(0, 0, size.width, headerShown ? headerTop - headerHeight : headerTop);
+    scrollView.frame = up(frames.list);
 }

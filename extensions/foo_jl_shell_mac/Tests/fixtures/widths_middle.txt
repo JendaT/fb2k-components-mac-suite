@@ -1,0 +1,115 @@
+  starting (window mode, preset=wave_top, look=solid): sidebar=plorg pages=simplaylist,albumart_ext inspector=biography,jl_fileinfo controls=playback_controls (middle footer) seekbar=waveform-seekbar (top) pane=spectrum,vectorscope pane mode=vis drawers sidebar=queue_manager,albumlist inspector=none titlebar=standard meter=off
+  left out (not installed, or shown elsewhere): lastfm_scrobbler, tidal-browser, cloud_browser
+  sidebar: hosted plorg
+  drawer: Queue
+  page: hosted simplaylist
+  page: hosted albumart_ext
+  page: Playlist
+  pane: hosted spectrum
+  pane: hosted vectorscope
+  inspector: hosted biography
+  inspector: hosted jl_fileinfo
+  inspector: Biography
+  top: hosted waveform-seekbar
+  band: top band (waveform-seekbar), solid fill surface
+  bar: hosted playback_controls
+  band: middle footer (playback_controls), solid fill surface
+> start
++ plorg@sidebar
++ simplaylist@page
++ albumart_ext@page
++ spectrum@pane
++ vectorscope@pane
++ playback_controls@bar
++ biography@inspector
++ jl_fileinfo@inspector
++ waveform-seekbar@top
+  initial widths applied: sidebar 260, inspector 280 (split width 984)
+  pane: folded, opens at 224 pt of a 456 pt column (spectrum, vectorscope)
+  pane: collapsed; visualiser window=yes hidden=yes
+  sidebar drawer: folded, opens at 266 pt of a 540 pt column
+= 1000x700 columns 260/200 428/320 280/220
+    albumart_ext@page hidden
+    biography@inspector 712,8 280x504
+    jl_fileinfo@inspector hidden
+    playback_controls@bar 284,16 412x60
+    plorg@sidebar 8,8 260x504
+    simplaylist@page 276,92 428x420
+    spectrum@pane hidden
+    vectorscope@pane hidden
+    waveform-seekbar@top 20,564 960x120
+> drag the sidebar to 300
+  widths remembered: sidebar 300 inspector 280
+= 1000x700 columns 300/200 388/320 280/220
+    playback_controls@bar 324,16 372x60
+    plorg@sidebar 8,8 300x504
+    simplaylist@page 316,92 388x420
+  stored 300 280
+> drag the inspector to 360
+  widths remembered: sidebar 288 inspector 360
+= 1000x700 columns 288/200 320/320 360/220
+    biography@inspector 632,8 360x504
+    playback_controls@bar 312,16 304x60
+    plorg@sidebar 8,8 288x504
+    simplaylist@page 304,92 320x420
+  stored 288 360
+> window 860x700
+= 860x700 columns 226/200 320/320 282/220
+    biography@inspector 570,8 282x504
+    playback_controls@bar 250,16 304x60
+    plorg@sidebar 8,8 226x504
+    simplaylist@page 242,92 320x420
+    waveform-seekbar@top 20,564 820x120
+> window 1300x700
+= 1300x700 columns 288/200 620/320 360/220
+    biography@inspector 932,8 360x504
+    playback_controls@bar 312,16 604x60
+    plorg@sidebar 8,8 288x504
+    simplaylist@page 304,92 620x420
+    waveform-seekbar@top 20,564 1260x120
+> controls bar
+- playback_controls@bar
+  bar: hosted playback_controls
+  band: bottom bar (playback_controls), solid fill surface
++ playback_controls@bar
+  apply: band,controls (preset=wave_top look=solid titlebar=standard controls=playback_controls (bar) pane mode=vis pane=closed)
+    biography@inspector 932,92 360x420
+    playback_controls@bar 20,16 1260x60
+    plorg@sidebar 8,92 288x420
+> controls back
+- playback_controls@bar
+  bar: hosted playback_controls
+  band: middle footer (playback_controls), solid fill surface
++ playback_controls@bar
+  apply: band,controls (preset=wave_top look=solid titlebar=standard controls=playback_controls (middle footer) pane mode=vis pane=closed)
+    biography@inspector 932,8 360x504
+    playback_controls@bar 312,16 604x60
+    plorg@sidebar 8,8 288x504
+> no sidebar
+  apply: sidebar-shown (preset=wave_top look=solid titlebar=standard controls=playback_controls (middle footer) pane mode=vis pane=closed)
+= 1300x700 columns off/200 916/320 360/220
+    playback_controls@bar 16,16 900x60
+    plorg@sidebar hidden
+    simplaylist@page 8,92 916x420
+> drag the inspector to 240
+  widths remembered: inspector 240
+= 1300x700 columns off/200 1036/320 240/220
+    biography@inspector 1052,8 240x504
+    playback_controls@bar 16,16 1020x60
+    simplaylist@page 8,92 1036x420
+  stored 288 240
+> sidebar
+  apply: sidebar-shown (preset=wave_top look=solid titlebar=standard controls=playback_controls (middle footer) pane mode=vis pane=closed)
+= 1300x700 columns 288/200 740/320 240/220
+    playback_controls@bar 312,16 724x60
+    plorg@sidebar 8,8 288x504
+    simplaylist@page 304,92 740x420
+- plorg@sidebar
+- simplaylist@page
+- albumart_ext@page
+- spectrum@pane
+- vectorscope@pane
+- playback_controls@bar
+- biography@inspector
+- jl_fileinfo@inspector
+- waveform-seekbar@top

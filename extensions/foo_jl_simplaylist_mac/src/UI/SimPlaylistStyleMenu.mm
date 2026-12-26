@@ -6,139 +6,128 @@
 //
 
 #import "SimPlaylistStyleMenu.h"
-#include "simplaylist/DisplayStyleOptions.h"
+#include "simplaylist/StyleMenu.h"
 #include "../Core/CoreNames.h"
 #include "../Core/OpenPathTimers.h"
+#include "../../../../shared/mac/Bridge.h"
 
-NSString *const SimPlaylistStyleMenuLayoutTitle = @"Set by the layout";
-NSString *const SimPlaylistStyleMenuSameAsTitle = @"Same as Playlists";
-NSString *const SimPlaylistStyleMenuAlbumColorsTitle = @"Album Colors (Experimental)";
+#include <memory>
+
+using simplaylist::StyleMenuPreview;
+
+NSString *const SimPlaylistStyleMenuLayoutTitle = @(simplaylist::kStyleMenuLayoutTitle);
+NSString *const SimPlaylistStyleMenuSameAsTitle = @(simplaylist::kStyleMenuSameAsTitle);
+NSString *const SimPlaylistStyleMenuAlbumColorsTitle = @(simplaylist::kStyleMenuAlbumColorsTitle);
+
+namespace {
+
+// The preview's panel: the menu's host, held weakly.
+struct HostPanel final : StyleMenuPreview::Panel {
+    explicit HostPanel(id<SimPlaylistStyleMenuHost> h) : host(h) {}
+    bool styleFixed() override { return layoutStyle().has_value(); }
+    void beginPreview() override { [host styleMenuBeginPreview]; }
+    void preview(int64_t choice) override { [host styleMenuPreviewChoice:(NSInteger)choice]; }
+    void revertPreview() override {
+        SPL_MARK(style_menu, spl_probe::style_menu_revert);
+        [host styleMenuRevertPreview];
+    }
+    void endPreview() override { [host styleMenuEndPreview]; }
+
+    std::optional<simplaylist::DisplayStyle> layoutStyle() const {
+        id<SimPlaylistStyleMenuHost> h = host;
+        return h ? simplaylist::layoutStyleOf([h styleMenuLayoutStyle]) : std::nullopt;
+    }
+
+    __weak id<SimPlaylistStyleMenuHost> host;
+};
+
+// A run loop timer rather than the executor's: that one is a block of the main queue, which doesn't come while a menu is
+// tracked from within another block of that queue. It keeps the menu object until it has fired or is cancelled.
+jl::TimerToken timerFor(id owner, jl::Millis delay, jl::Task task) {
+    const auto held = std::make_shared<jl::Task>(std::move(task));
+    NSTimer *timer = [NSTimer timerWithTimeInterval:(double)delay.count() / 1000 repeats:NO block:^(NSTimer *) {
+        [[maybe_unused]] id kept = owner;
+        const auto running = held;
+        (*running)();
+    }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+    return jl::TimerToken([timer] { [timer invalidate]; });
+}
+
+}  // namespace
 
 @interface SimPlaylistStyleMenu ()
 @property (nonatomic, readwrite, weak, nullable) NSMenu *lastMenu;
 @end
 
 @implementation SimPlaylistStyleMenu {
-    __weak id<SimPlaylistStyleMenuHost> _host;
-    // The highlight waiting for kPreviewDelay to pass, and the choice it would show.
-    BOOL _previewWaiting;
-    NSInteger _waitingChoice;
+    std::unique_ptr<HostPanel> _panel;
+    std::unique_ptr<StyleMenuPreview> _preview;  // after the panel it asks
 }
 
 + (NSTimeInterval)previewDelay {
-    return 0.08;
+    return (double)StyleMenuPreview::kDelay.count() / 1000;
 }
 
 - (instancetype)initWithHost:(id<SimPlaylistStyleMenuHost>)host {
     self = [super init];
-    if (self) _host = host;
+    if (self) {
+        _panel = std::make_unique<HostPanel>(host);
+        __weak SimPlaylistStyleMenu *weakSelf = self;
+        _preview = std::make_unique<StyleMenuPreview>(*_panel, [weakSelf](jl::Millis delay, jl::Task task) {
+            return timerFor(weakSelf, delay, std::move(task));
+        });
+    }
     return self;
 }
 
-- (void)dealloc {
-    [NSObject cancelPreviousPerformRequestsWithTarget:self];
-}
-
 - (NSMenuItem *)displayStyleItem {
-    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"Display Style" action:nil keyEquivalent:@""];
+    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@(simplaylist::kStyleMenuTitle) action:nil keyEquivalent:@""];
     item.submenu = [self standaloneMenu];
     return item;
 }
 
-// The style the host's layout line fixes, -1 for none or no host.
-- (long)layoutStyle {
-    id<SimPlaylistStyleMenuHost> host = _host;
-    if (!host) return -1;
-    const NSInteger style = [host styleMenuLayoutStyle];
-    switch (style) {
-        case simplaylist::kDisplayStyleList:
-        case simplaylist::kDisplayStyleRows:
-        case simplaylist::kDisplayStyleGrid:
-            return (long)style;
-        default:
-            return -1;
-    }
-}
-
-// A section per style, in the table's order, a separator between two. A title is a disabled item, as the column menu's
-// are: NSMenuItem's sectionHeaderWithTitle: needs macOS 14 and the target is 12. With a layout style, "Set by the layout"
-// and a separator first, and only that style's options enabled.
+// A title is a disabled item, as the column menu's are: NSMenuItem's sectionHeaderWithTitle: needs macOS 14 and the target
+// is 12.
 - (NSMenu *)standaloneMenu {
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Display Style"];
+    simplaylist::StyleMenuFacts facts;
+    if (id<SimPlaylistStyleMenuHost> host = _panel->host) {
+        facts.settings = [host styleMenuCurrentSettings];
+        facts.layoutStyle = _panel->layoutStyle();
+        if (!facts.layoutStyle) facts.kindTitle = jl::str([host styleMenuKindTitle]);
+        facts.kindFollowsPlaylists = !facts.kindTitle.empty() && [host styleMenuKindFollowsPlaylists];
+    }
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@(simplaylist::kStyleMenuTitle)];
     // Otherwise the menu enables every item that has a target and an action, and a title item has neither.
     menu.autoenablesItems = NO;
     // Its opening, its highlights and its closing drive the live preview.
     menu.delegate = self;
-    // With no host, no check mark: nothing would take a choice either.
-    id<SimPlaylistStyleMenuHost> host = _host;
-    const simplaylist::SimPlaylistSettings settings = host ? [host styleMenuCurrentSettings] : simplaylist::SimPlaylistSettings{};
-    const long layoutStyle = [self layoutStyle];
-    // A kind panel's title and "Same as Playlists" (display-profiles design A.5): with jl_style the layout's menu wins.
-    NSString *kindTitle = host && layoutStyle < 0 ? [host styleMenuKindTitle] : nil;
-    const BOOL follows = kindTitle.length > 0 && [host styleMenuKindFollowsPlaylists];
-    if (layoutStyle >= 0) {
-        NSMenuItem *title = [[NSMenuItem alloc] initWithTitle:SimPlaylistStyleMenuLayoutTitle action:nil keyEquivalent:@""];
-        title.enabled = NO;
-        [menu addItem:title];
-        [menu addItem:[NSMenuItem separatorItem]];
-    } else if (kindTitle.length > 0) {
-        NSMenuItem *title = [[NSMenuItem alloc] initWithTitle:kindTitle action:nil keyEquivalent:@""];
-        title.enabled = NO;
-        [menu addItem:title];
-        NSMenuItem *sameAs = [[NSMenuItem alloc] initWithTitle:SimPlaylistStyleMenuSameAsTitle
-                                                        action:@selector(choiceItemClicked:)
-                                                 keyEquivalent:@""];
-        sameAs.target = self;
-        sameAs.representedObject = @(simplaylist::kStyleChoiceSameAsPlaylists);
-        sameAs.indentationLevel = 1;
-        sameAs.state = follows ? NSControlStateValueOn : NSControlStateValueOff;
-        [menu addItem:sameAs];
-        [menu addItem:[NSMenuItem separatorItem]];
-    }
-    long section = -1;
-    for (NSUInteger i = 0; i < simplaylist::kDisplayStyleChoiceCount; i++) {
-        const simplaylist::DisplayStyleChoice &choice = simplaylist::kDisplayStyleChoices[i];
-        if (choice.style != section) {
-            if (section >= 0) [menu addItem:[NSMenuItem separatorItem]];
-            section = choice.style;
-            NSMenuItem *title = [[NSMenuItem alloc] initWithTitle:@(simplaylist::displayStyleSectionTitle(section))
-                                                           action:nil
-                                                    keyEquivalent:@""];
-            title.enabled = NO;
-            [menu addItem:title];
+    for (const jl::MenuItem &item : simplaylist::styleMenu(facts)) {
+        if (item.kind == jl::MenuItem::Kind::Separator) {
+            [menu addItem:[NSMenuItem separatorItem]];
+            continue;
         }
-        NSMenuItem *option = [[NSMenuItem alloc] initWithTitle:@(choice.title)
-                                                        action:@selector(choiceItemClicked:)
-                                                 keyEquivalent:@""];
-        option.target = self;
-        option.representedObject = @(i);
-        option.indentationLevel = 1;
-        option.enabled = layoutStyle < 0 || choice.style == layoutStyle;
-        // One check mark: on "Same as Playlists" while the kind follows, else on the option the settings show.
-        option.state = host && !follows && simplaylist::choiceMatches(settings, choice) ? NSControlStateValueOn
-                                                                                         : NSControlStateValueOff;
-        [menu addItem:option];
+        NSMenuItem *made = [[NSMenuItem alloc] initWithTitle:jl::ns(item.title) action:nil keyEquivalent:@""];
+        made.enabled = item.enabled;
+        made.state = item.checked ? NSControlStateValueOn : NSControlStateValueOff;
+        if (const auto choice = simplaylist::styleChoiceOf(item.id)) {
+            made.action = @selector(choiceItemClicked:);
+            made.representedObject = @(*choice);
+            made.indentationLevel = 1;
+        } else if (item.id == simplaylist::kAlbumColorsId) {
+            made.action = @selector(albumColorsItemClicked:);
+        }
+        if (made.action) made.target = self;
+        [menu addItem:made];
     }
-    // The one toggle that isn't a style option (P13 S1): no represented object, so it's no choice to the preview, and
-    // enabled whatever the layout fixes, as album colors aren't a style.
-    [menu addItem:[NSMenuItem separatorItem]];
-    NSMenuItem *albumColors = [[NSMenuItem alloc] initWithTitle:SimPlaylistStyleMenuAlbumColorsTitle
-                                                         action:@selector(albumColorsItemClicked:)
-                                                  keyEquivalent:@""];
-    albumColors.target = self;
-    albumColors.enabled = host != nil;
-    albumColors.state = host && settings.albumColors ? NSControlStateValueOn : NSControlStateValueOff;
-    [menu addItem:albumColors];
     self.lastMenu = menu;
     return menu;
 }
 
 - (void)albumColorsItemClicked:(NSMenuItem *)sender {
-    id<SimPlaylistStyleMenuHost> host = _host;
+    id<SimPlaylistStyleMenuHost> host = _panel->host;
     if (!host) return;
-    // As an option's action: what the pointer rested on is no longer the question. The revert the close asked for still
-    // comes, and finds the settings as now stored, album colors included.
-    [self cancelWaitingPreview];
+    _preview->albumColorsTaken();
     // The other state of what the item showed when the menu was built.
     [host styleMenuSetAlbumColors:sender.state != NSControlStateValueOn];
 }
@@ -156,89 +145,37 @@ static NSInteger choiceOfItem(NSMenuItem *_Nullable item) {
 }
 
 - (void)choiceItemClicked:(NSMenuItem *)sender {
-    if (![sender.representedObject isKindOfClass:[NSNumber class]]) return;
-    const NSInteger choice = [sender.representedObject integerValue];
-    if (!isChoice(choice)) return;
-    // What the pointer rested on before is no longer the question, and neither is a revert: the host shows the choice and
-    // stores it.
-    [self cancelWaitingPreview];
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(revertAfterClose) object:nil];
+    const NSInteger choice = choiceOfItem(sender);
+    if (choice < 0) return;
+    _preview->choiceTaken();
     SPL_MARK(style_menu, spl_probe::style_menu_action, (int32_t)choice);
-    [_host styleMenuCommitChoice:choice];
+    [_panel->host styleMenuCommitChoice:choice];
 }
 
 #pragma mark - The live preview
 
-// A panel whose layout fixes its style has none (D221): its menus ask nothing of the host's preview.
-- (BOOL)previews {
-    return [self layoutStyle] < 0;
-}
-
 - (void)menuWillOpen:(NSMenu *)menu {
-    // A close a moment ago, or the return of the host's menu, then this: the same preview goes on, and isn't put back or
-    // ended under this menu.
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(revertAfterClose) object:nil];
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(endAfterReturn) object:nil];
     SPL_MARK(style_menu, spl_probe::style_menu_open);
-    if (![self previews]) return;
-    [_host styleMenuBeginPreview];
+    _preview->menuOpened();
 }
 
 - (void)menu:(NSMenu *)menu willHighlightItem:(nullable NSMenuItem *)item {
     const NSInteger choice = choiceOfItem(item);
     SPL_MARK(style_menu, spl_probe::style_menu_highlight, (int32_t)choice);
-    [self cancelWaitingPreview];
-    if (![self previews]) return;
-    _previewWaiting = YES;
-    _waitingChoice = choice;
-    // In the common modes, so it fires while the menu tracks, which runs the run loop in its own mode.
-    [self performSelector:@selector(previewAfterDelay)
-               withObject:nil
-               afterDelay:[SimPlaylistStyleMenu previewDelay]
-                  inModes:@[NSRunLoopCommonModes]];
+    _preview->highlighted(choice);
 }
 
 - (void)menuDidClose:(NSMenu *)menu {
     SPL_MARK(style_menu, spl_probe::style_menu_close);
-    [self cancelWaitingPreview];
-    if (![self previews]) return;
-    // A turn later: an option's action comes after the close, and a submenu closed by the pointer leaving it can open
-    // again at once. Either cancels this.
-    [self performSelector:@selector(revertAfterClose) withObject:nil afterDelay:0 inModes:@[NSRunLoopCommonModes]];
-}
-
-- (void)previewAfterDelay {
-    if (!_previewWaiting) return;
-    _previewWaiting = NO;
-    [_host styleMenuPreviewChoice:_waitingChoice];
-}
-
-- (void)revertAfterClose {
-    SPL_MARK(style_menu, spl_probe::style_menu_revert);
-    [_host styleMenuRevertPreview];
+    _preview->menuClosed();
 }
 
 - (void)menuTrackingDidReturn {
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(endAfterReturn) object:nil];
-    if (![self previews]) return;
-    // A turn later, after the revert the close asked for; in the common modes, as a menu opened again may be tracking.
-    [self performSelector:@selector(endAfterReturn) withObject:nil afterDelay:0 inModes:@[NSRunLoopCommonModes]];
-}
-
-- (void)endAfterReturn {
-    [_host styleMenuEndPreview];
-}
-
-- (void)cancelWaitingPreview {
-    _previewWaiting = NO;
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(previewAfterDelay) object:nil];
+    _preview->menuReturned();
 }
 
 - (BOOL)flushPendingPreview {
-    if (!_previewWaiting) return NO;
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(previewAfterDelay) object:nil];
-    [self previewAfterDelay];
-    return YES;
+    return _preview->flush();
 }
 
 @end

@@ -47,7 +47,7 @@ void testTheStyleCategoriesLink() {
         const char *name;
     };
     const Entry rows[] = {
-        {@selector(rows_drawModelInRect:), "rows_drawModelInRect:"},
+        {@selector(rows_textForIndex:), "rows_textForIndex:"},
         {@selector(rows_prepareArtForDraw), "rows_prepareArtForDraw"},
         {@selector(rows_artColumnRectInView), "rows_artColumnRectInView"},
         {@selector(rows_markArtColumnOutsideView), "rows_markArtColumnOutsideView"},
@@ -68,7 +68,7 @@ void testTheStyleCategoriesLink() {
         {@selector(grid_noteAppliedIndex:offset:), "grid_noteAppliedIndex:offset:"},
         {@selector(grid_clipFrameWillChange), "grid_clipFrameWillChange"},
         {@selector(grid_clipFrameChangeEnded), "grid_clipFrameChangeEnded"},
-        {@selector(grid_drawModelInRect:), "grid_drawModelInRect:"},
+        {@selector(grid_drawTilesOf:inRect:), "grid_drawTilesOf:inRect:"},
         {@selector(grid_prepareArtForDraw), "grid_prepareArtForDraw"},
         {@selector(grid_artColumnRectInView), "grid_artColumnRectInView"},
         {@selector(grid_markArtColumnOutsideView), "grid_markArtColumnOutsideView"},
@@ -77,7 +77,7 @@ void testTheStyleCategoriesLink() {
         {@selector(grid_mouseUp:), "grid_mouseUp:"},
         {@selector(grid_rightMouseDown:), "grid_rightMouseDown:"},
         {@selector(grid_keyDown:), "grid_keyDown:"},
-        {@selector(grid_keepOpenGroupAcrossPush), "grid_keepOpenGroupAcrossPush"},
+        {@selector(grid_rowsChanged), "grid_rowsChanged"},
         {@selector(grid_dropRowForInfo:), "grid_dropRowForInfo:"},
         {@selector(grid_invalidateDropIndicatorAtRow:), "grid_invalidateDropIndicatorAtRow:"},
     };
@@ -100,6 +100,7 @@ void testTheStyleCategoriesLink() {
         {@selector(links_dropPressed), "links_dropPressed"},
         {@selector(links_scrolled:), "links_scrolled:"},
         {@selector(links_cancelPending), "links_cancelPending"},
+        {@selector(links_tracksMayHaveChanged), "links_tracksMayHaveChanged"},
     };
     for (const Entry &entry : links) {
         g_context = std::string("Links entry point ") + entry.name;
@@ -113,12 +114,9 @@ void testTheStyleCategoriesLink() {
     const Entry edits[] = {
         {@selector(edit_becameFirstResponder), "edit_becameFirstResponder"},
         {@selector(edit_pressedAt:event:), "edit_pressedAt:event:"},
-        {@selector(edit_dropPressed), "edit_dropPressed"},
         {@selector(edit_userLeft), "edit_userLeft"},
         {@selector(edit_placeAt:), "edit_placeAt:"},
-        {@selector(edit_waitBegins:), "edit_waitBegins:"},
-        {@selector(edit_prepareAt:), "edit_prepareAt:"},
-        {@selector(edit_dropAsked), "edit_dropAsked"},
+        {@selector(edit_askForColumn:pattern:index:serial:), "edit_askForColumn:pattern:index:serial:"},
         {@selector(edit_placeField), "edit_placeField"},
         {@selector(edit_tracksMayHaveChanged), "edit_tracksMayHaveChanged"},
         {@selector(edit_columnsChangedFrom:to:inStyle:), "edit_columnsChangedFrom:to:inStyle:"},
@@ -134,18 +132,15 @@ void testTheStyleCategoriesLink() {
 
     // Not -layout: NSView answers that selector itself, so asking proves nothing; every Rows draw test reads it.
     const Entry listParts[] = {
-        {@selector(drawTrackBackground:row:index:selected:echo:), "drawTrackBackground:row:index:selected:echo:"},
-        {@selector(drawSparseRow:inRect:), "drawSparseRow:inRect:"},
-        {@selector(drawDropIndicatorAtRow:), "drawDropIndicatorAtRow:"},
-        {@selector(drawFocusRingForRect:), "drawFocusRingForRect:"},
+        {@selector(drawRow:with:), "drawRow:with:"},
+        {@selector(drawWash:cover:inRect:), "drawWash:cover:inRect:"},
+        {@selector(drawHeading:), "drawHeading:"},
         {@selector(drawAlbumArtPlaceholderInRect:), "drawAlbumArtPlaceholderInRect:"},
         {@selector(headerAttributedStringForGroup:titleAttrs:), "headerAttributedStringForGroup:titleAttrs:"},
-        {@selector(appendGroupBadgeForGroup:to:titleAttrs:), "appendGroupBadgeForGroup:to:titleAttrs:"},
         {@selector(attributedString:font:textColor:dimmedColor:paragraphStyle:),
          "attributedString:font:textColor:dimmedColor:paragraphStyle:"},
-        {@selector(artRectAtX:y:points:), "artRectAtX:y:points:"},
         {@selector(artScale), "artScale"},
-        {@selector(groupRangeFromY:toY:), "groupRangeFromY:toY:"},
+        {@selector(markOutsideView:), "markOutsideView:"},
         {@selector(notifySelectionChanged), "notifySelectionChanged"},
         {@selector(trackAtPlaylistIndex:), "trackAtPlaylistIndex:"},
         {@selector(selection), "selection"},

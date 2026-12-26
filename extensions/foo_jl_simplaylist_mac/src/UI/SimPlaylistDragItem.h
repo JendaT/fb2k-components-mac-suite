@@ -15,21 +15,12 @@
 #import "SimPlaylistDropPayload.h"
 
 #ifdef __cplusplus
+#include "simplaylist/DragRules.h"
+#include "../Core/CoreNames.h"
 #include "../Core/VolumeLocality.h"
 #endif
 
 NS_ASSUME_NONNULL_BEGIN
-
-// How long after a drop a slow reader can still have the promised URLs, from the session's end and from its last read.
-static const double kDragPromiseGraceSeconds = 5.0;
-// And how long at most, from the session's end, whatever's still reading. While they're there a quit would read them all in.
-static const double kDragPromiseLongestSeconds = 120.0;
-
-// How long to leave a drag's promises on the pasteboard yet, with the times in seconds that only go forward. 0 or less
-// is not at all. A read counts: clearing between two slow ones would have Finder copy part of a selection, with no error.
-static inline double dragPromiseRetractWait(double now, double endedAt, double lastReadAt) {
-    return MIN(MAX(endedAt, lastReadAt) + kDragPromiseGraceSeconds, endedAt + kDragPromiseLongestSeconds) - now;
-}
 
 // What the promises of one drag share. A read asks for its own path on the thread that reads, so with a share
 // that has stopped answering a drop of 500 tracks would wait on the host per track. So once one asking in this drag
@@ -37,7 +28,7 @@ static inline double dragPromiseRetractWait(double now, double endedAt, double l
 // whatever volume each is on. A text path goes to Finder only where its file is the track's by the host's stats
 // (textIsTheTrack), so one that's out of date gives that track no URL.
 @interface SimPlaylistDragReads : NSObject
-// About half of what the host's resolver waits on a volume that's not answering.
+// With kSlowDragReadSeconds (core/simplaylist/DragRules.h).
 - (instancetype)init;
 - (instancetype)initWithSlowAfter:(double)seconds NS_DESIGNATED_INITIALIZER;
 // What asking gives, or nil, without asking if that's over for this drag.
@@ -158,7 +149,7 @@ inline BOOL (^textIsTheTrackByStats(HostFileStats stats))(NSURL *textURL) {
 // A search result track's one drag item (U3-1 P5, D26), as a one-track panel drag: fileWriter, the track's file as the
 // panel's drag offers it (an NSURL, or a promise from Integration/DragNativePath.h's dragPromise), with the entity list
 // beside its URL types; with none, an NSPasteboardItem with the entity list, plus the location as public.url and plain
-// text when it is of a remote scheme a drop takes (shared/jl_pasteboard.h's isAllowedLocation and not isLocalLocation).
+// text when it is of a remote scheme a drop takes (dragsAsUrl).
 // No SimPlaylistPasteboardType: there are no playlist indices to carry. nil with neither a file nor an entity list.
 id<NSPasteboardWriting> _Nullable trackDragItem(NSString *location, id<NSPasteboardWriting> _Nullable fileWriter,
                                                 NSArray *_Nullable entitiesPlist);

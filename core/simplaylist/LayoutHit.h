@@ -15,7 +15,7 @@
 
 JL_COMPONENT_BEGIN(simplaylist)
 
-// An epoch no entry is ever clean at: the process's metadb epoch starts at 1 (LayoutCache.h). A put at
+// An epoch no entry is ever clean at: the process's metadb epoch starts at 1 (fb2k/ProfileLayouts.h). A put at
 // it says the layout isn't known to be right at any epoch, such as one built on a hit still to be validated.
 constexpr uint64_t kNoMetadbEpoch = 0;
 

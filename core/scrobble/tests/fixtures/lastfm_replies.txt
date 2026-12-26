@@ -76,3 +76,14 @@ number_too_large	{"token":1e999}
 spaces	   {"token":"tok"}  
 nothing	
 html	<!DOCTYPE html><html><head><title>503 Service Unavailable</title></head><body>Try again</body></html>
+gnu_error	{"error":{"code":"16","#text":"Try again"}}
+gnu_error_number	{"error":{"code":9,"#text":"Invalid session"},"message":"not this one"}
+gnu_error_no_code	{"error":{"#text":"Something"}}
+error_list	{"error":[],"message":"m"}
+error_negative	{"error":-3}
+error_no_number	{"error":"broken"}
+scrobble_accepted_null	{"scrobbles":{"@attr":{"accepted":null,"ignored":1}}}
+scrobble_accepted_object	{"scrobbles":{"@attr":{"accepted":{}}}}
+scrobble_accepted_true	{"scrobbles":{"@attr":{"accepted":true}}}
+scrobble_ignored_null	{"scrobbles":{"@attr":{"accepted":"1","ignored":null}}}
+scrobble_only_ignored	{"scrobbles":{"@attr":{"ignored":2}}}

@@ -25,8 +25,8 @@ Elsewhere:
 | `Core/GroupColumnShown.h` | no | The group column the panel shows: 0 in Rows and Grid, never stored, no gesture |
 | `Core/DisplayStyleOptions.h` | no | The nine choices of the menu and the Preferences box, `applyChoice`, `choiceMatches`, the key writes |
 | `Core/StylePreview.h` | no | The live preview's session and pin, and the pin a run of committed switches keeps (D190) |
-| `UI/SimPlaylistView+Styles.h` | no | The view's style state (a class extension, Grid's as one `GridViewState` struct) and each style's entry points (a category per style) |
-| `UI/SimPlaylistView+Rows.mm`, `UI/SimPlaylistView+Grid.mm` | no | Rows' and Grid's draws, art plans, art marks; Grid's geometry, viewport, input and drops |
+| `UI/SimPlaylistView+Styles.h` | no | The view's style state (a class extension, Grid's as one `GridViewModel`) and each style's entry points (a category per style) |
+| `UI/SimPlaylistView+Rows.mm`, `UI/SimPlaylistView+Grid.mm` | no | Rows' and Grid's draws, art plans, art marks; Grid's hosting of the core's viewport, input and drops. The rules are `core/simplaylist`'s `RowsViewModel`, `GridViewModel` and `GridPaintRules` |
 | `UI/SimPlaylistView+ListParts.h`, `UI/SimPlaylistViewDrawing.h` | no | List's private methods the style files reuse (declarations only), and copies of the file-static drawing helpers they need |
 | `UI/SimPlaylistView+Links.{h,mm}` | no | The Artist and Album links in List and Rows, none in Grid (unified-search S43, K6); what the Rows file draws of them it asks from here |
 | `UI/SimPlaylistView+Edit.{h,mm}` | no | In-place tag editing (S47) in List and Rows, none in Grid. Rows' title and artist lines are texts of their own beside its columns: `BrowserLinks::kTitleLinePlace` and `kArtistLinePlace`, placed by `rows_cellForIndex:place:text:` |
@@ -128,7 +128,7 @@ This is what `SimPlaylistView.mm` holds against c624231 (91 lines added, none re
 | new `reloadGeneration` | the layout generation, for the switch pin (Y14) | same |
 | `anchorIndex:offset:` | — | `grid_anchorIndex:offset:`: the hint, else `anchorAt` |
 | `scrollToPlaylistIndex:pixelOffset:` | — | inserted at the end: `grid_noteAppliedIndex:offset:` records the hint |
-| `drawSparseModelInRect:` | `rows_drawModelInRect:` | `grid_drawModelInRect:` |
+| `drawPlanInRect:` paints `core/simplaylist/RowPaintPlan.h` | the same | the same, the tiles and the open album by `grid_drawTilesOf:inRect:` |
 | `prepareArtForDraw` | `rows_prepareArtForDraw` | `grid_prepareArtForDraw` |
 | `configuredArtSize` | `rowsArtSide` | `gridCoverSide` |
 | `artColumnRectInView`, `markArtColumnOutsideView` | `rows_…`: `ArtColumnMarks` with the cell column | `grid_…`: the visible rect; the full width outside it |
@@ -145,7 +145,7 @@ This is what `SimPlaylistView.mm` holds against c624231 (91 lines added, none re
 
 Where the code differs from the design's table (p6-design §2.2):
 
-- **Grid's state is one struct ivar**, `GridViewState`, not separate ivars (D193). Its group starts are shared by
+- **Grid's state is one struct ivar**, `GridViewModel` (`core/simplaylist`), not separate ivars (D193). Its group starts are shared by
   `shared_ptr`, copied from the model once per layout generation.
 - **Rows' content size** has no floor of its own: `-updateDocumentSize` already sizes no smaller than the clip.
 - **Lines the design didn't list:** the open group kept across a push (`applyDisplayLayout:`, from §2.4's text), the tile

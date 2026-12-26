@@ -66,6 +66,15 @@ struct File final : QueueFile {
     }
 };
 
+/// Answers every question with the same button
+struct Questions final : Prompts {
+    std::function<int(const Prompt&)> answer;
+    std::shared_ptr<Executor> executor;
+    void ask(Prompt p, std::function<void(int)> onMain) override {
+        executor->postMain([this, p = std::move(p), onMain = std::move(onMain)] { onMain(answer ? answer(p) : p.cancel); });
+    }
+};
+
 struct Lines final : Log {
     std::function<void(std::string_view)> told;
     void line(std::string_view text) override { if (told) told(text); }
@@ -73,11 +82,17 @@ struct Lines final : Log {
 
 struct World {
     std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>(fromUnixSeconds(scenarios::kStart));
+    std::shared_ptr<Calendar> calendar = std::make_shared<Calendar>();
     std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>(clock);
+    std::shared_ptr<Executor> runsOn = executor;    // or one that hands its main thread to the platform's
     std::shared_ptr<Network> network = std::make_shared<Network>();
     std::shared_ptr<Secrets> secrets = std::make_shared<Secrets>();
-    std::shared_ptr<File> file = std::make_shared<File>();
-    std::shared_ptr<QueueFile> queueFile = file;    // or the platform's
+    std::map<std::string, std::shared_ptr<File>> files;                             // by the queue's name, all made with the Scrobbler
+    std::shared_ptr<File> file = files.emplace("scrobble_cache", std::make_shared<File>()).first->second;     // Last.fm's
+    std::function<std::shared_ptr<QueueFile>(const std::string& name)> queueFile = [this](const std::string& name) {     // or the platform's
+        return files.try_emplace(name, std::make_shared<File>()).first->second;
+    };
+    std::shared_ptr<Questions> questions = std::make_shared<Questions>();
     std::shared_ptr<Lines> lines = std::make_shared<Lines>();
     std::shared_ptr<SettingsStore> settings = makeMemorySettings();
     std::function<void(const std::string&)> opened;
@@ -85,16 +100,18 @@ struct World {
     std::unique_ptr<Scrobbler> scrobbler() {
         Services s;
         s.clock = clock;
-        s.calendar = std::make_shared<Calendar>();
-        s.executor = executor;
+        s.calendar = calendar;
+        s.executor = runsOn;
         s.http = network;
         s.settings = settings;
         s.secrets = secrets;
         s.log = lines;
+        questions->executor = runsOn;
+        s.prompts = questions;
         AuthFlow::Host host;
         host.openUrl = [this](const std::string& url) { if (opened) opened(url); };
         host.isPicture = [](const Bytes& data) { return data.size() > 3 && data[0] == 'G' && data[1] == 'I' && data[2] == 'F'; };
-        return std::make_unique<Scrobbler>(s, queueFile, ApiKeys{scenarios::kKey, scenarios::kSecret}, std::move(host));
+        return std::make_unique<Scrobbler>(s, Scrobbler::Parts{network, queueFile, ApiKeys{scenarios::kKey, scenarios::kSecret}, host, {"1.5.0", "foobar2000 for Mac", "macOS"}});
     }
     /// Time goes on, and lanes have their turn after each step
     void advance(double seconds) {
@@ -108,6 +125,14 @@ struct World {
         }
     }
 };
+
+/// The account of a service, by its id
+inline Account& named(Scrobbler& s, const std::string& id) {
+    const auto& all = s.accounts.all();
+    const auto found = std::ranges::find_if(all, [&](const auto& a) { return a->info().id == id; });
+    CHECK(found != all.end());
+    return found == all.end() ? *all.front() : **found;
+}
 
 inline Track track(const scenarios::Play& p, WallTime now) {
     Track t = makeTrack(p.artist, p.title, p.duration, now);

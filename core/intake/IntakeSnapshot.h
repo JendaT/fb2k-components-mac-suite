@@ -55,6 +55,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -93,12 +94,13 @@ public:
     // Logs ties at Debug level.
     static std::shared_ptr<const IntakeSnapshot> build(std::vector<IntakeRecord> records,
                                                        MemberTable members,
-                                                       const IntakePalette &palette = IntakePalette());
+                                                       const IntakePalette &palette = IntakePalette(),
+                                                       path::Style style = path::Style::Posix);
 
     // A snapshot with no records (before the first load).
     static std::shared_ptr<const IntakeSnapshot> empty();
 
-    // The record owning `path` (a native POSIX path or file://), or nullptr.
+    // The record owning `path` (a native path or file://), or nullptr.
     const IntakeRecord *lookup(std::string_view path) const;
     // Same for a query that is already a normalized match key.
     const IntakeRecord *lookupKey(std::string_view key) const;
@@ -128,14 +130,15 @@ private:
     struct Token {};
 
 public:
-    explicit IntakeSnapshot(Token) {}
+    explicit IntakeSnapshot(Token, path::Style style = path::Style::Posix) : style_(style) {}
 
 private:
+    path::Style style_;
     std::vector<IntakeRecord> records_;
     MemberTable members_;
     PathMap<uint32_t> byMember_;     // member file key -> record index
     PathMap<uint32_t> byDirectory_;  // whole-directory root key -> record index
-    PathMap<char> ancestors_;        // every proper ancestor of a key of either map, "/" included
+    PathMap<char> ancestors_;        // every proper ancestor of a key of either map, the root included
     std::unordered_map<std::string, uint32_t, PathKeyHash, std::equal_to<>> byId_;
 };
 

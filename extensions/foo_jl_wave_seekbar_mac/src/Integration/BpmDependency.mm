@@ -30,7 +30,7 @@ JLDependencyManager *waveseekBpmDependency(void) {
         // Installed for the phrase markers: switch them on
         manager.enableFeature = ^{
             waveform_config::settingsStore().setBool(waveform_config::kKeyPhraseMarkers, true);
-            [[NSNotificationCenter defaultCenter] postNotificationName:@"WaveformSeekbarSettingsChanged" object:nil];
+            jl::wave_seekbar::settingsChanged().notify({});
         };
     });
     return manager;

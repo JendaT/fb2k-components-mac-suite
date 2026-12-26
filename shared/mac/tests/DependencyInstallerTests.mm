@@ -6,7 +6,7 @@
 
 namespace {
 std::string shownRelease(const Release &r) {
-    std::string s = r.tag + "|" + r.title + "|" + (r.draft ? "d" : "") + (r.prerelease ? "p" : "");
+    std::string s = r.tag + "|" + r.title + "|" + r.notes + "|" + (r.draft ? "d" : "") + (r.prerelease ? "p" : "");
     for (const Asset &a : r.assets) s += "|" + a.name + "," + std::to_string(a.size) + "," + a.url + "," + a.digest;
     return s + "\n";
 }
@@ -22,7 +22,7 @@ void compareBoth(const std::string &text) {
 
 TEST(answers) {
     const std::string text =
-        "[{\"tag_name\":\"a-v1.0.0\",\"name\":\"A\",\"draft\":false,\"prerelease\":0,\"ref\":\"r\",\"assets\":[{\"name\":\"n\",\"size\":12,"
+        "[{\"tag_name\":\"a-v1.0.0\",\"name\":\"A\",\"body\":\"# N\\n\",\"draft\":false,\"prerelease\":0,\"ref\":\"r\",\"assets\":[{\"name\":\"n\",\"size\":12,"
         "\"browser_download_url\":\"u\",\"digest\":\"d\"},{\"name\":\"m\",\"size\":-1,\"browser_download_url\":\"u\"}]},"
         "{\"tag_name\":\"b\",\"draft\":true,\"prerelease\":0.5,\"assets\":[{\"name\":\"n\",\"size\":true,\"browser_download_url\":\"\\u00e9\"}]}]";
     compareBoth(text);

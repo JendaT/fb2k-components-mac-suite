@@ -20,7 +20,7 @@
 
 #import "../UI/IntakePreferencesController.h"
 #include "ComponentInfo.h"
-#include "IntakeConfig.h"
+#include "intake/fb2k/IntakeConfig.h"
 
 JL_COMPONENT_ABOUT(
     "Intake",
@@ -60,7 +60,7 @@ public:
 
     const char *get_name() override { return "Intake"; }
 
-    GUID get_guid() override { return intake::config::kPreferencesPageGuid; }
+    GUID get_guid() override { return jl::intake::config::kPreferencesPageGuid; }
 
     GUID get_parent_guid() override { return preferences_page::guid_tools; }
 };

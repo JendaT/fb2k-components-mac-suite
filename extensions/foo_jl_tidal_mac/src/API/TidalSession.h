@@ -2,17 +2,21 @@
 //  TidalSession.h
 //  foo_jl_tidal_mac
 //
-//  OAuth token container for Tidal authentication
+//  OAuth token container for Tidal authentication: tidal/Session.h for
+//  Objective-C
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
 #import "TidalConstants.h"
+#include "tidal/Session.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 @interface JLTidalSession : NSObject
+
+@property (nonatomic, readonly) const jl::tidal::Session &core;
 
 /// Access token for API requests
 @property (nonatomic, copy, readonly) NSString *accessToken;
@@ -63,7 +67,7 @@ NS_ASSUME_NONNULL_BEGIN
                               email:(nullable NSString *)email
                         countryCode:(nullable NSString *)countryCode;
 
-/// Designated initializer
+/// Initialize with all fields and the client kind
 - (instancetype)initWithAccessToken:(NSString *)accessToken
                        refreshToken:(NSString *)refreshToken
                           expiresIn:(NSTimeInterval)expiresIn
@@ -71,7 +75,9 @@ NS_ASSUME_NONNULL_BEGIN
                            username:(nullable NSString *)username
                               email:(nullable NSString *)email
                         countryCode:(nullable NSString *)countryCode
-                         clientKind:(JLTidalClientKind)clientKind NS_DESIGNATED_INITIALIZER;
+                         clientKind:(JLTidalClientKind)clientKind;
+
+- (instancetype)initWithCore:(jl::tidal::Session)core NS_DESIGNATED_INITIALIZER;
 
 - (instancetype)init NS_UNAVAILABLE;
 

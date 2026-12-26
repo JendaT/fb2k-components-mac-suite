@@ -1,0 +1,1744 @@
+== browsing
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: front front2 back booklet icon other
+  footer: thumbnails 10 of front
+  footer: thumbnails 10 of front 10 of front2
+  footer: thumbnails 10 of front 10 of front2 10 of back
+  footer: thumbnails 10 of front 10 of front2 10 of back 10 of booklet
+  footer: thumbnails 10 of front 10 of front2 10 of back 10 of booklet 10 of icon
+  footer: thumbnails 10 of front 10 of front2 10 of back 10 of booklet 10 of icon 10 of other
+- a click on small picture 1
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front2
+  lightbox: picture none, loading, '2 of 6 · Front (Vinyl, Limited Edition) · Service B', [x] (off), [Save Selected] (off)
+  filters: <All (6)> [Front (2)] [Back (1)] [Booklet (1)] [Other (1)]
+- picture 41 arrives
+  lightbox: picture 41, '2 of 6 · Front (Vinyl, Limited Edition) · 41 x 20 · Service B', [x], [Save Selected (1)]
+- where things are
+  imageView: x 50, width 600
+  prevButton: x 8, width 36
+  nextButton: x 656, width 36
+  infoLabel: x 20, width 660
+  cancelButton: Cancel, key 27
+  confirmButton: Save Selected (1), key 13
+  retryButton: Retry
+  selectCheckbox: Include this image
+- a click: prevButton
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 6 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 42 arrives
+  lightbox: picture 42, '1 of 6 · Front · 42 x 20 · Service A', [x], [Save Selected (1)]
+- one that is known, the last, and on to the first
+- key 63234
+  asks for https://a.example/full/other
+  lightbox: picture none, loading, '6 of 6 · Other · Service B', [ ] (off), [Save Selected (1)]
+- picture 43 arrives
+  asks for https://a.example/small/other
+  lightbox: picture none, loading, '6 of 6 · Other · Service B', [ ] (off), [Save Selected (1)]
+- picture 43 arrives
+  lightbox: picture 43, 'Only a small preview could be loaded (43 x 20)', [ ], [Save Selected (1)]
+- key 63235
+  lightbox: picture 42, '1 of 6 · Front · 42 x 20 · Service A', [x], [Save Selected (1)]
+- key 63235
+  lightbox: picture 41, '2 of 6 · Front (Vinyl, Limited Edition) · 41 x 20 · Service B', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '3 of 6 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 44 arrives
+  lightbox: picture 44, '3 of 6 · Back · 44 x 20 · Service A', [ ], [Save Selected (1)]
+- key 50
+  lightbox: picture 42, '1 of 2 · Front · 42 x 20 · Service A', [x], [Save Selected (1)]
+- key 51
+  lightbox: picture 44, '1 of 1 · Back · 44 x 20 · Service A', no arrows, [ ], [Save Selected (1)]
+- key 49
+  lightbox: picture 42, '1 of 6 · Front · 42 x 20 · Service A', [x], [Save Selected (1)]
+- filter 3
+  asks for https://a.example/full/booklet
+  lightbox: picture none, loading, '1 of 1 · Booklet · Service A', no arrows, [ ] (off), [Save Selected (1)]
+  filters: [All (6)] [Front (2)] [Back (1)] <Booklet (1)> [Other (1)]
+- picture 45 arrives
+  lightbox: picture 45, '1 of 1 · Booklet · 45 x 20 · Service A', no arrows, [ ], [Save Selected (1)]
+- key 53
+  asks for https://a.example/full/other
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
+- key 54
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
+- key 57
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
+- key 48
+  passed on: a key
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
+- key 97
+  passed on: a key
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
+- key 63232
+  passed on: a key
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
+- key 0
+  passed on: a key
+  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
+- filter 0
+  ended: https://a.example/full/other
+  lightbox: picture 42, '1 of 6 · Front · 42 x 20 · Service A', [x], [Save Selected (1)]
+  filters: <All (6)> [Front (2)] [Back (1)] [Booklet (1)] [Other (1)]
+- a click: cancelButton
+  the sheet ends
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 6 · Front · Service A', [x] (off), [Save Selected] (off)
+- a click: cancelButton
+  the sheet ends
+  ended: https://a.example/full/front
+  hero: slideshow stopped
+== ticks
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: front front2 back
+  footer: thumbnails 10 of front
+  footer: thumbnails 10 of front 10 of front2
+  footer: thumbnails 10 of front 10 of front2 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- space while there is nothing to tick
+- key 32
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 41 arrives
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [x], [Save Selected (1)]
+- key 32
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [ ], [Save Selected] (off)
+- key 32
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [x], [Save Selected (1)]
+- another front takes the first one's place
+- a click: nextButton
+  asks for https://a.example/full/front2
+  lightbox: picture none, loading, '2 of 3 · Front (Vinyl, Limited Edition) · Service B', [ ] (off), [Save Selected (1)]
+- picture 42 arrives
+  lightbox: picture 42, '2 of 3 · Front (Vinyl, Limited Edition) · 42 x 20 · Service B', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 42, '2 of 3 · Front (Vinyl, Limited Edition) · 42 x 20 · Service B', [x], [Save Selected (1)]
+- a click: prevButton
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [x], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [ ], [Save Selected] (off)
+- a click: cancelButton
+  the sheet ends
+== a tick while it loads
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 41 arrives
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/front2
+  lightbox: picture none, loading, '2 of 3 · Front (Vinyl, Limited Edition) · Service B', [x] (off), [Save Selected] (off)
+- key 63235
+  ended: https://a.example/full/front2
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '3 of 3 · Back · Service A', [ ] (off), [Save Selected] (off)
+- key 32
+  lightbox: picture none, loading, '3 of 3 · Back · Service A', [ ] (off), [Save Selected] (off)
+- picture 43 arrives
+  lightbox: picture 43, '3 of 3 · Back · 43 x 20 · Service A', [ ], [Save Selected] (off)
+- a click: selectCheckbox
+  lightbox: picture 43, '3 of 3 · Back · 43 x 20 · Service A', [x], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 43, '3 of 3 · Back · 43 x 20 · Service A', [ ], [Save Selected] (off)
+- key 63234
+  asks for https://a.example/full/front2
+  lightbox: picture none, loading, '2 of 3 · Front (Vinyl, Limited Edition) · Service B', [x] (off), [Save Selected] (off)
+- key 63235
+  ended: https://a.example/full/front2
+  lightbox: picture 43, '3 of 3 · Back · 43 x 20 · Service A', [ ], [Save Selected] (off)
+- a click: cancelButton
+  the sheet ends
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 41 arrives
+  lightbox: picture 41, '1 of 3 · Front · 41 x 20 · Service A', [x], [Save Selected (1)]
+- key 63234
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '3 of 3 · Back · Service A', [ ] (off), [Save Selected (1)]
+- key 32
+  lightbox: picture none, loading, '3 of 3 · Back · Service A', [ ] (off), [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save cover / As "cover.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  hero fetch of A, start Front Cover, keep -1
+  ended: https://a.example/full/back
+  file Album/cover.jpg: 41
+== the first one never came
+- found: front front2 back
+  footer: thumbnails 10 of front
+  footer: thumbnails 10 of front 10 of front2
+  footer: thumbnails 10 of front 10 of front2 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- a click: prevButton
+  ended: https://a.example/full/front
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '3 of 3 · Back · Service A', [ ] (off), [Save Selected] (off)
+- picture 43 arrives
+  lightbox: picture 43, '3 of 3 · Back · 43 x 20 · Service A', [ ], [Save Selected] (off)
+- a click: selectCheckbox
+  lightbox: picture 43, '3 of 3 · Back · 43 x 20 · Service A', [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Cancel
+== nothing came
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- a click: nextButton
+  ended: https://a.example/full/front
+  asks for https://a.example/full/front2
+  lightbox: picture none, loading, '2 of 3 · Front (Vinyl, Limited Edition) · Service B', [x] (off), [Save Selected] (off)
+- picture 42 arrives
+  lightbox: picture 42, '2 of 3 · Front (Vinyl, Limited Edition) · 42 x 20 · Service B', [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save cover / As "cover.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Cancel
+  hero: slideshow stopped
+== only the small link
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: small only back
+  footer: thumbnails 10 of 
+  footer: thumbnails 10 of  10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/small/only
+  lightbox: picture none, loading, '1 of 2 · Artist · Service A', [x] (off), [Save Selected] (off)
+- picture 41 arrives
+  lightbox: picture 41, 'Only a small preview could be loaded (41 x 20)', [x], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 41, 'Only a small preview could be loaded (41 x 20)', [ ], [Save Selected] (off)
+- a click: selectCheckbox
+  lightbox: picture 41, 'Only a small preview could be loaded (41 x 20)', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 42 arrives
+  lightbox: picture 42, '2 of 2 · Back · 42 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: prevButton
+  lightbox: picture 41, 'Only a small preview could be loaded (41 x 20)', [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "artist.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Cancel
+  hero: slideshow stopped
+== loading
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: front small only full only
+  footer: thumbnails 10 of front
+  footer: thumbnails 10 of front 10 of 
+  footer: thumbnails 10 of front 10 of  10 of full only
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- the download fails
+  asks for https://a.example/small/front
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- the download fails
+  lightbox: picture none, error 'Failed to load image' [Retry], '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- a click: retryButton
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- rubbish arrives
+  asks for https://a.example/small/front
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- rubbish arrives
+  lightbox: picture none, error 'Invalid image data' [Retry], '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- a click: retryButton
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- the download fails
+  asks for https://a.example/small/front
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 51 arrives
+  lightbox: picture 51, 'Only a small preview could be loaded (51 x 20)', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/small/only
+  lightbox: picture none, loading, '2 of 3 · Artist · Service A', [ ] (off), [Save Selected (1)]
+- the download fails
+  lightbox: picture none, error 'Failed to load image' [Retry], '2 of 3 · Artist · Service A', [ ] (off), [Save Selected (1)]
+- a click: retryButton
+  asks for https://a.example/small/only
+  lightbox: picture none, loading, '2 of 3 · Artist · Service A', [ ] (off), [Save Selected (1)]
+- picture 52 arrives
+  lightbox: picture 52, 'Only a small preview could be loaded (52 x 20)', [ ], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/full%20only
+  lightbox: picture none, loading, '3 of 3 · Artist · Service A', [ ] (off), [Save Selected (1)]
+- the download fails
+  lightbox: picture none, error 'Failed to load image' [Retry], '3 of 3 · Artist · Service A', [ ] (off), [Save Selected (1)]
+- quick steps
+- a click: nextButton
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected (1)]
+- a click: nextButton
+  ended: https://a.example/full/front
+  lightbox: picture 52, 'Only a small preview could be loaded (52 x 20)', [ ], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/full%20only
+  lightbox: picture none, loading, '3 of 3 · Artist · Service A', [ ] (off), [Save Selected (1)]
+- a click: nextButton
+  ended: https://a.example/full/full%20only
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 3 · Front · Service A', [x] (off), [Save Selected (1)]
+- a click: nextButton
+  ended: https://a.example/full/front
+  lightbox: picture 52, 'Only a small preview could be loaded (52 x 20)', [ ], [Save Selected (1)]
+- a click: retryButton
+  lightbox: picture 52, 'Only a small preview could be loaded (52 x 20)', [ ], [Save Selected (1)]
+- a click: cancelButton
+  the sheet ends
+- without a link
+- found: front no link
+  footer: thumbnails 10 of front
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 53 arrives
+  lightbox: picture 53, '1 of 2 · Front · 53 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  lightbox: picture none, error 'No image URL available' [Retry], '2 of 2 · Artist · Service A', [ ] (off), [Save Selected (1)]
+- a click: retryButton
+  lightbox: picture none, error 'No image URL available' [Retry], '2 of 2 · Artist · Service A', [ ] (off), [Save Selected (1)]
+- a click: prevButton
+  lightbox: picture 53, '1 of 2 · Front · 53 x 20 · Service A', [x], [Save Selected (1)]
+- a click: cancelButton
+  the sheet ends
+- and again, in the first picture
+- found: front
+  footer: thumbnails 10 of front
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 1 · Front · Service A', no arrows, [x] (off), [Save Selected] (off)
+- a click: cancelButton
+  the sheet ends
+  ended: https://a.example/full/front
+  hero: slideshow stopped
+== closing
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: front
+  footer: thumbnails 10 of front
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 1 · Front · Service A', no arrows, [x] (off), [Save Selected] (off)
+- its window is closed
+  the sheet ends
+  ended: https://a.example/full/front
+  it is gone
+- the panel is in no window
+- a click on small picture 0
+  window: Select Artwork
+  modal
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 1 · Front · Service A', no arrows, [x] (off), [Save Selected] (off)
+- a click: cancelButton
+  no longer modal
+  ended: https://a.example/full/front
+- a click on small picture 0
+  window: Select Artwork
+  modal
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 1 · Front · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 41 arrives
+  lightbox: picture 41, '1 of 1 · Front · 41 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  no longer modal
+  question by itself: Save cover / As "cover.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  hero fetch of A, start Front Cover, keep -1
+- found: front
+  footer: thumbnails 10 of front
+- a click on small picture 0
+  window: Select Artwork
+  modal
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 1 · Front · Service A', no arrows, [x] (off), [Save Selected] (off)
+- its window is closed
+  no longer modal
+  ended: https://a.example/full/front
+  hero: slideshow stopped
+== one picture
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  hero fetch of A, start Front Cover, keep -1
+  file Album/back.jpg: 60
+- a click on small picture 0
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album"||This folder already has back.jpg (60 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Cancel
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- a click: cancelButton
+  the sheet ends
+  ended: https://a.example/full/back
+- found: front
+  footer: thumbnails 10 of front
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 1 · Front · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 61 arrives
+  lightbox: picture 61, '1 of 1 · Front · 61 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save cover / As "cover.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  into the tags of file://~/Album/song.mp3: Front 61
+  hero fetch of A, start Front Cover, keep -1
+  file Album/cover.jpg: 61
+- found: booklet
+  footer: thumbnails 10 of booklet
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/booklet
+  lightbox: picture none, loading, '1 of 1 · Booklet · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 62 arrives
+  lightbox: picture 62, '1 of 1 · Booklet · 62 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "booklet.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file (no place in tags) (off) at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album"||This folder already has back.jpg (60 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Replace
+  search: cancelled
+  footer: hidden
+  kept: 0
+  hero: slideshow stopped
+== in the classic view
+  view: type Front Cover
+  search: cancelled
+  footer: hidden
+  classic fetch of A
+  view: no arrow back
+  view: no arrow on
+  view: image none
+  view: type Front Cover
+    its Front Cover
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  view: image 60
+  classic fetch of A
+  view: no arrow back
+  view: no arrow on
+  view: image none
+  view: type Front Cover
+    its Front Cover
+== a format without pictures
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file (format not supported) (off) at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  hero fetch of A, start Front Cover, keep -1
+  hero: slideshow stopped
+== a file that can't be written
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file (file not writable) (off) at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Cancel
+  hero: slideshow stopped
+== a folder with an accent
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Café 100% #1" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  into the tags of file://~/Café 100% #1/song.mp3: Back 60
+  hero fetch of A, start Front Cover, keep -1
+  file Café 100% #1/back.jpg: 60
+  it is there
+  hero: slideshow stopped
+== no file
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / This track isn't in a folder on a disk, so its cover can only be saved elsewhere. / [Save As...] [Cancel]
+  answered: Save As...
+  search: cancelled
+  footer: hidden
+  save panel on the window: Save Artwork, in no folder, as cover.jpg, public.jpeg
+  answered: ~/Elsewhere/mine.jpg
+  hero fetch of A, start Front Cover, keep -1
+  file Elsewhere/mine.jpg: 60
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / This track isn't in a folder on a disk, so its cover can only be saved elsewhere. / [Save As...] [Cancel]
+  answered: Cancel
+  hero: slideshow stopped
+== the remembered choice
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  hero fetch of A, start Front Cover, keep -1
+  kept: 1
+- found: disc
+  footer: thumbnails 10 of disc
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/disc
+  lightbox: picture none, loading, '1 of 1 · Disc · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 61 arrives
+  lightbox: picture 61, '1 of 1 · Disc · 61 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  search: cancelled
+  footer: hidden
+  hero fetch of A, start Front Cover, keep -1
+  file Album/disc.jpg: 61
+- a folder that can't be written: the file panel is on no window
+- found: icon
+  footer: thumbnails 10 of icon
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/icon
+  lightbox: picture none, loading, '1 of 1 · Icon · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 62 arrives
+  lightbox: picture 62, '1 of 1 · Icon · 62 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  search: cancelled
+  footer: hidden
+  save panel by itself: Save Artwork, in ~/Album, as icon.jpg, public.jpeg
+  answered: Cancel
+- both
+- found: icon
+  footer: thumbnails 10 of icon
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/icon
+  lightbox: picture none, loading, '1 of 1 · Icon · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 62 arrives
+  lightbox: picture 62, '1 of 1 · Icon · 62 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  search: cancelled
+  footer: hidden
+  into the tags of file://~/Album/song.mp3: Icon 62
+  hero fetch of A, start Front Cover, keep -1
+  file Album/icon.jpg: 62
+- something else
+- found: icon
+  footer: thumbnails 10 of icon
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/icon
+  lightbox: picture none, loading, '1 of 1 · Icon · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 62 arrives
+  lightbox: picture 62, '1 of 1 · Icon · 62 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "icon.jpg" in "Album"||This folder already has icon.jpg (62 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Cancel
+- reset
+  kept: 0
+== nothing remembered
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  kept: 0
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Cancel
+- found: front back
+  footer: thumbnails 10 of back
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 71 arrives
+  lightbox: picture 71, '1 of 2 · Front · 71 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 72 arrives
+  lightbox: picture 72, '2 of 2 · Back · 72 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 72, '2 of 2 · Back · 72 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  alert on the window: Artwork Saved / Saved cover.jpg and back.jpg. / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
+  file Album/back.jpg: 72
+  file Album/cover.jpg: 71
+  hero: slideshow stopped
+== failures
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
+  answered: ~/Elsewhere/mine.jpg
+  hero fetch of A, start Front Cover, keep -1
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
+  answered: Cancel
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
+  answered: ~/Album/mine.jpg
+  question on the window: Artwork Not Saved / Not saved: mine.jpg (the folder or a file in it can't be written to). / [OK]
+  answered: OK
+- with the tags
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 63 arrives
+  lightbox: picture 63, '1 of 1 · Back · 63 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
+  answered: ~/Elsewhere/mine.jpg
+  into the tags of file://~/Album/song.mp3: Back 63
+  hero fetch of A, start Front Cover, keep -1
+  file Elsewhere/mine.jpg: 63
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
+  answered: Cancel
+- the tags fail
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 64 arrives
+  lightbox: picture 64, '1 of 1 · Back · 64 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  into the tags of file://~/Album/song.mp3: Back 64
+  question on the window: Artwork Partially Saved / Saved back.jpg. Not embedded: Reason 1. / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
+  file Album/back.jpg: 64
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 64 arrives
+  lightbox: picture 64, '1 of 1 · Back · 64 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album"||This folder already has back.jpg (64 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Replace
+  search: cancelled
+  footer: hidden
+  to the Trash: ~/Album/old-back.jpg
+  into the tags of file://~/Album/song.mp3: Back 64
+  question on the window: Artwork Partially Saved / Saved back.jpg. Not embedded: Reason 2. / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 64 arrives
+  lightbox: picture 64, '1 of 1 · Back · 64 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album"||This folder already has back.jpg (64 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Replace
+  search: cancelled
+  footer: hidden
+  to the Trash: ~/Album/old-back.jpg
+  into the tags of file://~/Album/song.mp3: Back 64
+  question on the window: Artwork Partially Saved / Saved back.jpg. Not embedded: Reason 4. / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
+  hero: slideshow stopped
+== another track
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- another track plays
+  search: cancelled
+  footer: hidden
+  hero fetch of B, start Front Cover, keep -1
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  hero fetch of B, start Front Cover, keep -1
+  file Album/back.jpg: 60
+  hero: slideshow stopped
+== no track
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+  search: cancelled
+  footer: hidden
+  hero fetch of A, start Front Cover, keep -1
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 65 arrives
+  lightbox: picture 65, '1 of 1 · Back · 65 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- nothing plays
+  search: cancelled
+  footer: hidden
+  hero: no track, as a track
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  file Album/back.jpg: 65
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: front back
+  footer: thumbnails 10 of front
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 65 arrives
+  lightbox: picture 65, '1 of 2 · Front · 65 x 20 · Service A', [x], [Save Selected (1)]
+- nothing plays
+  search: cancelled
+  footer: hidden
+  hero: no track, as a track
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save cover / As "cover.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  file Album/cover.jpg: 65
+  hero: slideshow stopped
+== the panel goes while the question is there
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 · Back · Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
+- save, and gone
+  the sheet ends
+  hero: slideshow stopped
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  gone
+  file Album/back.jpg: 60
+== several
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: front back
+  footer: thumbnails 10 of front
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 80 arrives
+  lightbox: picture 80, '1 of 2 · Front · 80 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 81 arrives
+  lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Cancel
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- a click: cancelButton
+  the sheet ends
+  ended: https://a.example/full/front
+- found: front back
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 80 arrives
+  lightbox: picture 80, '1 of 2 · Front · 80 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 81 arrives
+  lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  alert on the window: Artwork Saved / Saved cover.jpg and back.jpg. / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
+  file Album/back.jpg: 81
+  file Album/cover.jpg: 80
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- a click: cancelButton
+  the sheet ends
+  ended: https://a.example/full/front
+- the folder can't be written
+- found: front back
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 82 arrives
+  lightbox: picture 82, '1 of 2 · Front · 82 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 83 arrives
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (80 x 20) and back.jpg (81 x 20). Replace both?||The old pictures go to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Replace
+  search: cancelled
+  footer: hidden
+  folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
+  answered: ~/Elsewhere
+  alert on the window: Artwork Saved / Saved cover.jpg and back.jpg in "Elsewhere". / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
+  file Elsewhere/back.jpg: 83
+  file Elsewhere/cover.jpg: 82
+- found: front back
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 82 arrives
+  lightbox: picture 82, '1 of 2 · Front · 82 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 83 arrives
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (80 x 20) and back.jpg (81 x 20). Replace both?||The old pictures go to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Replace
+  search: cancelled
+  footer: hidden
+  folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
+  answered: ~/Album
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (80 x 20) and back.jpg (81 x 20). Replace both?||The old pictures go to the Trash. / [Replace] [Cancel]
+  answered: Replace
+  question on the window: Artwork Not Saved / Not saved: cover.jpg (the folder or a file in it can't be written to) and back.jpg (the folder or a file in it can't be written to). / [OK]
+  answered: OK
+- found: front back
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 82 arrives
+  lightbox: picture 82, '1 of 2 · Front · 82 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 83 arrives
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (80 x 20) and back.jpg (81 x 20). Replace both?||The old pictures go to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Replace
+  search: cancelled
+  footer: hidden
+  folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
+  answered: Cancel
+== one of them can't
+- found: front back
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 84 arrives
+  lightbox: picture 84, '1 of 2 · Front · 84 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 85 arrives
+  lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  search: cancelled
+  footer: hidden
+  folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
+  answered: ~/Other album
+  alert on the window: Artwork Saved / Saved cover.jpg. Saved back.jpg in "Other album". / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
+  file Album/cover.jpg: 84
+  file Other album/back.jpg: 85
+- found: front back
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 84 arrives
+  lightbox: picture 84, '1 of 2 · Front · 84 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 85 arrives
+  lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (84 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Replace
+  search: cancelled
+  footer: hidden
+  to the Trash: ~/Album/old-cover.jpg
+  folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
+  answered: ~/Elsewhere
+  question on the window: Artwork Partially Saved / Saved cover.jpg. Not saved: back.jpg (something else has this name). / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
+- found: front back
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 84 arrives
+  lightbox: picture 84, '1 of 2 · Front · 84 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 85 arrives
+  lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (84 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Replace
+  search: cancelled
+  footer: hidden
+  to the Trash: ~/Album/old-cover.jpg
+  folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
+  answered: Cancel
+  question on the window: Artwork Partially Saved / Saved cover.jpg. Not saved: back.jpg (something else has this name). / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
+== the track goes meanwhile
+- found: front back
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 86 arrives
+  lightbox: picture 86, '1 of 2 · Front · 86 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 87 arrives
+  lightbox: picture 87, '2 of 2 · Back · 87 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 87, '2 of 2 · Back · 87 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+- nothing plays
+  search: cancelled
+  footer: hidden
+  hero: no track, as a track
+  answered: Save
+  alert on the window: Artwork Saved / Saved cover.jpg and back.jpg. / [OK]
+  answered: OK
+  file Album/back.jpg: 87
+  file Album/cover.jpg: 86
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: front back
+  footer: thumbnails 10 of front
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 88 arrives
+  lightbox: picture 88, '1 of 2 · Front · 88 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 89 arrives
+  lightbox: picture 89, '2 of 2 · Back · 89 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 89, '2 of 2 · Back · 89 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (86 x 20) and back.jpg (87 x 20). Replace both?||The old pictures go to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+- nothing plays
+  search: cancelled
+  footer: hidden
+  hero: no track, as a track
+  answered: Replace
+  folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
+  answered: Cancel
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: front back
+  footer: thumbnails 10 of front
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 90 arrives
+  lightbox: picture 90, '1 of 2 · Front · 90 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 91 arrives
+  lightbox: picture 91, '2 of 2 · Back · 91 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 91, '2 of 2 · Back · 91 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (86 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+- nothing plays
+  search: cancelled
+  footer: hidden
+  hero: no track, as a track
+  answered: Replace
+  to the Trash: ~/Album/old-cover.jpg
+  folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
+  answered: Cancel
+  question on the window: Artwork Partially Saved / Saved cover.jpg. Not saved: back.jpg (something else has this name). / [OK]
+  answered: OK
+  file Album/cover.jpg: 90
+  hero: slideshow stopped
+== several, in the tags too
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: front back
+  footer: thumbnails 10 of front
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 80 arrives
+  lightbox: picture 80, '1 of 2 · Front · 80 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 81 arrives
+  lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  search: cancelled
+  footer: hidden
+  into the tags of file://~/Album/song.mp3: Front 80
+  into the tags of file://~/Album/song.mp3: Back 81
+  question on the window: Artwork Partially Saved / Saved cover.jpg and back.jpg. Embedded Back in "song.mp3". Not embedded: Front (Reason). / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
+  file Album/back.jpg: 81
+  file Album/cover.jpg: 80
+- only there
+- found: front back
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 82 arrives
+  lightbox: picture 82, '1 of 2 · Front · 82 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 83 arrives
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  search: cancelled
+  footer: hidden
+  into the tags of file://~/Album/song.mp3: Front 82
+  into the tags of file://~/Album/song.mp3: Back 83
+  alert on the window: Artwork Saved / Embedded in "song.mp3". / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
+- found: front booklet
+  footer: thumbnails 10 of front
+  footer: thumbnails 10 of front 10 of booklet
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 84 arrives
+  lightbox: picture 84, '1 of 2 · Front · 84 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/booklet
+  lightbox: picture none, loading, '2 of 2 · Booklet · Service A', [ ] (off), [Save Selected (1)]
+- picture 85 arrives
+  lightbox: picture 85, '2 of 2 · Booklet · 85 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 85, '2 of 2 · Booklet · 85 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  search: cancelled
+  footer: hidden
+  into the tags of file://~/Album/song.mp3: Front 84
+  question on the window: Artwork Partially Saved / Embedded Front in "song.mp3". Not embedded: Booklet (tags have no place for it). / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
+- found: front back
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 86 arrives
+  lightbox: picture 86, '1 of 2 · Front · 86 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 87 arrives
+  lightbox: picture 87, '2 of 2 · Back · 87 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 87, '2 of 2 · Back · 87 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  search: cancelled
+  footer: hidden
+  into the tags of file://~/Album/song.mp3: Front 86
+  into the tags of file://~/Album/song.mp3: Back 87
+  question on the window: Artwork Partially Saved / Embedded Back in "song.mp3". Not embedded: Front (Reason). / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
+- found: front back
+  footer: thumbnails 10 of front 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/front
+  lightbox: picture none, loading, '1 of 2 · Front · Service A', [x] (off), [Save Selected] (off)
+- picture 88 arrives
+  lightbox: picture 88, '1 of 2 · Front · 88 x 20 · Service A', [x], [Save Selected (1)]
+- a click: nextButton
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '2 of 2 · Back · Service A', [ ] (off), [Save Selected (1)]
+- picture 89 arrives
+  lightbox: picture 89, '2 of 2 · Back · 89 x 20 · Service A', [ ], [Save Selected (1)]
+- a click: selectCheckbox
+  lightbox: picture 89, '2 of 2 · Back · 89 x 20 · Service A', [x], [Save Selected (2)]
+- a click: confirmButton
+  the sheet ends
+  search: cancelled
+  footer: hidden
+  into the tags of file://~/Album/song.mp3: Front 88
+  into the tags of file://~/Album/song.mp3: Back 89
+  question on the window: Artwork Not Saved / Not embedded: Reason. / [OK]
+  answered: OK
+  hero: slideshow stopped

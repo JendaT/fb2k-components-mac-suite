@@ -8,8 +8,8 @@ the view. The controller and the writer ran in one sandbox trial (s47tag, 2026-1
 
 | Step | Where |
 |---|---|
-| The press: which text, and was its row the only one selected, in a view that had the focus | `-edit_pressedAt:event:` |
-| The mouse-up: link, edit or nothing, and the wait for the double-click interval | `-links_mouseUp:` by `TagEdit::clickAction` and `startsWait` |
+| The press: which text, and was its row the only one selected, in a view that had the focus | `press` in `core/simplaylist/TagEditSession.h`, from `-edit_pressedAt:event:` |
+| The mouse-up: link, edit or nothing, and the wait for the double-click interval | `release` in `core/simplaylist/LinkSession.h`, by `TagEdit::clickAction` and `startsWait` |
 | The request: a quick look at the path on main, then the file and its stored tag on a worker | `SimPlaylistController+TagEdit.mm` |
 | The field, over the cell | `SimPlaylistView+Edit.mm` |
 | The typed text against the stored one | `TagEdit::changeOf` |
@@ -36,7 +36,7 @@ the view. The controller and the writer ran in one sandbox trial (s47tag, 2026-1
 ## What can be clicked
 
 The text, at least 24 pt wide. List shows `?` or `–` for a missing value. Rows leaves a built-in column's blank, so there the
-column's whole slot takes the click (`-edit_placeAt:`). A custom column whose pattern gives nothing, such as `[%mood%]`, has no
+column's whole slot takes the click (`TagEditSession::placeAt`). A custom column whose pattern gives nothing, such as `[%mood%]`, has no
 place to click in List.
 
 Where the text is a link, `TagEdit::clickAction` says whether a click opens or edits. A Genre cell has a link for each genre

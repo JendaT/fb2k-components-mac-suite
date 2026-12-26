@@ -24,7 +24,7 @@ static IntakeRecord record(IntakeStatus status, const std::string &statusText = 
     IntakeRecord r;
     r.id = "itk_00000001";
     r.rootPath = "/income/dump/Fixture Artist - Album";
-    normalizePath(r.rootPath, r.rootKey);
+    normalizePath(r.rootPath, r.rootKey, kPosix);
     r.status = status;
     r.statusText = statusText.empty() ? std::string(intakeStatusName(status)) : statusText;
     return r;
@@ -153,7 +153,7 @@ static void testSnapshotStoresValues() {
     IntakeRecord b = record(IntakeStatus::New);
     b.id = "itk_00000002";
     b.rootPath = "/income/dump/Other";
-    normalizePath(b.rootPath, b.rootKey);
+    normalizePath(b.rootPath, b.rootKey, kPosix);
     auto s = IntakeSnapshot::build({a, b}, {});
     const IntakeRecord *ra = s->recordForId(a.id);
     const IntakeRecord *rb = s->recordForId(b.id);

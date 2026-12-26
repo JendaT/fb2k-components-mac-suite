@@ -74,6 +74,7 @@
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistView+Edit.h"
 #import "../UI/SimPlaylistView+Links.h"
+#import "../UI/SimPlaylistViewHost.h"
 #import "../UI/SimPlaylistView+ListParts.h"
 #import "../UI/SimPlaylistView+Styles.h"
 #import "../UI/SimPlaylistWelcomeSheet.h"
@@ -93,7 +94,7 @@
 #include "../Core/ConfigHelper.h"
 #include "simplaylist/DisplayStyle.h"
 #include "simplaylist/DisplayStyleOptions.h"
-#include "../Core/KindMarks.h"
+#include "simplaylist/KindMarks.h"
 #include "simplaylist/KindStyle.h"
 #include "simplaylist/CorpusDedup.h"
 #include "simplaylist/LocalGroups.h"
@@ -247,7 +248,7 @@ std::atomic<uint64_t> g_settingsApplied{0};
 // What the settings_applied marks since the last reset said, their classes ORed (SimPlaylistSettings.h: kAppearance 1,
 // kLayout 2, kGrouping 4). A shot resets it as its settings step begins.
 std::atomic<uint32_t> g_settingsClassesSeen{0};
-// job_compile_b marks: a detection job's start (GroupDetectionService::detectAsync). With g_rebuildsBegun, what a shot's
+// job_compile_b marks: a detection job's start (LayoutJobs::detectAsync). With g_rebuildsBegun, what a shot's
 // rebuilds= counts: an open of the list (rebuild_b) and a detection job's start, never a derive. Not an edit's refresh
 // that doesn't open the list (PlaylistViewportSession::applyEdits) nor a span read on main (detectSpanNow).
 std::atomic<uint64_t> g_jobsBegun{0};
@@ -5897,7 +5898,7 @@ void boundStartStep(PanelsRunPtr run) {
 // What a step's line counts comes from mark() while g_stylesCounting is on, from the trial's start to its end, and only
 // this trial turns it on. Its "rebuilds" is rebuild_b, which PlaylistViewportSession::open marks at every open of the list
 // (a switch, a kGrouping change's redetect, an edit planned Redetect, a refresh that opens the list again), plus
-// job_compile_b, which GroupDetectionService::detectAsync marks at every detection job's start. Since S20 an edit's refresh
+// job_compile_b, which LayoutJobs::detectAsync marks at every detection job's start. Since S20 an edit's refresh
 // that doesn't open the list (PlaylistViewportSession::applyEdits: a window moved, a span, flat rows) changes the groups
 // through commitEditedLayout and applyRawLayout with no rebuild_b, and a span read on main (detectSpanNow) has no
 // job_compile_b either: those mark delta_b and span_sync_b, which probe_report.py's styles verdict reads from the events. A
@@ -16953,7 +16954,7 @@ void writeStatusExit(FILE *file) {
 // is read for its badge, so a List header style 3 step shows whether groups are asked for only where visible.
 constexpr uint64_t kDecoratedStepWaitNs = 15 * NSEC_PER_SEC;
 constexpr CGFloat kDecoratedSlotInsetPt = 3;
-// The rows List's draw prepares decorations for beyond the ones it draws, each way (drawSparseModelInRect:'s overscan).
+// The rows List's draw prepares decorations for beyond the ones it draws, each way (ListGeometry's withOverscan).
 constexpr NSInteger kDecoratedOverscanRows = 32;
 
 // The groups a draw of the trial's view asks to be prepared while the look renders it (S8, G2), from noteGroupPrepared: the
@@ -20588,7 +20589,7 @@ void hostWaitDone(HostRunPtr run, uint64_t sinceNs, int64_t limitMs, void (^then
 }
 
 size_t hostProviderOf(const HostRun &run, size_t source) {
-    return run.session ? run.session->probeProvider(source) : SIZE_MAX;
+    return run.session ? run.session->providerOf(source) : SIZE_MAX;
 }
 
 std::string hostViolationsText(size_t provider) {
@@ -20675,7 +20676,7 @@ void startSearchHost(NSUInteger index, NSDictionary *spec, dispatch_block_t next
             fake::setScript(slot, hostQuiet());
         }
         hostWatchStart();
-        run->session = simplaylist::search::HostSession::open([] { hostChanged(); });
+        run->session = simplaylist::search::openSearchSession([] { hostChanged(); });
         std::string order;
         for (size_t source = 0; source < run->session->sourceCount(); source++) {
             const size_t provider = hostProviderOf(*run, source);
@@ -21074,10 +21075,10 @@ void hostThrowEnd(HostRunPtr run, uint64_t secondNs) {
         const bool fakeA = answered(run->fakes[0]);
         const simplaylist::search::HostLine lineA = run->session->line(run->fakes[0]);
         const std::string expectedA = std::string(fake::name(0)) + " — 3 tracks";
-        auto second = simplaylist::search::HostSession::open([] {});
+        auto second = simplaylist::search::openSearchSession([] {});
         size_t secondFakes = 0;
         for (size_t source = 0; source < second->sourceCount(); source++) {
-            const std::string name = simplaylist::search::providerName(second->probeProvider(source));
+            const std::string name = simplaylist::search::providerName(second->providerOf(source));
             for (size_t slot = 0; slot < fake::kSlots; slot++) {
                 if (name == fake::name(slot)) secondFakes++;
             }
@@ -24906,16 +24907,17 @@ FlowLinkSpot flowLinkSpot(SimPlaylistView *view, NSInteger row, BrowserLinks::Li
                           const std::string *genre = nullptr) {
     FlowLinkSpot spot;
     if (row < 0) return spot;
+    simplaylist::ListViewHost host(view);
     const NSRect part = NSIntersectionRect([view rectForRow:row], view.visibleRect);
     for (CGFloat y = NSMinY(part) + 2; y < NSMaxY(part); y += 3) {
         for (CGFloat x = NSMinX(part) + 1; x < NSMaxX(part); x += 3) {
-            NSRect text = NSZeroRect;
-            const BrowserLinks::Link link = [view links_linkAt:NSMakePoint(x, y) rect:&text asksHeaders:YES undecided:nil];
+            const simplaylist::LinkSession::Hit hit = view->_links.linkAt(host, {x, y}, true);
+            const BrowserLinks::Link &link = hit.link;
             if (!link || link.kind != kind || (link.place == BrowserLinks::kHeaderPlace) != header) continue;
             if (genre && link.value != *genre) continue;
             spot.link = link;
             spot.at = [view convertPoint:NSMakePoint(x, y) toView:nil];
-            spot.beside = [view convertPoint:NSMakePoint(NSMaxX(text) + 3, y) toView:nil];
+            spot.beside = [view convertPoint:NSMakePoint(hit.box.right() + 3, y) toView:nil];
             return spot;
         }
     }
@@ -30397,7 +30399,7 @@ void linksHover(LinksRunPtr run) {
             if (view->_links.handShown) hands++;
             NSString *before = [NSString stringWithUTF8String:drawn.substr(0, parts[i].begin).c_str()];
             NSString *value = [NSString stringWithUTF8String:values[i].c_str()];
-            if (NSEqualRanges(view->_links.hoverRange, NSMakeRange(before.length, value.length))) ranges++;
+            if (NSEqualRanges(view->_links.hoverRange(), NSMakeRange(before.length, value.length))) ranges++;
         }
         [view links_mouseGone];
         const bool one = drawn == joined;

@@ -47,8 +47,7 @@ struct ShellMenuState {
 std::vector<MenuItem> shellMenu(const ShellPlan& plan, const ShellMenuState& state);
 std::vector<MenuItem> paneMenu(const ShellPlan& plan, const ShellMenuState& state);
 
-/// The pane mode an item chooses, nullopt for the other items. In the shell
-/// menu these items are indented one level, below the pane's toggle.
+/// The pane mode an item chooses, nullopt for the other items.
 std::optional<PaneMode> paneModeOf(ShellCommand command);
 
 /// Stores a mode chosen in either menu, their only writer (D372). The

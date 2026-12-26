@@ -6,8 +6,8 @@
 //  nearest-ancestor lookup that IntakeRootIndex and IntakeSnapshot share.
 //
 //  Keys must already be normalized (IntakePath: absolute, no "//", "." or
-//  "..", no trailing '/', NFC), and so must every query. find() is an exact
-//  match. findNearest() tries the path itself, then each parent up to "/",
+//  "..", no trailing '/' but a root's, NFC), and so must every query. find() is an exact
+//  match. findNearest() tries the path itself, then each parent up to the root,
 //  and returns the first hit: the deepest entry containing the path, so a
 //  nested root wins over its parent. Its cost grows with the query's depth,
 //  not with the number of entries, and a length bitmap skips the hash for
@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "common/Base.h"
+#include "intake/IntakePath.h"
 
 JL_COMPONENT_BEGIN(intake)
 
@@ -84,10 +85,8 @@ public:
         std::string_view candidate = path;
         while (true) {
             if (const Value *hit = find(candidate)) return hit;
-            if (candidate.size() <= 1) return nullptr;  // "/" was the last ancestor
-            const size_t slash = candidate.rfind('/');
-            if (slash == std::string_view::npos) return nullptr;
-            candidate = candidate.substr(0, slash == 0 ? 1 : slash);
+            candidate = parentKey(candidate);
+            if (candidate.empty()) return nullptr;  // the root was the last ancestor
         }
     }
 

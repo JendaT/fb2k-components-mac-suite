@@ -2,9 +2,10 @@
 //  IntakeWrittenTextTests.cpp
 //  foo_jl_intake
 //
-//  The texts the component writes for the CLI, byte for byte against
-//  recorded ones (fixtures/replies): the choices file and the setup spec.
-//  Then the same with odd texts, and what is read from odd numbers.
+//  The texts the component writes, byte for byte against recorded ones
+//  (fixtures/replies): the choices file and the setup spec for the CLI, and
+//  its own run files. Then the same with odd texts, and what is read from
+//  odd numbers and odd run files.
 //
 
 #define _CRT_SECURE_NO_WARNINGS  // getenv
@@ -72,23 +73,43 @@ static std::string choices() {
     return out;
 }
 
+static std::string runFiles() {
+    RunFile f;
+    std::string out = written("run file: empty", formatRunFile(f));
+    f.pid = 4321;
+    f.start = {1700000000, 5};
+    f.ids = {"itk_00000001", "itk_00000002"};
+    f.rootPaths = {"/income/\"One\"\\ \x01\x7F\t\n/", "/income/Caf\xC3\xA9 \xF0\x9F\x98\x80 \xE2\x80\xA8"};
+    f.output = "execute-1.json";
+    out += written("run file: execute", formatRunFile(f));
+    f.command = CliCommand::Resume;
+    f.provisional = true;
+    f.rootPaths.pop_back();
+    f.followUps = {true, false, true};
+    out += written("run file: resume, provisional, paths that don't match the ids", formatRunFile(f));
+    f.followUps = {true, true, true};
+    out += written("run file: with follow-ups", formatRunFile(f));
+    f.ids = {"bad \xFF byte"};
+    out += written("run file: an id that isn't UTF-8", formatRunFile(f));
+    f = RunFile();
+    f.command = CliCommand::TagApply;
+    f.ids = {"itk_00000001"};
+    f.undoId = "u_000000000001";
+    f.label = "A / B";
+    f.releaseDir = "/library/One";
+    for (const TagWriteForm form : {TagWriteForm::Store, TagWriteForm::Write, TagWriteForm::Undo, TagWriteForm::Clear,
+                                    TagWriteForm::Recover}) {
+        f.tagForm = form;
+        out += written(std::string("run file: tag write, ") + tagWriteFormWord(form), formatRunFile(f));
+    }
+    return out;
+}
+
 static void testWritten() {
     g_context = "written";
     recorded::compare(folder() + "written.txt", setupSpecs(), same, "# setup spec: ");
     recorded::compare(folder() + "written.txt", choices(), same, "# choices: ");
-}
-
-// Texts and numbers at the edge of what a reader takes and a writer writes.
-static const std::vector<std::string> &oddTexts() {
-    using namespace std::string_literals;
-    static const std::vector<std::string> texts = {
-        "", " ", "plain", "a/b", "\"q\" \\ \b\f\n\r\t \x01\x1F\x7F", "a\0b"s, "\0"s,
-        "\xEF\xBB\xBF", "\xEF\xBB\xBFx", "\xEF\xBB\xBF\xEF\xBB\xBFx", "x\xEF\xBB\xBF",
-        "\xA9", "\xA9 2026", "a\xA9\xA9", "\xC3\xA9 \xA9", "\xEF\xBB\xBF\xA9",
-        "\xFF", "a\xC3", "\xA9\xFF", "\xED\xA0\xBD", "\xF4\x90\x80\x80", "\xC0\x80",
-        "Caf\xC3\xA9", "Cafe\xCC\x81", "\xF0\x9F\x98\x80", "\xE2\x80\xA8\xE2\x80\xA9", "\xC2\x85", "\xEF\xBF\xBE",
-        "\xEF\xBF\xBD", "\xE1\x84\x80\xE1\x85\xA1", "\xE1\x85\x9F\xE1\x85\xA0"};
-    return texts;
+    recorded::compare(folder() + "written.txt", runFiles(), same, "# run file: ");
 }
 
 static std::string oddChoices() {
@@ -144,13 +165,13 @@ static std::string oddSetup() {
         spec.library = "/library/" + text + "/";
         spec.journalPath = text;
         out += "# setup spec: problems of <" + escaped(text) + ">\n";
-        for (const SetupProblem &p : lexicalSetupProblems(spec, "/library/" + text + "/rules")) {
+        for (const SetupProblem &p : lexicalSetupProblems(spec, "/library/" + text + "/rules", kPosix)) {
             out += std::to_string((int)p.field) + " " + escaped(setupProblemLine(p)) + "\n";
         }
         spec.income.resize(1);
-        out += written("setup spec: <" + escaped(text) + ">", setupSpecJson(cleanedSetupSpec(spec)));
-        out += "# setup spec: defaults of <" + escaped(text) + ">\n" + escaped(defaultIncomeName("/a/" + text)) + "\n" +
-               escaped(defaultJournalPath("/a/" + text + "/b")) + "\n" + escaped(defaultRulesDir(text)) + "\n";
+        out += written("setup spec: <" + escaped(text) + ">", setupSpecJson(cleanedSetupSpec(spec, kPosix)));
+        out += "# setup spec: defaults of <" + escaped(text) + ">\n" + escaped(defaultIncomeName("/a/" + text, kPosix)) + "\n" +
+               escaped(defaultJournalPath("/a/" + text + "/b", kPosix)) + "\n" + escaped(defaultRulesDir(text, kPosix)) + "\n";
     }
     return out;
 }
@@ -186,9 +207,62 @@ static std::string oddNumbers() {
     return out;
 }
 
+// Every text of a run file, written and read back.
+static std::string oddRunFiles() {
+    std::string out;
+    const auto add = [&](const std::string &title, const std::string &text) {
+        out += "# " + title + "\n" + escaped(text) + "\n";
+        for (const std::string &line : runFile(text)) {
+            if (line.starts_with("error=") || line.starts_with("written=")) out += line + "\n";
+        }
+    };
+    for (const std::string &text : oddTexts()) {
+        const std::string name = "<" + escaped(text) + ">";
+        RunFile f;
+        f.pid = 4321;
+        f.start = {1700000000, 5};
+        f.ids = {"itk_00000001"};
+        f.rootPaths = {text};
+        f.output = "execute-1.json";
+        add("root path " + name, formatRunFile(f));
+        f.rootPaths.clear();
+        f.ids = {text};
+        add("id " + name, formatRunFile(f));
+        f = RunFile();
+        f.command = CliCommand::TagApply;
+        f.provisional = true;
+        f.output = "tagwrite-1.json";
+        f.tagForm = TagWriteForm::Undo;
+        f.releaseDir = "/library/" + text;
+        f.undoId = text;
+        f.label = text;
+        add("tag write " + name, formatRunFile(f));
+        f.releaseDir = text;
+        add("folder " + name, formatRunFile(f));
+    }
+    // Escaped in the file: the texts that no writer of ours leaves there.
+    for (const char *s : {"\\u0000", "a\\u0000b", "\\ufeff", "\\ufeffx", "\\ud83d", "e\\u0301"}) {
+        const std::string text = s;
+        const std::string pid = R"("pid":4321,"start_sec":1700000000,"start_usec":5,)";
+        add("read <" + text + ">",
+            R"({"format":1,"command":"execute",)" + pid + R"("ids":["itk_00000001)" + text + R"("],"root_paths":["/a)" + text +
+                R"("],"output":"execute-1.json)" + text + "\"}");
+        add("read, tag write <" + text + ">",
+            R"({"format":1,"command":"tag-apply",)" + pid + R"("form":"undo)" + text + R"(","ids":[],"release_dir":"/a)" + text +
+                R"(","undo_id":"u)" + text + R"(","label":")" + text + R"(","output":"tagwrite-1.json"})");
+        add("read, command <" + text + ">",
+            R"({"format":1,"command":"execute)" + text + R"(",)" + pid + R"("ids":["itk_00000001"],"output":"execute-1.json"})");
+        add("read, folder <" + text + ">",
+            R"({"format":1,"command":"tag-apply",)" + pid + R"("form":"undo","ids":[],"release_dir":")" + text +
+                R"(/a","output":"tagwrite-1.json"})");
+    }
+    return out;
+}
+
 static void testOdd() {
     g_context = "odd";
     recorded::compare(folder() + "odd.txt", oddChoices() + oddSetup() + oddNumbers(), same);
+    recorded::compare(folder() + "run-odd.txt", oddRunFiles(), same);
 }
 
 TEST(suite) {

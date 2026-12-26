@@ -73,7 +73,7 @@
 #include <string>
 #include <vector>
 
-#include "../Core/IntakeCliRunner.h"
+#include "../Core/IntakeCliMac.h"
 #include "../Core/IntakeNames.h"
 #include "intake/IntakeTagFlowRules.h"
 #include "intake/IntakeTagReview.h"

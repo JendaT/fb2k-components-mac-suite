@@ -2,8 +2,8 @@
 //  StreakValidity.h
 //  foo_jl_scrobble_mac
 //
-//  Pure streak-cache validity predicate. Extracted from
-//  ScrobbleStreakCache so the temporal invalidation rules (age, day
+//  Pure streak-cache validity predicate. Kept apart from
+//  StreakCache so the temporal invalidation rules (age, day
 //  rollover, timezone change) are unit-testable with injected time.
 //
 

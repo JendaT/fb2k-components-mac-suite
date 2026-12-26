@@ -1,0 +1,54 @@
+  starting (tabs mode): sidebar=plorg pages=simplaylist,albumart_ext,spectrum inspector=biography,jl_fileinfo controls=playback_controls (bar) seekbar=none pane=none pane mode=vis drawers sidebar=none inspector=none titlebar=standard meter=off
+  sidebar: hosted plorg
+  page: hosted simplaylist
+  page: hosted albumart_ext
+  page: hosted spectrum
+  page: Playlist
+  inspector: hosted biography
+  inspector: hosted jl_fileinfo
+  inspector: Biography
+  bar: hosted playback_controls
+  band: bottom bar (playback_controls), liquid glass surface
+> start
++ simplaylist@page
++ albumart_ext@page
++ spectrum@page
++ plorg@sidebar
++ biography@inspector
++ jl_fileinfo@inspector
++ playback_controls@bar
+  initial widths applied: sidebar 240, inspector 280 (split width 1000)
+= 1000x700 columns 240/200 1000/320 281/220
+    albumart_ext@page hidden
+    biography@inspector 719,92 281x572
+    jl_fileinfo@inspector hidden
+    playback_controls@bar 20,16 960x60
+    plorg@sidebar 0,92 240x608
+    simplaylist@page 240,92 479x572
+    spectrum@page hidden
+> ignored
+> the pages' element
+- simplaylist@page
+- albumart_ext@page
+- spectrum@page
+  page: hosted playlist
+  page: hosted albumart_ext
+  page: hosted spectrum
+  page: Playlist
++ playlist@page
++ albumart_ext@page
++ spectrum@page
+  apply: pages (tabs mode, pages=playlist,albumart_ext,spectrum)
+    playlist@page 240,92 479x572
+> drag the sidebar to 260
+= 1000x700 columns 260/200 1000/320 281/220
+    playlist@page 260,92 459x572
+    plorg@sidebar 0,92 260x608
+  stored 0 0
+- playlist@page
+- albumart_ext@page
+- spectrum@page
+- plorg@sidebar
+- biography@inspector
+- jl_fileinfo@inspector
+- playback_controls@bar

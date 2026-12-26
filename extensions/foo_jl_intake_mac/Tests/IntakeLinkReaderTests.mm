@@ -29,7 +29,7 @@ const MountEntry kRoot{"/", "/dev/disk3s1s1", "apfs", true};
 
 std::string key(const std::string &path) {
     std::string out;
-    normalizePath(path, out);
+    normalizePath(path, out, jl::path::Style::Posix);
     return out;
 }
 

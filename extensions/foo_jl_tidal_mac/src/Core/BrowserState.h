@@ -39,3 +39,8 @@ typedef NS_ENUM(NSInteger, JLTidalBrowseMode) {
     JLTidalBrowseModeLibraryList = (NSInteger)jl::tidal::BrowseMode::LibraryList,      // Library section list (favs, playlists)
     JLTidalBrowseModePlaylistTracks = (NSInteger)jl::tidal::BrowseMode::PlaylistTracks,   // Tracks within a playlist
 };
+
+static inline jl::tidal::PanelMode JLTidalCore(JLTidalPanelMode v) { return static_cast<jl::tidal::PanelMode>(v); }
+static inline jl::tidal::SearchType JLTidalCore(JLTidalSearchType v) { return static_cast<jl::tidal::SearchType>(v); }
+static inline jl::tidal::LibrarySection JLTidalCore(JLTidalLibrarySection v) { return static_cast<jl::tidal::LibrarySection>(v); }
+static inline jl::tidal::BrowseMode JLTidalCore(JLTidalBrowseMode v) { return static_cast<jl::tidal::BrowseMode>(v); }

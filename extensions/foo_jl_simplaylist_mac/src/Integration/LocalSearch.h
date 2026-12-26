@@ -2,9 +2,9 @@
 //  LocalSearch.h
 //  foo_simplaylist_mac
 //
-//  The Local search source's hooks for SimPlaylist's own source host (unified-search design 5.5, S30, U1-3). The
-//  provider itself is a jl_source_provider service (LocalSourceProvider.mm); these are what the host, the quit and the
-//  probe need beyond that interface: among them its search and resolve in a scope (U3-1 P6, H7), which the host calls
+//  The Local search source's hooks for SimPlaylist's own source host (unified-search design 5.5, S30, U1-3). The source is
+//  core/simplaylist/fb2k/LocalSource.h, a jl_source_provider service through LocalSourceProvider.mm; these are what the
+//  host, the quit and the probe need beyond that interface: among them its search and resolve in a scope (U3-1 P6, H7), which the host calls
 //  for Library and Elsewhere while search_split_local is on. Other hosts see the service's, All, unchanged.
 //
 //  SimPlaylist's own types only: no jl_router type in a signature (D218).
@@ -17,6 +17,10 @@
 #include "simplaylist/LocalScope.h"
 #include "simplaylist/ShowHold.h"
 #include "simplaylist/TagValues.h"
+#include "simplaylist/fb2k/LocalCorpus.h"
+#if SIMPLAYLIST_PROBE
+#include "simplaylist/fb2k/LocalSource.h"
+#endif
 #include "../Core/CoreNames.h"
 
 #include <cstddef>
@@ -25,24 +29,12 @@
 
 namespace simplaylist::search {
 
-// The snapshot's slice: at most this many playlist tracks a run-loop turn on main (S30). The search trial reads
-// playlists in the same slices (snap_slice_ms).
-inline constexpr size_t kLocalSliceTracks = 8192;
-
-// The core engine's debounce_ms() (S30). The host waits it for query syntax under either engine too (S36): syntax
-// always runs on the core.
-inline constexpr uint32_t kLocalCoreDebounceMs = 150;
-
-// One track's text in the own index: its eight fields' values (TextIndex.h's order), joined and folded. Any thread; the
-// search trial builds its own corpus with it.
-std::string ownSearchText(const metadb_handle_ptr &track);
-
 // Local's provider GUID as text, "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}": the host's section order puts it first.
 const char *localSourceGuidText();
 
 // Local's search() and resolve() in a scope (core/simplaylist/LocalScope.h): what the service's own do with All. A search keeps the
 // scope's hits, in their order, its total, albums and artists theirs; the other scope's search of the same text reuses
-// the index's hits (the search queue's last). A resolve of a query ref shows the scope's hits, of an album or artist ref
+// the index's hits (the search lane's last). A resolve of a query ref shows the scope's hits, of an album or artist ref
 // the container's tracks in the scope; track refs are taken as they are. Main.
 jl_source_task::ptr localSearch(const jl_search_query &query, jl_search_sink::ptr sink, LocalScope scope);
 jl_source_task::ptr localResolve(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify,
@@ -62,8 +54,8 @@ jl_source_task::ptr localResolveRebuilt(const jl_entity_ref *refs, size_t count,
 jl_source_task::ptr localResolveTag(const TagValues::Ref &tag, jl_resolve_notify::ptr notify, LocalScope scope,
                                     bool rebuilt);
 
-// Inside an on_resolved of Local's, the set of the tracks it delivers (core/simplaylist/ShowHold.h, S43), hashed on the search queue
-// with the resolve; null for track refs alone, which no queue resolves, and outside one. Main.
+// Inside an on_resolved of Local's, the set of the tracks it delivers (core/simplaylist/ShowHold.h, S43), hashed on the search lane
+// with the resolve; null for track refs alone, which no lane resolves, and outside one. Main.
 const TrackSet *localResolvedSet();
 // Inside the same, the id of the corpus the resolve read; 0 for track refs alone, and outside one. Main.
 uint64_t localResolvedCorpus();
@@ -82,41 +74,7 @@ void releaseLocalCorpus();
 void stopLocalSearchForQuit();
 
 #if SIMPLAYLIST_PROBE
-// What the probe's # search_idle line and the search trial read. Main.
-struct LocalSearchStats {
-    bool corpus = false;        // a build exists
-    size_t tracks = 0;          // the current build's, deduplicated
-    bool coreReady = false;
-    bool ownReady = false;
-    int engine = 0;             // the setting as last read: 0 core, 1 own
-    size_t builds = 0;          // snapshots started since launch
-    double lastSnapMs = 0;      // the last snapshot's main-thread time, all slices
-    double lastSliceMaxMs = 0;  // its longest slice (snap_slice_ms)
-    double lastLibItemsMs = 0;  // its library get_all_items (lib_items_ms)
-    double lastCoreBuildMs = 0; // the last core engine's add_tracks, all chunks
-    double lastOwnBuildMs = 0;  // the last own engine's fold and add, all tracks
-    size_t lastOwnBytes = 0;    // the own index's store
-    size_t groupings = 0;       // searches whose albums and artists were grouped to the end (U3-1 P2)
-    double lastGroupUs = 0;     // the last one's grouping on the search queue, its first kWindow hits
-    // Local's longest delivery on main since the last reset: a completion hop's sink calls, the host's work in them
-    // included (U3-1 P2, the host trial's main passes); when it began, in nowNs's clock.
-    double deliverMaxUs = 0;
-    uint64_t deliverMaxAtNs = 0;
-    int deliverMaxHop = 0;  // 1: the track page (or the only hop), 2: the albums, artists and completion
-    // Album and artist resolves (U3-1 P4) that completed ok, and the last one's pass over the Build on the search queue,
-    // its sort included.
-    size_t containerResolves = 0;
-    double lastContainerResolveMs = 0;
-    // The table of years, genres and BPMs (S48): how often it was made since launch and the last making, on whichever queue;
-    // a year's, genre's or BPM's resolves that completed ok, and the last one's search and sort, the making left out.
-    size_t facetsPasses = 0;
-    double lastFacetsMs = 0;
-    size_t tagResolves = 0;
-    double lastTagMs = 0;
-    // The last query or container resolve's set hash (S43), on the search queue: its time, and the tracks hashed.
-    double lastSetHashUs = 0;
-    size_t lastSetHashTracks = 0;
-};
+// What the probe's # search_idle line and the search trial read (LocalSource.h). Main.
 LocalSearchStats localSearchStats();
 void resetLocalDeliverMax();
 // Every delivery's time on main since launch, as the longest one is timed (U3-1 P6 review: the busy watch's attribution

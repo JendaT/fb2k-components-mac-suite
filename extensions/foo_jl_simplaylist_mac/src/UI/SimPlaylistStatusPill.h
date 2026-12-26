@@ -7,7 +7,7 @@
 //  root, so nothing moves. A click opens its popover (SimPlaylistStatusPopover.h), which lists that component's
 //  operations. The host (Integration/StatusHost.mm, S5) makes it at the first line a provider shows for a panel (D3),
 //  tells it what to show, and hears what the user and AppKit do to it through its delegate; core/simplaylist/StatusLineModel.h
-//  decides all of that. With no provider there is no pill, and the panel draws as before.
+//  decides all of that, and core/simplaylist/StatusViews.h lays it out. With no provider there is no pill, and the panel draws as before.
 //
 //  SDK-free, as the view is: Scripts/check_sdk_free.sh compiles it alone. Tested window-less by
 //  Tests/SimPlaylistStatusPillTests.mm.
@@ -17,7 +17,7 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "simplaylist/StatusLineModel.h"
+#include "simplaylist/StatusViews.h"
 #include "../Core/CoreNames.h"
 
 #include <vector>
@@ -93,17 +93,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
-// The state's colours, which the pill and the popover's rows draw with: the glyph's (secondary text while queued or
-// running, green once succeeded, red once failed), and the bar's fill (the accent colour while queued or running, the
-// same green and red once ended). New on each call, so they resolve with the appearance current where they are used.
-NSColor *SimPlaylistStatusGlyphColor(simplaylist::status::State state);
-NSColor *SimPlaylistStatusBarColor(simplaylist::status::State state);
-
-// A 2-point bar in track: the track in the separator colour, then fraction (0 to 1) of it from the left in the state's
-// bar colour, both blended over what is there.
-void SimPlaylistStatusDrawBar(NSRect track, double fraction, simplaylist::status::State state);
-
-// Whether point lies in the capsule that fills rect: a rounded rect whose corner radius is half its shorter side.
-BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point);
+// What the pill and the popover's rows draw with. A colour is new on each call, so it resolves with the appearance current
+// where it is used.
+NSColor *SimPlaylistStatusColor(simplaylist::status::Tint tint) JL_HIDDEN;
+// The track in the separator colour, then what is done, both blended over what is there.
+void SimPlaylistStatusDrawBar(const simplaylist::status::BarPiece &bar) JL_HIDDEN;
 
 NS_ASSUME_NONNULL_END

@@ -6,8 +6,15 @@
 //
 
 #import "TidalSession.h"
+#import "../Core/TidalConvert.h"
 
-@implementation JLTidalSession
+using jl::ns;
+using jl::optStr;
+using jl::str;
+
+@implementation JLTidalSession {
+    tidal::Session _core;
+}
 
 - (instancetype)initWithAccessToken:(NSString *)accessToken
                        refreshToken:(NSString *)refreshToken
@@ -60,60 +67,45 @@
                               email:(NSString *)email
                         countryCode:(NSString *)countryCode
                          clientKind:(JLTidalClientKind)clientKind {
+    return [self initWithCore:{.accessToken = str(accessToken),
+                               .refreshToken = str(refreshToken),
+                               .expiry = tidal::expiryAfter(expiresIn, tidal::wallNow()),
+                               .userId = optStr(userId),
+                               .username = optStr(username),
+                               .email = optStr(email),
+                               .countryCode = optStr(countryCode),
+                               .clientKind = static_cast<tidal::ClientKind>(clientKind)}];
+}
+
+- (instancetype)initWithCore:(tidal::Session)core {
     self = [super init];
-    if (self) {
-        _accessToken = [accessToken copy];
-        _refreshToken = [refreshToken copy];
-        _expiryDate = [NSDate dateWithTimeIntervalSinceNow:expiresIn];
-        _userId = [userId copy];
-        _username = [username copy];
-        _email = [email copy];
-        _countryCode = [countryCode copy];
-        _clientKind = clientKind;
-    }
+    if (self) _core = std::move(core);
     return self;
 }
 
-- (BOOL)isExpired {
-    return [self.expiryDate compare:[NSDate date]] != NSOrderedDescending;
-}
+- (const tidal::Session &)core { return _core; }
 
-- (BOOL)needsRefresh {
-    // Refresh if token will expire within buffer time
-    NSDate *bufferDate = [NSDate dateWithTimeIntervalSinceNow:kTidalTokenRefreshBuffer];
-    return [self.expiryDate compare:bufferDate] != NSOrderedDescending;
-}
+- (NSString *)accessToken { return ns(_core.accessToken); }
+- (NSString *)refreshToken { return ns(_core.refreshToken); }
+- (NSDate *)expiryDate { return tidal::nsDate(_core.expiry); }
+- (NSString *)userId { return tidal::nsOrNil(_core.userId); }
+- (NSString *)username { return tidal::nsOrNil(_core.username); }
+- (NSString *)email { return tidal::nsOrNil(_core.email); }
+- (NSString *)countryCode { return tidal::nsOrNil(_core.countryCode); }
+- (JLTidalClientKind)clientKind { return static_cast<JLTidalClientKind>(_core.clientKind); }
 
-- (BOOL)isValid {
-    return self.accessToken.length > 0 && !self.isExpired;
-}
+- (BOOL)isExpired { return _core.isExpired(tidal::wallNow()); }
+- (BOOL)needsRefresh { return _core.needsRefresh(tidal::wallNow()); }
+- (BOOL)isValid { return _core.isValid(tidal::wallNow()); }
 
 - (JLTidalSession *)sessionByUpdatingAccessToken:(NSString *)newAccessToken
                                        expiresIn:(NSTimeInterval)expiresIn {
-    return [[JLTidalSession alloc] initWithAccessToken:newAccessToken
-                                          refreshToken:self.refreshToken
-                                             expiresIn:expiresIn
-                                                userId:self.userId
-                                              username:self.username
-                                                 email:self.email
-                                           countryCode:self.countryCode
-                                            clientKind:self.clientKind];
+    return [[JLTidalSession alloc] initWithCore:_core.withAccessToken(str(newAccessToken), expiresIn, tidal::wallNow())];
 }
 
 - (JLTidalSession *)sessionByFillingUserId:(NSString *)userId
                                countryCode:(NSString *)countryCode {
-    JLTidalSession *copy = [[JLTidalSession alloc]
-        initWithAccessToken:self.accessToken
-               refreshToken:self.refreshToken
-                  expiresIn:0
-                     userId:(self.userId.length > 0 ? self.userId : userId)
-                   username:self.username
-                      email:self.email
-                countryCode:(self.countryCode.length > 0 ? self.countryCode : countryCode)
-                 clientKind:self.clientKind];
-    // Same instant, not "now + remaining": keeps the expiry exact.
-    copy->_expiryDate = self.expiryDate;
-    return copy;
+    return [[JLTidalSession alloc] initWithCore:_core.filled(optStr(userId), optStr(countryCode))];
 }
 
 @end
