@@ -251,7 +251,8 @@ TEST(rowsOfAlbums) {
     CHECK(swapIncomeRows(0, {kTwo}, *view(), nullptr).empty() && swapIncomeRows(SIZE_MAX, {kOne}, *view(), nullptr).empty(), "none");
 
     const IncomeRowCensus c = incomeRowCensus({kOne}, *view(), playlistRefFor(1));
-    CHECK(c.rows.size() == 2 && c.entries == std::vector<size_t>({3, 1}), "every playlist's entries");
+    CHECK(c.rows.size() == 2 && c.rows[0].entries == 3 && c.rows[1].entries == 1 && c.searched == 2, "every playlist's entries");
+    CHECK(c.rows[0].rootId == kOne && c.rows[0].native == "D:\\Income\\One\\01.flac", "the album and the path");
     CHECK(c.total == 4 && c.inFirst == 1 && c.unchecked == 0, "their numbers");
     CHECK(c.playlists.size() == 2 && findPlaylist(c.playlists[0]) == 1 && findPlaylist(c.playlists[1]) == 0, "the asked one first");
 
@@ -307,6 +308,30 @@ TEST(swap) {
     executor().runAll();
     CHECK_EQ(g_result.tally.skippedFor(SwapSkip::RowGone), 1u, "a row that left");
     CHECK(!swapStart(0, {}, view(), nullptr, why) && !swapStart(9, swapIncomeRows(0, {kOne}, *view(), nullptr), view(), nullptr, why), "nothing to do");
+}
+
+// Swap as Delete and an execute run's follow-up do it: by playlists counted before.
+TEST(swapByPlaylist) {
+    g_context = "swap by playlist";
+    setUp();
+    const IncomeSwapHost swap = incomeSwapHost();
+    CHECK(findPlaylist(swap.activePlaylist()) == SIZE_MAX, "no playlist is active");
+    playlists().activeOne = 1;
+    const PlaylistRef second = swap.activePlaylist();
+    playlists().activeOne = pfc_infinite;
+    CHECK(findPlaylist(second) == 1 && swap.census({kOne}, *view(), second).inFirst == 1, "the active one, counted first");
+
+    int ended = 0;
+    std::string why;
+    const auto start = [&](const PlaylistRef &playlist, const char *root) { return swap.swap(playlist, {root}, view(), [&] { ended++; }, why); };
+    CHECK(start(second, kTwo) == SwapStart::NoRows && start(PlaylistRef(), kOne) == SwapStart::NoRows, "nothing to swap");
+    std::swap(playlists().all[0], playlists().all[1]);
+    CHECK(start(second, kOne) == SwapStart::Started && ended == 0, "starts, where the playlist is now");
+    CHECK(start(second, kOne) == SwapStart::Refused && !why.empty(), "one at a time");
+    executor().runAll();
+    CHECK(ended == 1 && playlists().all[0].tracks[1] == kPlaced && playlists().all[1].tracks[0] == kIncome, "its rows alone");
+    playlists().all.erase(playlists().all.begin());
+    CHECK(start(second, kOne) == SwapStart::NoRows, "a playlist that was closed");
 }
 
 TEST(placedFiles) {

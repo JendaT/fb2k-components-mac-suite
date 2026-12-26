@@ -64,7 +64,7 @@
 //      and something was skipped); one Debug line per skipped row.
 //  After on_quit (swapShutdown) results are dropped and nothing changes.
 //
-//  The Delete flow (IntakeActions) also counts, with incomeRowCensus, the
+//  The Delete flow (IntakeDeleteActions) also counts, with incomeRowCensus, the
 //  entries of every playlist that still point at income paths of its roots,
 //  and reads sidecars with swapReadPlacedFiles on a queue of its own, so a
 //  running swap's stats never hold up its confirmation.
@@ -84,6 +84,7 @@
 #include <vector>
 
 #include "common/Base.h"
+#include "intake/IntakeIncomeSwap.h"
 #include "intake/IntakeSlowVolumeGuard.h"
 #include "intake/IntakeStatusModel.h"
 #include "intake/IntakeSwapPlanner.h"
@@ -106,13 +107,8 @@ struct SwapResult {
     std::string line;  // the console line
 };
 
-// A playlist to find again later: by GUID when playlist_manager_v5 serves
-// one, else by index.
-struct PlaylistRef {
-    t_size index = SIZE_MAX;
-    GUID guid = {};
-    bool hasGuid = false;
-};
+// The active playlist, SIZE_MAX when none is.
+t_size activePlaylist();
 
 // `playlist` now (SIZE_MAX gives a ref that finds nothing).
 PlaylistRef playlistRefFor(t_size playlist);
@@ -145,14 +141,6 @@ std::vector<SwapRow> swapIncomeRows(t_size playlist, const std::unordered_set<st
 // whose conversion was tried and failed (foobar2000 cannot resolve its
 // volume, e.g. a stale volume id) is not counted: it already points at no
 // reachable file, and Swap could not move it either.
-struct IncomeRowCensus {
-    std::vector<SwapRow> rows;           // each handle once: `first`'s rows, then the other playlists' in order
-    std::vector<size_t> entries;         // per row: its entries, every playlist
-    std::vector<PlaylistRef> playlists;  // the playlists holding income entries, `first` first
-    size_t total = 0;                    // income entries, every playlist
-    size_t inFirst = 0;                  // of them, in `first`
-    size_t unchecked = 0;                // entries not converted or under an off-share link, every playlist
-};
 IncomeRowCensus incomeRowCensus(const std::unordered_set<std::string> &rootIds, const IntakeView &view,
                                 const PlaylistRef &first);
 
@@ -162,6 +150,9 @@ IncomeRowCensus incomeRowCensus(const std::unordered_set<std::string> &rootIds, 
 // console line, never after on_quit.
 bool swapStart(t_size playlist, std::vector<SwapRow> rows, std::shared_ptr<const IntakeView> view,
                std::function<void(const SwapResult &result)> done, std::string &why);
+
+// The playlists for IntakeIncomeSwap: the functions above.
+IncomeSwapHost incomeSwapHost();
 
 // A swap is running (its queue part or its apply).
 bool swapRunning();

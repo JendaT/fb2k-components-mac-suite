@@ -33,7 +33,6 @@
 #include "intake/tests/PlacementScenario.h"
 #include "intake/tests/Suite.h"
 
-#include <sstream>
 
 // For good, like the actions' state.
 actions::World &world();
@@ -332,8 +331,7 @@ bool AutoScanDriver::wanted(uint64_t) const { return world().scanWanted; }
 uint64_t AutoScanDriver::muteGc(const std::vector<std::string> &rootPaths) { return world().mute(rootPaths); }
 void AutoScanDriver::unmuteGc(uint64_t handle) { world().unmute(handle); }
 
-PlaylistRef playlistRefFor(t_size playlist) { return {playlist, {}, false}; }
-t_size findPlaylist(const PlaylistRef &ref) { return ref.index; }
+t_size activePlaylist() { return 0; }
 std::vector<SwapRow> swapRowsFromHandles(metadb_handle_list_cref handles, const std::unordered_set<std::string> &rootIds, const IntakeView &view, NativePathMenuBudget *, size_t *unchecked) {
     std::vector<SwapRow> out;
     ViewScratch scratch;
@@ -345,33 +343,10 @@ std::vector<SwapRow> swapRowsFromHandles(metadb_handle_list_cref handles, const 
     }
     return out;
 }
-std::vector<SwapRow> swapIncomeRows(t_size playlist, const std::unordered_set<std::string> &rootIds, const IntakeView &, NativePathMenuBudget *, size_t *) {
-    std::vector<SwapRow> out(world().tracksIn(playlist, rootIds));
-    if (!out.empty()) out[0].rootId = *rootIds.begin();
-    for (const std::string &id : rootIds) {
-        for (SwapRow &row : out) row.rootId += " " + id;  // for swapStart
-    }
-    return out;
-}
-IncomeRowCensus incomeRowCensus(const std::unordered_set<std::string> &rootIds, const IntakeView &, const PlaylistRef &first) {
-    const auto c = world().census(rootIds, first.index);
-    IncomeRowCensus census;
-    for (const auto &row : c.rows) {
-        census.rows.push_back({{}, row.native, 0, row.native, row.rootId});
-        census.entries.push_back(row.entries);
-    }
-    for (const size_t playlist : c.playlists) census.playlists.push_back({playlist, {}, false});
-    census.total = c.total;
-    census.inFirst = c.inFirst;
-    census.unchecked = c.unchecked;
-    return census;
-}
+IncomeSwapHost incomeSwapHost() { return world().playlistsHost(); }
 bool swapStart(t_size playlist, std::vector<SwapRow> rows, std::shared_ptr<const IntakeView>, std::function<void(const SwapResult &)> done, std::string &why) {
     std::unordered_set<std::string> ids;
-    for (const SwapRow &row : rows) {
-        std::istringstream all(row.rootId);
-        for (std::string id; all >> id;) ids.insert(id);
-    }
+    for (const SwapRow &row : rows) ids.insert(row.rootId);
     return world().startSwap(playlist, rows.size(), ids, [done] { done(SwapResult()); }, why);
 }
 void swapReadPlacedFiles(std::vector<IntakeRecord> records, std::function<void(std::vector<PlacedFilesReply>)> done) {

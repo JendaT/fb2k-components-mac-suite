@@ -31,12 +31,14 @@
 #include "intake/IntakeActionTable.h"
 #include "intake/IntakeActivity.h"
 #include "../Core/IntakeCliMac.h"
+#include "intake/IntakeAfterExecute.h"
 #include "intake/IntakeAskingActions.h"
+#include "intake/IntakeDeleteActions.h"
+#include "intake/IntakeDeleteForm.h"
 #include "intake/IntakeErrorMap.h"
 #include "intake/IntakeExecuteActions.h"
-#include "intake/IntakeExecuteFollowUp.h"
 #include "intake/IntakeExecuteForm.h"
-#include "intake/IntakeGcPlan.h"
+#include "intake/IntakeIncomeSwap.h"
 #include "intake/IntakeLaneRuns.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeMutationResult.h"
@@ -276,17 +278,6 @@ NSString *NSStr(const std::string &s) {
     return out ?: @"";
 }
 
-struct DeleteFlow;
-
-// One ended run's follow-ups (IntakeExecuteFollowUp; main thread).
-struct FollowUpJob {
-    std::string stem;
-    std::vector<std::string> ids;      // the run's roots
-    RunFollowUps choice;               // from its run file
-    bool earlierSession = false;       // adopted, or finished by the leftover scan
-    std::vector<std::string> swapped;  // the roots the swap step took
-};
-
 // Leaked on purpose (like the provider's state): a CLI completion may come
 // back after on_quit, and static destructors run at exit.
 struct ActionsState {
@@ -299,11 +290,15 @@ struct ActionsState {
         runs = std::make_unique<LaneRuns>(laneRunsHost());
         asking = std::make_unique<AskingActions>(*runs, askingHost());
         execute = std::make_unique<ExecuteActions>(*runs, executeHost());
+        incomeSwap = std::make_unique<IncomeSwap>(*runs, incomeSwapHost());
+        afterExecute = std::make_unique<AfterExecute>(*runs, *incomeSwap);
+        remove = std::make_unique<DeleteActions>(*runs, *incomeSwap, deleteHost());
     }
 
     LaneRunsHost laneRunsHost();
     AskingHost askingHost();
     ExecuteHost executeHost();
+    DeleteHost deleteHost();
 
     // main. The lane, every call on it but execute's, and auto-scan.
     std::unique_ptr<LaneRuns> runs;
@@ -311,30 +306,10 @@ struct ActionsState {
     ActionTable menuTable;
     std::unique_ptr<AskingActions> asking;  // Reject… and Assign to other collection…
     std::unique_ptr<ExecuteActions> execute;  // Execute placement…, Resume and the detached runs
-    // B9: the Delete local copy… flow in progress (sidecars being read, the
-    // sheet open, or its swap running), or null: at most one.
-    std::shared_ptr<DeleteFlow> deleteFlow;
-    uint64_t deleteSerial = 0;
-    // CLI 0.5.0: the confirmation's `gc --dry-run` that is running (its
-    // lane token, 0: none) and the roots it names, until it exits: it can
-    // outlive its flow (it is released at its 10 s report, killed only at
-    // the 15-minute cap). At most one (gcDryRunUse).
-    uint64_t gcDryRunToken = 0;
-    std::shared_ptr<const std::vector<MutationRoot>> gcDryRunRoots;
+    std::unique_ptr<IncomeSwap> incomeSwap;
+    std::unique_ptr<AfterExecute> afterExecute;  // what an execute run's sheet chose to follow it
+    std::unique_ptr<DeleteActions> remove;       // Delete local copy…
     bool runScanStarted = false;  // actionsStartRunScan
-    // The Execute follow-ups of ended runs, queued once their reload is
-    // back: one chain at a time (swap, then the delete census and gc), the
-    // running one in followUpActive (null: none). The chain's gc holds the
-    // lane with followUpGcToken (0: none); its end ends the chain and
-    // starts the next.
-    std::deque<std::shared_ptr<FollowUpJob>> followUps;
-    std::shared_ptr<FollowUpJob> followUpActive;
-    uint64_t followUpGcToken = 0;
-    // Every follow-up job not finished yet, in the order the runs ended:
-    // from followUpsAfterReload until its chain ends (endFollowUp) or its
-    // reload failed (queueFollowUp). Their run files are already gone, so
-    // actionsShutdown logs one Info line for each.
-    std::vector<std::shared_ptr<FollowUpJob>> followUpsUnfinished;
     // Set once above, then read on the queue.
     dispatch_queue_t queue = nil;
     std::string outputDirectory;
@@ -351,10 +326,6 @@ ActionsState &actionsState() {
     static ActionsState *state = new ActionsState();
     return *state;
 }
-
-// The Execute follow-up's gc on `token` has ended (or never started): its
-// chain ends (see the Execute follow-ups below).
-void followUpGcEnded(uint64_t token);
 
 LaneRunsHost ActionsState::laneRunsHost() {
     LaneRunsHost host;
@@ -374,9 +345,9 @@ LaneRunsHost ActionsState::laneRunsHost() {
     host.unmuteGc = [](std::uint64_t mute) { autoScanDriver().unmuteGc(mute); };
     host.stuckTagWrite = tagFlowStuckPid;
     host.liveRunIds = [this] { return execute->liveRunIds(); };
-    host.followUps = [this] { return !followUpsUnfinished.empty() || followUpActive != nullptr; };
-    host.asking = [this] { return deleteFlow || execute->asking() || asking->asking(); };
-    host.ended = followUpGcEnded;
+    host.followUps = [this] { return afterExecute->pending(); };
+    host.asking = [this] { return remove->asking() || execute->asking() || asking->asking(); };
+    host.ended = [this](std::uint64_t token) { afterExecute->callEnded(token); };
     return host;
 }
 
@@ -573,21 +544,6 @@ AskingHost ActionsState::askingHost() {
     return host;
 }
 
-void queueFollowUp(std::shared_ptr<FollowUpJob> job, const LoaderStatus &status);
-
-// ExecuteHost::afterRun: the run's job, queued once the reload after the run
-// is back. From here it counts as unfinished (followUpsUnfinished).
-Reloaded followUpsAfterReload(const std::string &stem, const std::vector<std::string> &ids, const RunFollowUps &choice,
-                              bool earlierSession) {
-    auto job = std::make_shared<FollowUpJob>();
-    job->stem = stem;
-    job->ids = ids;
-    job->choice = choice;
-    job->earlierSession = earlierSession;
-    actionsState().followUpsUnfinished.push_back(job);
-    return [job](const LoaderStatus &status) { queueFollowUp(job, status); };
-}
-
 // Execute placement…: the sheet on `host`, the window chosen at the click; if
 // it can't take one any more, on the main or key window of now, else an alert.
 void askExecute(NSWindow *host, std::shared_ptr<ExecuteForm> form, Answered answered) {
@@ -627,642 +583,51 @@ ExecuteHost ActionsState::executeHost() {
             askExecute(window, std::move(form), std::move(answered));
         };
     };
-    host.afterRun = followUpsAfterReload;
+    host.afterRun = [this](const std::string &stem, const std::vector<std::string> &ids, const RunFollowUps &choice,
+                           bool earlierSession) { return afterExecute->after(stem, ids, choice, earlierSession); };
     host.adoptTagWrite = tagFlowAdopt;
     host.finishTagWrite = tagFlowFinishLeftover;
     return host;
 }
 
-// `job` is finished (its chain ended, or its reload failed): no line for
-// it at quit.
-void forgetFollowUp(const std::shared_ptr<FollowUpJob> &job) {
-    std::vector<std::shared_ptr<FollowUpJob>> &unfinished = actionsState().followUpsUnfinished;
-    unfinished.erase(std::remove(unfinished.begin(), unfinished.end(), job), unfinished.end());
-}
-
-// --- Swap to library paths and Delete local copy… (B9, main unless noted) ---
-
-std::unordered_set<std::string> rootIdSet(const std::vector<ActionRoot> &roots) {
-    std::unordered_set<std::string> ids;
-    for (const ActionRoot &r : roots) ids.insert(r.id);
-    return ids;
-}
-
-t_size activePlaylist() {
-    auto pm = playlist_manager::get();
-    const t_size active = pm->get_active_playlist();
-    return active < pm->get_playlist_count() ? active : SIZE_MAX;
-}
-
-// How long the Delete confirmation waits for the sidecar reads, and with
-// CLI 0.5.0 for gc's own list (as the execute dry run's 10 s report).
-constexpr double kDeleteReadSeconds = 10.0;
-
-// The entries of every playlist that still point at an income path of
-// `ids` (IntakeSwap incomeRowCensus: fail closed, `first` first), and of
-// them the entries Swap never moves, judged by each root's files[] in
-// `files` (a shadow, a file files[] does not list, no target; a root
-// missing from `files` counts as movable: Swap decides). `census`
-// (optional) gets the census itself.
-GcIncomeRows countIncomeRows(const IntakeView &view, const std::unordered_set<std::string> &ids,
-                             const PlaylistRef &first,
-                             const std::unordered_map<std::string, PlacedRootFiles> *files,
-                             IncomeRowCensus *census = nullptr) {
-    const auto started = std::chrono::steady_clock::now();
-    IncomeRowCensus c = incomeRowCensus(ids, view, first);
-    {
-        // Main thread over every playlist: its cost on a large profile is
-        // what the in-app run measures.
-        const long long micros = std::chrono::duration_cast<std::chrono::microseconds>(
-                                     std::chrono::steady_clock::now() - started)
-                                     .count();
-        char line[200];
-        snprintf(line, sizeof line,
-                 "delete: income-row census over %zu playlist(s): %zu income entries in %zu, %zu unchecked, %lld.%03lld ms",
-                 static_cast<size_t>(playlist_manager::get()->get_playlist_count()), c.total, c.playlists.size(),
-                 c.unchecked, micros / 1000, micros % 1000);
-        logDebug(line);
-    }
-    GcIncomeRows out;
-    out.rows = c.total;
-    out.inFirst = c.inFirst;
-    out.playlists = c.playlists.size();
-    out.unchecked = c.unchecked;
-    if (files != nullptr && !c.rows.empty()) {
-        ViewScratch scratch;
-        std::string key;
-        for (size_t i = 0; i < c.rows.size(); i++) {
-            auto f = files->find(c.rows[i].rootId);
-            if (f == files->end()) continue;
-            SwapSkip skip = SwapSkip::NotInSidecar;
-            if (view.matchKey(c.rows[i].native, scratch, key)) skip = planSwap(f->second, key, jl::path::kNative).skip;
-            if (skip == SwapSkip::Shadow || skip == SwapSkip::NotInSidecar || skip == SwapSkip::NoTarget) {
-                out.noLibraryCopy += c.entries[i];
-            }
-        }
-    }
-    if (census != nullptr) *census = std::move(c);
-    return out;
-}
-
-// One Delete local copy… flow (main thread).
-struct DeleteFlow {
-    uint64_t serial = 0;
-    ActionEntry entry;  // its roots: gcEligibleRoots of the menu's
-    // The sheet's window, chosen at the click.
-    __weak NSWindow *hostWindow = nil;
-    // The playlist the click came from (the active one then): counted first
-    // and swapped first; every other playlist is counted and swapped too.
-    PlaylistRef playlist;
-    bool filesRead = false;  // the sidecar reads came back (the 10 s limit no longer applies)
-    std::unordered_map<std::string, PlacedRootFiles> files;  // by root id, the roots that were read
-    std::vector<GcConfirmRoot> confirm;
-    GcIncomeRows income;
-    // CLI 0.5.0: the `gc --dry-run` whose reply this flow waits for (its
-    // lane token, 0: none, or it has come), that reply and the roots it
-    // names, and where gc's list stands in what the sheet shows.
-    uint64_t dryRun = 0;
-    std::optional<EnvelopeResult> dryRunReply;
-    std::shared_ptr<const std::vector<MutationRoot>> dryRunRoots;
-    GcListState list;
-    bool sheetOpened = false;
-    bool sheetClosed = false;
-    // While the sheet is up (released on a later main-queue turn).
-    NSAlert *alert = nil;
-};
-
-// Ends `flow` if it is still the current one; its alert is released on a
-// later main-queue turn. By value: the reset below empties the caller's
-// own pointer.
-void endDeleteFlow(std::shared_ptr<DeleteFlow> flow) {
-    if (!flow) return;
-    ActionsState &st = actionsState();
-    if (st.deleteFlow == flow) st.deleteFlow.reset();
-    dispatch_async(dispatch_get_main_queue(), ^{
-        flow->alert = nil;
-    });
-}
-
-// Delete confirmed: the captured roots against the current snapshot
-// (IntakeGcPlan recheckGcRoots, one Error line per root dropped), then the
-// lane and the configuration, then gc.
-void deleteConfirmed(std::shared_ptr<DeleteFlow> flow) {
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    // An inert view keeps the last snapshot: nothing goes to a CLI the
-    // version gate (or a failed load) has set aside.
-    if (view && view->isInert()) {
-        notRun(IntakeAction::DeleteLocal, "intake is inert: " + view->inertReason());
-        endDeleteFlow(flow);
-        return;
-    }
-    const GcRecheck recheck = recheckGcRoots(flow->entry.roots, [&view](const std::string &id) -> const IntakeRecord * {
-        return view ? view->snapshot().recordForId(id) : nullptr;
-    });
-    for (const auto &dropped : recheck.dropped) {
-        logError("delete-local: " + dropped.first + " left out: " + dropped.second);
-    }
-    if (recheck.keep.empty()) {
-        notRun(IntakeAction::DeleteLocal, "every root changed while the confirmation was open");
-        endDeleteFlow(flow);
-        return;
-    }
-    const std::string why = actionsState().runs->whyNotStartable();
-    if (!why.empty()) {
-        notRun(IntakeAction::DeleteLocal, why);
-        endDeleteFlow(flow);
-        return;
-    }
-    ActionEntry kept = flow->entry;
-    kept.roots = recheck.keep;
-    const std::string what = actionsState().runs->run(kept, std::string());
-    logDebug("delete-local: " + what);
-    endDeleteFlow(flow);
-}
-
-// "Swap, then delete", the end: gc only when no entry of any playlist still
-// points at an income path of these roots and none was left unchecked
-// (deleting files that rows still point at would leave dead entries).
-void deleteAfterSwapCheck(std::shared_ptr<DeleteFlow> flow) {
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    if (!view) {
-        notRun(IntakeAction::DeleteLocal, "no intake data to check the playlists; nothing deleted");
-        endDeleteFlow(flow);
-        return;
-    }
-    const GcIncomeRows left = countIncomeRows(*view, rootIdSet(flow->entry.roots), flow->playlist, nullptr);
-    if (!left.clear()) {
-        std::string why;
-        if (left.rows > 0) {
-            why = std::to_string(left.rows) + " row(s) in " + std::to_string(left.playlists) +
-                  " playlist(s) still point at the income paths of these roots";
-        }
-        if (left.unchecked > 0) {
-            why += (why.empty() ? "" : "; ") + std::to_string(left.unchecked) +
-                   " playlist row(s) on a slow volume or under a share link could not be checked";
-        }
-        notRun(IntakeAction::DeleteLocal, why + "; nothing deleted");
-        endDeleteFlow(flow);
-        return;
-    }
-    deleteConfirmed(flow);
-}
-
-// Swaps the playlist rows of `ids` that still point at their income paths,
-// one playlist of `pending` after the other (each found again; gone or
-// without such rows: skipped), then calls `done`. Used by "Swap, then
-// delete" and by the Execute follow-ups.
-struct SwapChain {
-    std::unordered_set<std::string> ids;
-    std::vector<PlaylistRef> pending;
-    std::function<void()> done;
-    // A swap did not start (another swap running, ...): true goes on with
-    // the next playlist, false ends the chain there (`done` never runs).
-    std::function<bool(const std::string &why)> notStarted;
-};
-
-// One step: the next playlist of `chain` from `next` on.
-void swapChainNext(std::shared_ptr<SwapChain> chain, size_t next) {
-    if (actionsState().runs->stopped()) return;
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    while (view && next < chain->pending.size()) {
-        const t_size playlist = findPlaylist(chain->pending[next++]);
-        if (playlist == SIZE_MAX) continue;
-        NativePathMenuBudget budget;
-        std::vector<SwapRow> rows = swapIncomeRows(playlist, chain->ids, *view, &budget);
-        if (rows.empty()) continue;
-        std::string why;
-        const bool started = swapStart(
-            playlist, std::move(rows), view,
-            [chain, next](const SwapResult &) {
-                if (actionsState().runs->stopped()) return;
-                swapChainNext(chain, next);
-            },
-            why);
-        if (started) return;
-        if (!chain->notStarted(why)) return;
-    }
-    chain->done();
-}
-
-// "Swap, then delete": the rows of these roots that still point at income
-// paths are swapped, in the playlist the click came from first, then in
-// every other playlist that holds such rows (a locked one keeps them); gc
-// runs only when none is left anywhere afterwards and none was unchecked
-// (deleteAfterSwapCheck). A swap that does not start ends the flow.
-void deleteAfterSwap(std::shared_ptr<DeleteFlow> flow) {
-    if (!flow->income.offerSwap()) {
-        notRun(IntakeAction::DeleteLocal, "\"Swap, then delete\" was not offered; nothing deleted");
-        endDeleteFlow(flow);
-        return;
-    }
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    auto chain = std::make_shared<SwapChain>();
-    chain->ids = rootIdSet(flow->entry.roots);
-    if (view) {
-        IncomeRowCensus census;
-        countIncomeRows(*view, chain->ids, flow->playlist, nullptr, &census);
-        chain->pending = std::move(census.playlists);
-    }
-    chain->done = [flow] { deleteAfterSwapCheck(flow); };
-    chain->notStarted = [flow](const std::string &why) {
-        notRun(IntakeAction::DeleteLocal, "the swap did not start: " + why);
-        endDeleteFlow(flow);
-        return false;
-    };
-    swapChainNext(chain, 0);
-}
-
-void showDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
+// Delete local copy…: as askExecute. Its text may change while it is open.
+void askDelete(NSWindow *host, std::shared_ptr<DeleteForm> form, std::function<void(DeleteAnswer)> answered) {
     NSAlert *alert = [[NSAlert alloc] init];
     alert.alertStyle = NSAlertStyleWarning;
-    alert.messageText = NSStr(gcConfirmTitle(flow->entry.roots.size()));
-    alert.informativeText = NSStr(gcConfirmText(flow->confirm, flow->income, flow->list));
-    NSButton *deleteButton = [alert addButtonWithTitle:@"Delete"];
-    if ([deleteButton respondsToSelector:@selector(setHasDestructiveAction:)]) deleteButton.hasDestructiveAction = YES;
+    alert.messageText = NSStr(form->title());
+    alert.informativeText = NSStr(form->message());
+    [alert addButtonWithTitle:@(kDeleteButton)].hasDestructiveAction = YES;
     [alert addButtonWithTitle:@"Cancel"];  // Escape (NSAlert's Cancel rule)
-    if (flow->income.offerSwap()) [alert addButtonWithTitle:@"Swap, then delete"];
-    flow->alert = alert;
+    if (form->offersSwap()) [alert addButtonWithTitle:@(kSwapThenDeleteButton)];
+    DeleteForm *shown = form.get();
+    form->onChange([alert, shown] {
+        alert.informativeText = NSStr(shown->message());
+        [alert layout];
+    });
 
-    std::shared_ptr<DeleteFlow> current = flow;
     void (^finish)(NSModalResponse) = ^(NSModalResponse response) {
-        current->sheetClosed = true;
-        if (actionsState().runs->stopped()) {  // quit started: drop it
-            endDeleteFlow(current);
-            return;
-        }
-        if (response == NSAlertFirstButtonReturn) {
-            deleteConfirmed(current);
-        } else if (response == NSAlertThirdButtonReturn && current->income.offerSwap()) {
-            deleteAfterSwap(current);
-        } else {
-            logDebug("delete-local: cancelled in the confirmation");
-            endDeleteFlow(current);
-        }
+        form->onChange(nullptr);
+        // Released on a later turn, never inside the alert's own handler.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            (void)alert;
+        });
+        answered(response == NSAlertFirstButtonReturn   ? DeleteAnswer::Delete
+                 : response == NSAlertThirdButtonReturn ? DeleteAnswer::SwapThenDelete
+                                                        : DeleteAnswer::Cancel);
     };
-    // The window chosen at the click; if it can no longer take a sheet, the
-    // main or key window as they are now.
-    NSWindow *host = flow->hostWindow;
-    if (!usableSheetHost(host)) host = activeSheetHost();
-    if (host != nil) {
-        [alert beginSheetModalForWindow:host completionHandler:finish];
-        return;
-    }
-    // App-modal from a run-loop callout, never inside this main-queue block
-    // (see showPicker: the main queue must keep draining while it is up).
-    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-        if (actionsState().runs->stopped()) {
-            endDeleteFlow(current);
-            return;
-        }
-        finish([alert runModal]);
-    });
-    CFRunLoopWakeUp(CFRunLoopGetMain());
+    showAlert(alert, host, finish);
 }
 
-// The sidecars are read, and gc's own list is in, not asked for, or late:
-// counts the rows and opens the sheet. B14: the census entry ends here,
-// failed when an album has no list (activityReadsResult).
-void openDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
-    flow->sheetOpened = true;
-    activityHub().end(activityCensusKey(flow->serial),
-                      activityReadsResult(flow->entry.roots.size(), gcUnreadErrors(flow->confirm)));
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    flow->income = view ? countIncomeRows(*view, rootIdSet(flow->entry.roots), flow->playlist, &flow->files)
-                        : GcIncomeRows();
-    logDebug("delete-local: confirmation: " + gcConfirmSummary(flow->confirm, flow->income, flow->list));
-    showDeleteSheet(flow);
-}
-
-// --- gc's own list for the confirmation (CLI 0.5.0) ---
-//
-// `gc <ids> --dry-run --json` runs on the lane next to the sidecar reads
-// (which the rows' census needs anyway) and lists every file gc would
-// dispose of. It verifies the library copies first, so it reads every
-// placed file over the network and often misses the 10 s: the lane is then
-// released (as for every dry run), the sheet opens on the albums' records,
-// and the reply replaces that list if it comes while the sheet is open.
-// This is the one late dry-run result that is used: it changes only what
-// the sheet says; what is deleted is still decided by recheckGcRoots, the
-// gc guard and gc itself. The call is never stopped before the 15-minute
-// cap, so one runs at a time: a new Delete waits for it when it covers the
-// same roots, and otherwise goes without (gcDryRunUse).
-
-// The dry run on `token` lets go of the lane, when it still holds it: at
-// its 10 s report, or when the sheet opens without it.
-void releaseGcDryRun(uint64_t token) {
-    if (token == 0 || !actionsState().runs->lane().reportBudget(token)) return;
-    logInfo(std::string(kGcDryRunName) +
-            ": no answer within 10 s; the lane is free again, and its list is shown if it comes while the "
-            "confirmation is open");
-}
-
-// The dry run on `token` has ended with `reply` (`roots`: those it named):
-// its list goes to the flow that waits for it, if there still is one.
-void onGcList(uint64_t token, std::shared_ptr<const std::vector<MutationRoot>> roots, const EnvelopeResult &reply) {
-    ActionsState &st = actionsState();
-    std::shared_ptr<DeleteFlow> flow = st.deleteFlow;
-    if (!flow || flow->dryRun != token || !roots) {
-        logDebug(std::string(kGcDryRunName) + ": ended; no confirmation waits for its list");
-        return;
-    }
-    flow->dryRun = 0;
-    if (!flow->filesRead) {  // onDeleteFilesRead goes on with it
-        flow->dryRunReply = reply;
-        flow->dryRunRoots = std::move(roots);
-        return;
-    }
-    flow->list = applyGcDryRun(flow->confirm, *roots, reply);
-    if (!flow->sheetOpened) {
-        openDeleteSheet(flow);
-        return;
-    }
-    if (flow->sheetClosed || flow->alert == nil) return;
-    flow->alert.informativeText = NSStr(gcConfirmText(flow->confirm, flow->income, flow->list));
-    [flow->alert layout];
-    logDebug("delete-local: the confirmation's list is replaced: " +
-             gcConfirmSummary(flow->confirm, flow->income, flow->list));
-}
-
-// The running dry run `token` is over: the lane, and the roots it named
-// (null when it is not the one running).
-std::shared_ptr<const std::vector<MutationRoot>> endGcDryRun(uint64_t token) {
-    ActionsState &st = actionsState();
-    st.runs->lane().finish(token);
-    if (st.gcDryRunToken != token) return nullptr;
-    st.gcDryRunToken = 0;
-    return std::move(st.gcDryRunRoots);
-}
-
-// Queue: builds and starts `gc <ids> --dry-run --json`.
-void startGcDryRunOnQueue(uint64_t token, std::shared_ptr<const CliConfig> config,
-                          std::shared_ptr<const CliRequest> request) {
-    ActionsState &st = actionsState();
-    CliRunOptions options;  // Mutating: output files, a report at the budget, killed at the hard cap
-    options.outputDirectory = st.outputDirectory;
-    std::string refusal;
-    const bool started = startCliCommand(
-        st.runner, *config, *request, options, st.queue,
-        [token](CliBudgetEvent) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                // No E_CLI_TIMEOUT on its roots: nothing is waiting but a sheet.
-                if (!actionsState().runs->stopped()) releaseGcDryRun(token);
-            });
-        },
-        [token](CliResult &&result) {
-            auto shared = std::make_shared<CliResult>(std::move(result));
-            dispatch_async(dispatch_get_main_queue(), ^{
-                auto roots = endGcDryRun(token);
-                if (actionsState().runs->stopped()) return;
-                logCliResult(*shared);
-                onGcList(token, std::move(roots), shared->envelope);
-            });
-        },
-        &refusal);
-    if (started) return;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        auto roots = endGcDryRun(token);
-        if (actionsState().runs->stopped()) return;
-        // A caller bug, as in LaneRuns onRefused; the sheet opens on the records.
-        logError(std::string(kGcDryRunName) + ": not started (" + refusal + ")");
-        EnvelopeResult failed;
-        failed.outcome = CliOutcome::Failed;
-        failed.errors.push_back({"E_NOT_STARTED", "not started (" + refusal + ")", std::string(), false});
-        onGcList(token, std::move(roots), failed);
-    });
-}
-
-// Asks gc for its list for `flow` (a 0.5.0 CLI, the lane free).
-void startGcDryRun(const std::shared_ptr<DeleteFlow> &flow) {
-    ActionsState &st = actionsState();
-    CliRequest request;
-    CliConfig config;
-    std::string refusal;
-    if (!requestForEntry(flow->entry, std::string(), request, &refusal) || !serviceMutationConfig(config)) {
-        flow->list.list = GcList::Failed;
-        flow->list.error = refusal.empty() ? "intake is not running or has no CLI path" : refusal;
-        return;
-    }
-    request.dryRun = true;
-    std::vector<std::string> running;
-    if (st.gcDryRunToken != 0 && st.gcDryRunRoots) {
-        for (const MutationRoot &r : *st.gcDryRunRoots) running.push_back(r.id);
-    }
-    switch (gcDryRunUse(request.ids, running)) {
-        case GcDryRunUse::Wait:
-            logDebug(std::string(kGcDryRunName) + ": the one still running covers " + idList(request.ids) +
-                     "; waiting for it");
-            flow->dryRun = st.gcDryRunToken;
-            return;
-        case GcDryRunUse::Without:
-            logDebug(std::string(kGcDryRunName) + ": one for " + idList(running) + " is still running; none started for " +
-                     idList(request.ids));
-            flow->list.list = GcList::OtherAlbum;
-            return;
-        case GcDryRunUse::Start: break;
-    }
-    const uint64_t token = st.runs->lane().acquire(laneHolderFor(request));
-    if (token == 0) {  // checked by the caller (whyNotStartable)
-        flow->list.list = GcList::Failed;
-        flow->list.error = "another intake command is still running";
-        return;
-    }
-    auto roots = std::make_shared<std::vector<MutationRoot>>();
-    for (const ActionRoot &r : flow->entry.roots) {
-        // As gc's own call: E_VERIFY names placed.target_path (rule 1c).
-        roots->push_back({r.id, r.rootPath, r.status, r.placedTargetPath.empty() ? r.targetPath : r.placedTargetPath});
-    }
-    st.gcDryRunToken = token;
-    st.gcDryRunRoots = roots;
-    flow->dryRun = token;
-    logInfo(std::string(kGcDryRunName) + ": starting for " + rootCountText(request.ids.size()) + ": " +
-            idList(request.ids));
-    auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
-    auto sharedRequest = std::make_shared<const CliRequest>(std::move(request));
-    dispatch_async(st.queue, ^{
-        startGcDryRunOnQueue(token, sharedConfig, sharedRequest);
-    });
-}
-
-void onDeleteFilesRead(uint64_t serial, std::vector<PlacedFilesReply> &replies) {
-    ActionsState &st = actionsState();
-    // B14: a reply after the 10 s timeout, or the quit, finds its entry
-    // ended already.
-    if (st.runs->stopped() || !st.deleteFlow || st.deleteFlow->serial != serial) {
-        std::vector<std::string> unread;
-        for (const PlacedFilesReply &r : replies) {
-            if (!r.ok) unread.push_back(r.error);
-        }
-        activityHub().end(activityCensusKey(serial), activityReadsResult(replies.size(), unread));
-        return;
-    }
-    std::shared_ptr<DeleteFlow> flow = st.deleteFlow;
-    flow->filesRead = true;
-    flow->confirm.clear();
-    flow->files.clear();
-    for (const ActionRoot &root : flow->entry.roots) {
-        const PlacedFilesReply *reply = nullptr;
-        for (const PlacedFilesReply &r : replies) {
-            if (r.id == root.id) reply = &r;
-        }
-        if (reply != nullptr && reply->ok) {
-            flow->confirm.push_back(gcConfirmRoot(root, &reply->files, std::string()));
-            flow->files[root.id] = reply->files;
-        } else {
-            const std::string error = reply != nullptr ? reply->error : std::string("no longer listed by intake status");
-            logDebug("delete-local: no file list for " + root.id + ": " + error);
-            flow->confirm.push_back(gcConfirmRoot(root, nullptr, error));
-        }
-    }
-    if (flow->dryRun != 0) return;  // gc's list is on its way: onGcList or the 10 s limit go on
-    if (flow->dryRunReply) flow->list = applyGcDryRun(flow->confirm, *flow->dryRunRoots, *flow->dryRunReply);
-    openDeleteSheet(flow);
-}
-
-// --- Execute follow-ups (main) ---
-//
-// The Execute sheet's checkboxes, kept in the run file (RunFollowUps) and
-// run when the run ends (own, adopted, or finished by the leftover scan),
-// after its result and the reload that follows (applyRunResult): swap the
-// rows of the roots now placed in every playlist (SwapChain, no lane), then,
-// when chosen, take the lane, count the rows left (the Delete census) and
-// run gc on the roots that pass the gc guard and whose census is clear
-// (IntakeExecuteFollowUp); the others are kept with an Info line and a
-// tooltip. The ticked checkbox is the confirm_gc confirmation for exactly
-// those roots: no sheet. One chain at a time; a quit drops the rest, with
-// one Info line per run whose follow-ups had not finished (actionsShutdown).
-
-void startNextFollowUp();
-
-// The current chain has ended (each chain gets here once).
-void endFollowUp() {
-    ActionsState &st = actionsState();
-    if (st.followUpActive) forgetFollowUp(st.followUpActive);
-    st.followUpActive.reset();
-    startNextFollowUp();
-}
-
-void followUpGcEnded(uint64_t token) {
-    ActionsState &st = actionsState();
-    if (token == 0 || token != st.followUpGcToken) return;
-    st.followUpGcToken = 0;
-    endFollowUp();
-}
-
-// The run's reload is back: its follow-ups join the queue, unless that load
-// failed (the statuses it would go by are not the run's).
-void queueFollowUp(std::shared_ptr<FollowUpJob> job, const LoaderStatus &status) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return;
-    if (status.state != LoaderState::Ready) {
-        logInfo("execute: no swap or delete after run " + job->stem + ": the reload after it did not succeed (" +
-                loaderStateName(status.state) + (status.error.empty() ? std::string() : ": " + status.error) + ")");
-        forgetFollowUp(job);
-        return;
-    }
-    st.followUps.push_back(std::move(job));
-    startNextFollowUp();
-}
-
-// The delete step, after the swap: the lane, the census, gc on the roots
-// that pass; every path ends the chain (a started gc ends it when it ends).
-void followUpDelete(std::shared_ptr<FollowUpJob> job) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return;
-    if (!job->choice.deleteLocal) {
-        endFollowUp();
-        return;
-    }
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    std::string refusal = actionsState().runs->whyNotStartable();
-    if (refusal.empty() && !view) refusal = "no intake data to check the playlists";
-    if (refusal.empty() && view->isInert()) refusal = "intake is inert: " + view->inertReason();
-    uint64_t token = 0;
-    if (refusal.empty()) {
-        token = st.runs->lane().acquire(LaneHolder::Mutating);
-        if (token == 0) refusal = "another intake command is still running";
-    }
-    // After the swap, so swapped rows count as library rows.
-    std::unordered_map<std::string, size_t> left;
-    size_t unchecked = 0;
-    if (refusal.empty()) {
-        IncomeRowCensus census;
-        const std::unordered_set<std::string> ids(job->swapped.begin(), job->swapped.end());
-        countIncomeRows(*view, ids, playlistRefFor(activePlaylist()), nullptr, &census);
-        for (size_t i = 0; i < census.rows.size(); i++) left[census.rows[i].rootId] += census.entries[i];
-        unchecked = census.unchecked;
-    }
-    const FollowUpGcPlan plan = planFollowUpGc(
-        job->swapped,
-        [&view](const std::string &id) -> const IntakeRecord * {
-            return view ? view->snapshot().recordForId(id) : nullptr;
-        },
-        left, unchecked, refusal);
-    RootErrorStore &errors = actionsErrorStore();
-    for (const FollowUpSkip &skip : plan.skipped) {
-        logInfo(followUpSkipLine(job->stem, skip));
-        errors.set(skip.id, followUpSkipTooltip(skip), skip.baseline);
-    }
-    if (!plan.gc.empty()) {
-        ActionEntry entry;
-        entry.action = IntakeAction::DeleteLocal;
-        entry.title = "Delete local copy";
-        entry.enabled = true;
-        entry.roots = plan.gc;
-        logDebug("delete-local: \"Then delete the local copies\" in the Execute sheet confirms gc for " +
-                 rootCountText(plan.gc.size()) + " of run " + job->stem);
-        st.followUpGcToken = token;
-        actionsState().runs->run(entry, std::string(), token);  // logs its start, or why not (and releases the token)
-        if (st.runs->lane().busy()) return;                // gc runs: followUpGcEnded ends the chain
-        st.followUpGcToken = 0;
-    } else if (token != 0) {
-        st.runs->lane().finish(token);
-    }
-    if (!plan.skipped.empty()) serviceRefreshAfterCommand();  // shows the tooltips
-    endFollowUp();
-}
-
-void startNextFollowUp() {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped() || st.followUpActive || st.followUps.empty()) return;
-    std::shared_ptr<FollowUpJob> job = st.followUps.front();
-    st.followUps.pop_front();
-    st.followUpActive = job;
-    if (job->earlierSession) logInfo(earlierRunFollowUpLine(job->stem, job->choice));
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    if (!view || view->isInert()) {
-        logInfo("execute: no swap or delete after run " + job->stem + ": " +
-                (view ? "intake is inert: " + view->inertReason() : std::string("no intake data")));
-        endFollowUp();
-        return;
-    }
-    const FollowUpSwapPlan plan = planFollowUpSwap(
-        job->ids, [&view](const std::string &id) { return view->snapshot().recordForId(id); });
-    for (const auto &skipped : plan.notSwapped) {
-        logDebug("execute: run " + job->stem + ": no swap for " + skipped.first + ": " + skipped.second);
-    }
-    if (plan.swap.empty()) {
-        logInfo("execute: no swap or delete after run " + job->stem +
-                ": none of its roots is placed with placed.verified");
-        endFollowUp();
-        return;
-    }
-    job->swapped = plan.swap;
-    auto chain = std::make_shared<SwapChain>();
-    chain->ids.insert(plan.swap.begin(), plan.swap.end());
-    IncomeRowCensus census;
-    countIncomeRows(*view, chain->ids, playlistRefFor(activePlaylist()), nullptr, &census);
-    chain->pending = std::move(census.playlists);
-    logInfo("execute: after run " + job->stem + ": swap for " + rootCountText(plan.swap.size()) + " (" +
-            std::to_string(census.total) + " playlist row(s) in " + std::to_string(chain->pending.size()) +
-            " playlist(s))" + (job->choice.deleteLocal ? ", then delete" : ""));
-    const std::string stem = job->stem;
-    chain->done = [job] { followUpDelete(job); };
-    chain->notStarted = [stem](const std::string &why) {
-        // The delete census finds the rows it left.
-        logInfo("execute: after run " + stem + ": a playlist was not swapped: " + why);
-        return true;
+DeleteHost ActionsState::deleteHost() {
+    DeleteHost host;
+    host.readSidecars = swapReadPlacedFiles;
+    host.question = []() -> AskDelete {
+        __weak NSWindow *window = sheetHostWindow();
+        return [window](std::shared_ptr<DeleteForm> form, std::function<void(DeleteAnswer)> answered) {
+            askDelete(window, std::move(form), std::move(answered));
+        };
     };
-    swapChainNext(chain, 0);
+    return host;
 }
 
 // Main thread: Swap to library paths for `entry` on the rows of `handles`
@@ -1291,81 +656,6 @@ std::string actionsSwap(const ActionEntry &entry, metadb_handle_list_cref handle
         activePlaylist(), std::move(rows), view, [](const SwapResult &) {}, why);
     if (!started) return notRun(entry.action, why);
     return "swapping " + std::to_string(count) + " row(s)";
-}
-
-// Main thread: Delete local copy… for `entry`. Returns what happened so far.
-std::string actionsDeleteLocal(const ActionEntry &entry) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return "not run: intake is not running";
-    if (!entry.enabled) return "not run: the item is disabled";
-    if (entry.roots.empty()) return "not run: no qualifying root";
-    // The permanent guard first: placed, verified roots only
-    // (requestForEntry applies it again to whatever finally runs).
-    ActionEntry eligible = entry;
-    eligible.roots = gcEligibleRoots(entry.roots);
-    if (eligible.roots.empty()) return notRun(entry.action, "no placed root with placed.verified");
-    if (st.deleteFlow) {
-        logInfo("delete-local: the confirmation is already open or being prepared; this request is ignored");
-        return "ignored: the delete confirmation is already open or being prepared";
-    }
-    // No confirmation for a call that could not start anyway.
-    const std::string why = actionsState().runs->whyNotStartable();
-    if (!why.empty()) return notRun(entry.action, why);
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    if (view && view->isInert()) return notRun(entry.action, "intake is inert: " + view->inertReason());
-    if (!serviceActionInfo().confirmGc) {
-        const std::string what = actionsState().runs->run(eligible, std::string());
-        return "no confirmation (confirm_gc 0); gc: " + what;
-    }
-    std::vector<IntakeRecord> records;
-    for (const ActionRoot &r : eligible.roots) {
-        if (const IntakeRecord *record = view ? view->snapshot().recordForId(r.id) : nullptr) {
-            records.push_back(*record);
-        }
-    }
-    auto flow = std::make_shared<DeleteFlow>();
-    flow->serial = ++st.deleteSerial;
-    flow->entry = eligible;
-    flow->hostWindow = sheetHostWindow();  // now, while the pointer is where the menu was
-    flow->playlist = playlistRefFor(activePlaylist());
-    st.deleteFlow = flow;
-    const uint64_t serial = flow->serial;
-    // CLI 0.5.0: gc's own list, next to the reads.
-    if (cliListsGcPaths(serviceActionInfo().cli)) startGcDryRun(flow);
-    const bool dryRun = flow->dryRun != 0;
-    // B14: the census entry, until the sheet opens or the 10 s below.
-    activityHub().begin(activityCensusKey(serial), dryRun ? ActivityKind::DeleteCheck : ActivityKind::DeleteCensus,
-                        eligible.roots.size(), albumLabel(eligible.roots.front(), jl::path::kNative));
-    swapReadPlacedFiles(std::move(records), [serial](std::vector<PlacedFilesReply> replies) {
-        onDeleteFilesRead(serial, replies);
-    });
-    // A share that stops answering must not hold the flow (and every later
-    // click) forever: after 10 s the flow ends, and the late reply finds no
-    // flow with its serial. A dry run still on its way only leaves the
-    // sheet on the albums' records.
-    std::weak_ptr<DeleteFlow> weakFlow = flow;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(kDeleteReadSeconds * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-                       std::shared_ptr<DeleteFlow> late = weakFlow.lock();
-                       ActionsState &now = actionsState();
-                       if (!late || now.runs->stopped() || now.deleteFlow != late || late->sheetOpened) return;
-                       releaseGcDryRun(late->dryRun);
-                       if (late->filesRead) {
-                           late->list.list = GcList::Late;
-                           openDeleteSheet(late);
-                           return;
-                       }
-                       const std::string why =
-                           "the sidecars could not be read within 10 s (the share is not answering)";
-                       notRun(IntakeAction::DeleteLocal, why + "; no confirmation, nothing deleted");
-                       ActivityResult timedOut;
-                       timedOut.succeeded = false;
-                       timedOut.reason = "no answer within 10 s";
-                       timedOut.detail = why;
-                       activityHub().end(activityCensusKey(serial), timedOut);
-                       endDeleteFlow(late);
-                   });
-    return "reading the file lists of " + rootCountText(eligible.roots.size()) + (dryRun ? ", with a gc dry run" : "");
 }
 
 // Main thread: runs `entry` as a click on its menu item does. Returns what
@@ -1400,7 +690,7 @@ std::string actionsDispatch(const ActionEntry &entry) {
     if (entry.action == IntakeAction::AssignOther) return st.asking->assignToOther(entry);
     if (entry.action == IntakeAction::Execute) return st.execute->place(entry);
     if (entry.action == IntakeAction::Resume) return st.execute->resume(entry);
-    if (entry.action == IntakeAction::DeleteLocal) return actionsDeleteLocal(entry);
+    if (entry.action == IntakeAction::DeleteLocal) return st.remove->remove(entry);
     if (entry.action == IntakeAction::Swap) return "not run: Swap needs the selected rows (actionsSwap)";
     // Propose, Approve, Assign to X (its collection is in the entry).
     return actionsState().runs->run(entry, std::string());
@@ -1594,23 +884,13 @@ void actionsShutdown() {
     st.asking->stop();
     // A swap's result is dropped (the playlist stays as it is).
     swapShutdown();
-    st.deleteFlow.reset();
+    st.remove->stop();
     // B12: the chunked propose is dropped. A chunk running goes on (a quit
     // never stops a mutating call; its finish only releases the lane); the
     // roots not handed out yet are not proposed in this session.
     st.runs->dropChain();
-    // Follow-ups not finished are dropped: those waiting for their reload,
-    // queued, or swapping (nothing is deleted). Their run files are gone,
-    // so the next start cannot do them: one Info line per run (the log
-    // backend goes only after this, IntakeService on_quit). A chain whose
-    // gc is already on its way is left out: a quit never stops gc, and it
-    // finishes on its own.
-    for (const std::shared_ptr<FollowUpJob> &job : st.followUpsUnfinished) {
-        if (job == st.followUpActive && st.followUpGcToken != 0) continue;
-        logInfo(followUpQuitLine(job->stem, job->choice));
-    }
-    st.followUpsUnfinished.clear();
-    st.followUps.clear();
+    // The log backend goes only after this (IntakeService on_quit).
+    st.afterExecute->stop();
     // Detached runs keep running and keep their files (the next session
     // adopts or finishes them); only the watching stops.
     st.execute->stop();

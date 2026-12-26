@@ -48,6 +48,8 @@ public:
     void quitDeleteReads();
     void quitDeleteSheet();
     void quitDeleteSwaps();
+    void swapLeavesRows();
+    void quitBeforeReload();
 
 protected:
     void parts() { w_.say("the others: " + std::exchange(w_.parts, {})); }
@@ -199,6 +201,8 @@ inline const std::vector<PlacementScript::Case> &PlacementScript::cases() {
         {"quit during the gc after a run", &PlacementScript::quitFollowUpGc},
         {"quit while Delete reads", &PlacementScript::quitDeleteReads},
         {"quit with Delete open", &PlacementScript::quitDeleteSheet},
+        {"a swap before a delete leaves rows", &PlacementScript::swapLeavesRows},
+        {"quit before the reload after a run", &PlacementScript::quitBeforeReload},
         {"quit while Delete swaps", &PlacementScript::quitDeleteSwaps},
     };
     return all;
@@ -1001,6 +1005,29 @@ inline void PlacementScript::deleteCountsRows() {
     pressButton(1);
 }
 
+inline void PlacementScript::swapLeavesRows() {
+    w_.info.cli.cli = "0.5.0";
+    placed(1);
+    begin();
+    for (bool late : {false, true}) {
+        step(late ? "and gc's list comes meanwhile" : "none unchecked");
+        w_.entries.clear();
+        inPlaylist(1, 2, 0);
+        w_.locked = {0};
+        click({1}, "Delete");
+        if (late) {
+            budget();
+            wait(10000);
+        } else {
+            ends(0, listed({1}));
+        }
+        showAlert();
+        pressButton(2);
+        if (late) ends(0, listed({1}));
+        swapEnds();
+    }
+}
+
 inline void PlacementScript::gcLists() {
     w_.info.cli.cli = "0.5.0";
     for (int n : range(1, 3)) placed(n);
@@ -1254,6 +1281,14 @@ inline void PlacementScript::quitFollowUpGc() {
     loaded();
     ownQuit();
     ends(0, rows({1}));
+}
+
+inline void PlacementScript::quitBeforeReload() {
+    begin();
+    starts({1}, true);
+    ends(0, rows({1}));
+    ownQuit();
+    loaded(LoaderState::Stale, "no answer");
 }
 
 inline void PlacementScript::quitDeleteReads() {

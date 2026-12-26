@@ -8,7 +8,7 @@ using actions::Texts;
 
 TEST(sessions) {
     actions::asRecorded({"no execute", "how runs end", "no folder for run files", "a folder that can't be read", "quit during a dry run",
-                         "quit with Execute open", "quit during a run", "quit during the run scan"});
+                         "quit with Execute open", "quit during a run", "quit during the run scan", "execute is checked"});
 }
 
 TEST(theTicks) {

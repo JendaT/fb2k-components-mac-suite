@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "common/Text.h"
+#include "fb2k/SdkServices.h"
 #include "intake/IntakeActivity.h"
 #include "intake/IntakeLog.h"
 #include "intake/fb2k/IntakeDecoratorProvider.h"
@@ -229,6 +230,12 @@ void applyOnMain(const std::shared_ptr<SwapJob> &job) {
 
 } // namespace
 
+t_size activePlaylist() {
+    auto pm = playlist_manager::get();
+    const t_size active = pm->get_active_playlist();
+    return active < pm->get_playlist_count() ? active : SIZE_MAX;
+}
+
 PlaylistRef playlistRefFor(t_size playlist) {
     PlaylistRef ref;
     auto pm = playlist_manager::get();
@@ -236,8 +243,8 @@ PlaylistRef playlistRefFor(t_size playlist) {
     ref.index = playlist;
     auto v5 = playlist_manager_v5::tryGet();
     if (v5.is_valid()) {
-        ref.guid = v5->playlist_get_guid(playlist);
-        ref.hasGuid = !(ref.guid == pfc::guid_null);
+        const GUID id = v5->playlist_get_guid(playlist);
+        if (!(id == pfc::guid_null)) ref.id = fb2kx::fromGuid(id);
     }
     return ref;
 }
@@ -245,9 +252,9 @@ PlaylistRef playlistRefFor(t_size playlist) {
 t_size findPlaylist(const PlaylistRef &ref) {
     auto pm = playlist_manager::get();
     t_size playlist = SIZE_MAX;
-    if (ref.hasGuid) {
+    if (ref.id) {
         auto v5 = playlist_manager_v5::tryGet();
-        if (v5.is_valid()) playlist = v5->find_playlist_by_guid(ref.guid);
+        if (v5.is_valid()) playlist = v5->find_playlist_by_guid(fb2kx::toGuid(*ref.id));
     } else {
         playlist = ref.index;
     }
@@ -373,6 +380,7 @@ IncomeRowCensus incomeRowCensus(const std::unordered_set<std::string> &rootIds, 
     IncomeRowCensus out;
     auto pm = playlist_manager::get();
     const t_size count = pm->get_playlist_count();
+    out.searched = count;
     const t_size firstIndex = findPlaylist(first);
     std::vector<t_size> order;
     if (firstIndex != SIZE_MAX) order.push_back(firstIndex);
@@ -391,15 +399,33 @@ IncomeRowCensus incomeRowCensus(const std::unordered_set<std::string> &rootIds, 
         for (size_t r = 0; r < scan.rows.size(); r++) {
             auto known = rowOf.find(scan.rows[r].handle.get_ptr());
             if (known != rowOf.end()) {
-                out.entries[known->second] += scan.entries[r];
+                out.rows[known->second].entries += scan.entries[r];
                 continue;
             }
             rowOf.emplace(scan.rows[r].handle.get_ptr(), out.rows.size());
-            out.rows.push_back(std::move(scan.rows[r]));
-            out.entries.push_back(scan.entries[r]);
+            out.rows.push_back({scan.rows[r].rootId, scan.rows[r].native, scan.entries[r]});
         }
     }
     return out;
+}
+
+IncomeSwapHost incomeSwapHost() {
+    IncomeSwapHost host;
+    host.clock = intakeClock();
+    host.activePlaylist = [] { return playlistRefFor(activePlaylist()); };
+    host.census = incomeRowCensus;
+    host.swap = [](const PlaylistRef &ref, const RootIds &ids, const std::shared_ptr<const IntakeView> &view,
+                   std::function<void()> done, std::string &why) {
+        const t_size playlist = findPlaylist(ref);
+        if (playlist == SIZE_MAX) return SwapStart::NoRows;
+        NativePathMenuBudget budget;
+        std::vector<SwapRow> rows = swapIncomeRows(playlist, ids, *view, &budget);
+        if (rows.empty()) return SwapStart::NoRows;
+        const bool started =
+            swapStart(playlist, std::move(rows), view, [done = std::move(done)](const SwapResult &) { done(); }, why);
+        return started ? SwapStart::Started : SwapStart::Refused;
+    };
+    return host;
 }
 
 bool swapStart(t_size playlist, std::vector<SwapRow> rows, std::shared_ptr<const IntakeView> view,

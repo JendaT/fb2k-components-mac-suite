@@ -13,12 +13,14 @@
 #include "intake/IntakeActivityHub.h"
 #include "intake/IntakeAutoScanDriver.h"
 #include "intake/IntakeExitWatch.h"
+#include "intake/IntakeIncomeSwap.h"
 #include "intake/IntakeLoadPolicy.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeMutationLane.h"
 #include "intake/IntakeRootErrors.h"
 #include "intake/IntakeService.h"
 #include "intake/IntakeSetupModel.h"
+#include "intake/IntakePath.h"
 #include "intake/IntakeSwapWork.h"
 #include "intake/IntakeView.h"
 #include "intake/tests/CliFilesFake.h"
@@ -151,58 +153,52 @@ struct World {
     }
     void publish() {
         std::vector<IntakeRecord> all;
-        for (const auto &[n, r] : records) all.push_back(r);
+        for (const auto &[n, r] : records) {
+            all.push_back(r);
+            normalizePath(r.rootPath, all.back().rootKey, style);
+        }
         std::shared_ptr<const LibraryIndex> library;
         if (libraryKnown) {
             std::vector<PlacedRootFiles> placed;
             for (const auto &[n, r] : records) {
                 if (r.hasPlaced) placed.push_back(filesOfAlbum(n));
             }
-            library = LibraryIndex::build(placed, *MountAliases::none());
+            library = LibraryIndex::build(placed, *MountAliases::none(), style);
         }
-        view = IntakeView::make(IntakeSnapshot::build(std::move(all), MemberTable()), nullptr, inertReason, library);
+        view = IntakeView::make(IntakeSnapshot::build(std::move(all), MemberTable()), nullptr, inertReason, library, style);
     }
 
     // --- the playlists and the sidecars ---
 
     std::string pathOf(const Entry &e) const { return records.at(e.album).rootPath + (style == jl::path::Style::Windows ? "\\" : "/") + e.file; }
-    struct Census {
-        struct Row {
-            std::string rootId, native;
-            size_t entries = 0;
-        };
-        std::vector<Row> rows;
-        std::vector<size_t> playlists;
-        size_t total = 0, inFirst = 0, unchecked = 0;
-    };
-    Census census(const std::unordered_set<std::string> &ids, size_t first) const {
-        Census c;
+    IncomeRowCensus census(const RootIds &ids, size_t first) const {
+        IncomeRowCensus c;
         c.unchecked = uncheckedEntries;
-        for (size_t i = 0; i < playlists; i++) {
-            const size_t playlist = i == 0 ? first : i <= first ? i - 1 : i;
+        for (c.searched = 0; c.searched < playlists; c.searched++) {
+            const size_t playlist = c.searched == 0 ? first : c.searched <= first ? c.searched - 1 : c.searched;
             size_t here = 0;
             for (const Entry &e : entries) {
                 if (e.playlist != playlist || !records.contains(e.album) || !ids.contains(records.at(e.album).id)) continue;
                 here++;
-                auto row = std::ranges::find(c.rows, pathOf(e), &Census::Row::native);
+                auto row = std::ranges::find(c.rows, pathOf(e), &IncomeRowCensus::Row::native);
                 if (row == c.rows.end()) row = c.rows.insert(row, {records.at(e.album).id, pathOf(e)});
                 row->entries++;
             }
-            if (here != 0) c.playlists.push_back(playlist);
+            if (here != 0) c.playlists.push_back({playlist, {}});
             if (playlist == first) c.inFirst = here;
             c.total += here;
         }
         return c;
     }
     // The tracks of `ids` in a playlist, each once.
-    size_t tracksIn(size_t playlist, const std::unordered_set<std::string> &ids) const {
+    size_t tracksIn(size_t playlist, const RootIds &ids) const {
         std::set<std::string> paths;
         for (const Entry &e : entries) {
             if (e.playlist == playlist && records.contains(e.album) && ids.contains(records.at(e.album).id)) paths.insert(pathOf(e));
         }
         return paths.size();
     }
-    bool startSwap(size_t playlist, size_t tracks, const std::unordered_set<std::string> &ids, std::function<void()> done, std::string &why) {
+    bool startSwap(size_t playlist, size_t tracks, const RootIds &ids, std::function<void()> done, std::string &why) {
         why = std::exchange(swapRefusal, {});
         if (!why.empty()) return false;
         say("swap of " + std::to_string(tracks) + (playlist == 0 ? "" : " in playlist " + std::to_string(playlist)));
@@ -214,11 +210,25 @@ struct World {
         };
         return true;
     }
+    IncomeSwapHost playlistsHost() {
+        IncomeSwapHost host;
+        host.clock = {executor, &executor->clock()};
+        host.activePlaylist = [] { return PlaylistRef{0, {}}; };
+        host.census = [this](const RootIds &ids, const IntakeView &, const PlaylistRef &first) { return census(ids, first.index); };
+        host.swap = [this](const PlaylistRef &playlist, const RootIds &ids, const std::shared_ptr<const IntakeView> &, std::function<void()> done,
+                           std::string &why) {
+            const size_t tracks = tracksIn(playlist.index, ids);
+            if (tracks == 0) return SwapStart::NoRows;
+            return startSwap(playlist.index, tracks, ids, std::move(done), why) ? SwapStart::Started : SwapStart::Refused;
+        };
+        return host;
+    }
     PlacedRootFiles filesOfAlbum(int n) const {
         PlacedRootFiles files;
         const IntakeRecord &r = records.at(n);
         files.id = r.id;
-        files.rootPath = files.rootKey = r.rootPath;
+        files.rootPath = r.rootPath;
+        normalizePath(r.rootPath, files.rootKey, style);
         files.targetPath = r.placedTargetPath;
         files.files = sidecars.contains(n) ? sidecars.at(n) : std::vector<SidecarFile>{{"a.flac"}, {"b.flac"}};
         return files;

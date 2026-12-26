@@ -3,7 +3,9 @@
 #include <fstream>
 #include <sstream>
 
+#include "intake/IntakeAfterExecute.h"
 #include "intake/IntakeAskingActions.h"
+#include "intake/IntakeDeleteActions.h"
 #include "intake/IntakeExecuteActions.h"
 #include "intake/IntakeLaneRuns.h"
 #include "intake/IntakeRejectReason.h"
@@ -108,6 +110,27 @@ struct ExecuteSheet final : AlertSheet {
     void pressButton(size_t index) override { answered(index == 0); }
 };
 
+struct DeleteSheet final : AlertSheet {
+    DeleteSheet(std::shared_ptr<DeleteForm> f, std::function<void(DeleteAnswer)> a) : form(std::move(f)), answered(std::move(a)) {
+        form->onChange([this] { changes++; });
+    }
+    std::shared_ptr<DeleteForm> form;
+    std::function<void(DeleteAnswer)> answered;
+    int changes = 0;
+
+    Texts buttons() const {
+        Texts all = {kDeleteButton, "Cancel"};
+        if (form->offersSwap()) all.push_back(kSwapThenDeleteButton);
+        return all;
+    }
+    std::string asked() override { return actions::asked(form->title(), form->message(), buttons()); }
+    std::string button(size_t index) override { return buttons().at(index); }
+    void pressButton(size_t index) override {
+        form->onChange(nullptr);
+        answered(index == 0 ? DeleteAnswer::Delete : index == 2 ? DeleteAnswer::SwapThenDelete : DeleteAnswer::Cancel);
+    }
+};
+
 struct Utc final : jl::LocalCalendar {
     jl::CivilTime local(jl::WallTime t) const override { return jl::utcCivil(t); }
     jl::WallTime startOfDay(jl::Date) const override { return {}; }
@@ -145,18 +168,25 @@ struct Menu final : Subject {
     LaneRuns runs;
     AskingActions asking;
     ExecuteActions execute;
+    IncomeSwap swap;
+    AfterExecute after;
+    DeleteActions remove;
     std::vector<std::shared_ptr<Sheet>> sheets;  // open, the latest last
     ActionTable table;
     bool scanned = false;
     int ended = 0;  // calls LaneRunsHost::ended told of
 
-    explicit Menu(World &w) : world(w), runs(laneHost()), asking(runs, askingHost()), execute(runs, executeHost()) {}
+    explicit Menu(World &w) : world(w), runs(laneHost()), asking(runs, askingHost()), execute(runs, executeHost()), swap(runs, world.playlistsHost()), after(runs, swap), remove(runs, swap, deleteHost()) {}
 
     LaneRunsHost laneHost() {
         LaneRunsHost host = hostOf(world, store);
-        host.asking = [this] { return asking.asking() || execute.asking(); };
+        host.asking = [this] { return asking.asking() || execute.asking() || remove.asking(); };
+        host.followUps = [this] { return after.pending(); };
         host.liveRunIds = [this] { return execute.liveRunIds(); };
-        host.ended = [this](std::uint64_t) { ended++; };
+        host.ended = [this](std::uint64_t token) {
+            ended++;
+            after.callEnded(token);
+        };
         return host;
     }
     AskingHost askingHost() {
@@ -197,17 +227,29 @@ struct Menu final : Subject {
                 sheets.push_back(std::make_shared<ExecuteSheet>(form, closing(std::move(answered))));
             };
         };
-        host.afterRun = [](const std::string &, const Texts &, const RunFollowUps &, bool) { return [](const LoaderStatus &) {}; };
+        host.afterRun = [this](const std::string &stem, const Texts &ids, const RunFollowUps &choice, bool earlier) { return after.after(stem, ids, choice, earlier); };
         host.adoptTagWrite = [this](const LeftoverRun &run) { world.parts += "tags adopt " + run.stem + ";"; };
         host.finishTagWrite = [this](const LeftoverRun &run, const EnvelopeResult &) { world.parts += "tags finish " + run.stem + ";"; };
         return host;
     }
+    DeleteHost deleteHost() {
+        DeleteHost host;
+        host.readSidecars = [this](std::vector<IntakeRecord> records, std::function<void(std::vector<PlacedFilesReply>)> done) {
+            world.readSidecars(records, std::move(done));
+        };
+        host.question = [this] {
+            return [this](std::shared_ptr<DeleteForm> form, std::function<void(DeleteAnswer)> answered) {
+                sheets.push_back(std::make_shared<DeleteSheet>(form, closing(std::move(answered))));
+            };
+        };
+        return host;
+    }
     // A button closes the latest sheet, then its answer goes out.
-    Answered closing(Answered answered) {
-        return [this, answered](bool confirmed) {
+    template <class Answer> std::function<void(Answer)> closing(std::function<void(Answer)> answered) {
+        return [this, answered](Answer answer) {
             const auto kept = sheets.back();
             sheets.pop_back();
-            answered(confirmed);
+            answered(answer);
         };
     }
 
@@ -245,8 +287,8 @@ struct Menu final : Subject {
         if (entry.action == IntakeAction::AssignOther) return asking.assignToOther(entry);
         if (entry.action == IntakeAction::Execute) return execute.place(entry);
         if (entry.action == IntakeAction::Resume) return execute.resume(entry);
-        const std::string first = entry.action == IntakeAction::DeleteLocal ? "no confirmation (confirm_gc 0); gc: " : "";
-        return first + runs.run(entry, std::string());
+        if (entry.action == IntakeAction::DeleteLocal) return remove.remove(entry);
+        return runs.run(entry, std::string());
     }
     void click(size_t item) override {
         if (runs.stopped() || item >= table.entries.size()) return;
@@ -273,7 +315,9 @@ struct Menu final : Subject {
         table = {};
         asking.stop();
         world.parts += "swap ends;";
+        remove.stop();
         runs.dropChain();
+        after.stop();
         execute.stop();
     }
 };
