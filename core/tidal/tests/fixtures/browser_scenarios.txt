@@ -1,0 +1,2640 @@
+# What the browser panel asks, does and shows, scenario by scenario. See
+# ../../fb2k/tests/BrowserScenarios.h. Recorded, never edited.
+== texts
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  | "Search Tidal..."
+  | [Search] Library
+  | [Tracks] Albums Artists
+  | [Favorites] Albums Playlists
+  | Pull (Pull playlists from TIDAL to foobar2000)
+  | Push (Push playlists from foobar2000 to TIDAL)
+  > menu over -1
+  | Play (off)
+  | Add to Playlist (off)
+  | Add to Playlist with Quality (off)
+  |   Hi-Res Lossless (off)
+  |   Lossless (off)
+  |   High (AAC 320) (off)
+  |   Low (AAC 96) (off)
+  | Queue (off)
+  | Import as New Playlist (off)
+  | -
+  | Go to Album (off)
+  | -
+  | Add to Favorites (off)
+  | Remove from Favorites (off)
+  | -
+  | Copy URL (off)
+  | Copy Share Link (off)
+  > back
+  > the level above
+== the last search again
+  > open
+  log Searching Tidal for: lamp (type=1)
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls [Search] Library, "lamp", Tracks [Albums] Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=ALBUMS&limit=50&offset=0
+    1 rows
+    | [c-70] | Ada | Lamps |  | 2 | 
+    status "1 album"
+    not busy
+  > Artists
+  log Searching Tidal for: lamp (type=2)
+    columns art "" 40/40/40, artistname "Artist" 300/100
+    controls [Search] Library, "lamp", Tracks Albums [Artists]
+    0 rows
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=ARTISTS&limit=50&offset=0
+  log E Search for "lamp" failed: Track not found
+    status "Search for "lamp" failed: Track not found"
+    not busy
+  saved: JLTidalLastSearch=lamp JLTidalSearchType=2
+== odd stored values
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > close
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > close
+  > open
+    columns art "" 40/40/40, artistname "Artist" 300/100
+    controls [Search] Library, "", Tracks Albums [Artists]
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+== signed out
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Not signed in - configure in Preferences"
+  > type "lamps"
+    controls [Search] Library, "lamps", [Tracks] Albums Artists
+  > Enter
+  > Library
+    controls Search [Library], [Favorites] Albums Playlists, Pull, Push
+  > Albums of the library
+    controls Search [Library], Favorites [Albums] Playlists, Pull, Push
+  > Pull
+  > Search
+    controls [Search] Library, "lamps", [Tracks] Albums Artists
+    status ""
+  saved: JLTidalLastSearch=lamp JLTidalSearchType=0
+  > the sign-in has changed
+    status "Signed in as ada@example.com"
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: lamp (type=0)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 3
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [c-70] | Bo | Dusk | Lossless | 62:05
+    | [c-70] | Cyr | Tide | Lossless | 0:59
+    status "3 tracks"
+    not busy
+  > the sign-in has changed
+    0 rows
+    status "Not signed in - configure in Preferences"
+== who is signed in
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > the sign-in has changed
+    status ""
+  > the sign-in has changed
+  > the sign-in has changed
+  > the sign-in has changed
+  > the sign-in has changed
+  > the sign-in has changed
+    status "Signed in as ada@example.com"
+  > the sign-in has changed
+  > the sign-in has changed
+    status "Signed in as ada"
+  > the sign-in has changed
+    status "Signed in as Tidal User"
+  > the sign-in has changed
+  > the sign-in has changed
+    status "Signed in as ada"
+  > the sign-in has changed
+    status "Signed in as ada@example.com"
+  > the sign-in has changed
+    status "Signed in as ada"
+  > the sign-in has changed
+    status "Signed in as Tidal User"
+  > the sign-in has changed
+== typing
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "lam"
+    controls [Search] Library, "lam", [Tracks] Albums Artists
+  > 300 ms
+  > type "  lamp
+  "
+    controls [Search] Library, "  lamp ", [Tracks] Albums Artists
+  > 300 ms
+  > 150 ms
+  log Searching Tidal for: lamp (type=0)
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+    status "Searching for "lamp"..."
+    busy
+  > type "lamps"
+    controls [Search] Library, "lamps", [Tracks] Albums Artists
+  > 400 ms
+  log Searching Tidal for: lamps (type=0)
+  GET /v1/search?query=lamps&types=TRACKS&limit=50&offset=0
+    status "Searching for "lamps"..."
+  > answer
+  log Seeded metadata cache with 3 track(s), now 3
+  > answers
+  log Seeded metadata cache with 3 track(s), now 6
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [c-70] | Bo | Dusk | Lossless | 62:05
+    | [c-70] | Cyr | Tide | Lossless | 0:59
+    status "3 tracks"
+    not busy
+  saved: JLTidalLastSearch=lamps JLTidalSearchType=0
+  > type "  "
+    controls [Search] Library, "  ", [Tracks] Albums Artists
+    0 rows
+    status "Signed in as ada@example.com"
+  > 1000 ms
+  > type "la"
+    controls [Search] Library, "la", [Tracks] Albums Artists
+  > type ""
+    controls [Search] Library, "", [Tracks] Albums Artists
+  > 1000 ms
+== the end of typing
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > click elsewhere
+  log Searching Tidal for: lamp (type=0)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 6
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [c-70] | Bo | Dusk | Lossless | 62:05
+    | [c-70] | Cyr | Tide | Lossless | 0:59
+    status "3 tracks"
+    not busy
+  > 1000 ms
+  > type "lamp"
+  > 400 ms
+  log Searching Tidal for: lamp (type=0)
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+    3 rows
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  log Seeded metadata cache with 3 track(s), now 6
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [c-70] | Bo | Dusk | Lossless | 62:05
+    | [c-70] | Cyr | Tide | Lossless | 0:59
+    status "3 tracks"
+    not busy
+  > click elsewhere
+  > type "lamp"
+  > Enter
+  log Searching Tidal for: lamp (type=0)
+    3 rows
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 6
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [c-70] | Bo | Dusk | Lossless | 62:05
+    | [c-70] | Cyr | Tide | Lossless | 0:59
+    status "3 tracks"
+    not busy
+  > type "lamp"
+  > Enter
+  log Searching Tidal for: lamp (type=0)
+    3 rows
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 6
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [c-70] | Bo | Dusk | Lossless | 62:05
+    | [c-70] | Cyr | Tide | Lossless | 0:59
+    status "3 tracks"
+    not busy
+  > type ""
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    status "Signed in as ada@example.com"
+  > Enter
+== pages of a search
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "many"
+    controls [Search] Library, "many", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: many (type=0)
+    status "Searching for "many"..."
+    busy
+  > scroll to the end
+  > answers
+  GET /v1/search?query=many&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 50 track(s), now 56
+    50 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 50 | Lossless | 3:05
+    status "50 tracks (scroll for more)"
+    not busy
+  > scroll to 20
+    from row 20
+  > scroll to the end
+    from row 47
+    status "Loading more..."
+  > scroll to the end
+  > answers
+  GET /v1/search?query=many&types=TRACKS&limit=50&offset=50
+  log Seeded metadata cache with 50 track(s), now 106
+    100 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 100 | Lossless | 3:05
+    status "100 tracks (scroll for more)"
+  > scroll to the end
+    from row 97
+    status "Loading more..."
+  > answers
+  GET /v1/search?query=many&types=TRACKS&limit=50&offset=100
+  log Seeded metadata cache with 20 track(s), now 126
+    120 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 120 | Lossless | 3:05
+    status "120 tracks"
+  > scroll to the end
+    from row 117
+  > scroll to 0
+    from row 0
+  > type "exact"
+    controls [Search] Library, "exact", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: exact (type=0)
+    120 rows
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    status "Searching for "exact"..."
+    busy
+  > answers
+  GET /v1/search?query=exact&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 50 track(s), now 176
+    50 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 50 | Lossless | 3:05
+    status "50 tracks (scroll for more)"
+    not busy
+  > scroll to the end
+    from row 47
+    status "Loading more..."
+  > answers
+  GET /v1/search?query=exact&types=TRACKS&limit=50&offset=50
+    status "50 tracks"
+  > scroll to the end
+== a search that fails
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "nowhere"
+    controls [Search] Library, "nowhere", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: nowhere (type=0)
+    status "Searching for "nowhere"..."
+    busy
+  > answers
+  GET /v1/search?query=nowhere&types=TRACKS&limit=50&offset=0
+  log E Search for "nowhere" failed: Track not found
+    status "Search for "nowhere" failed: Track not found"
+    not busy
+  > type "many"
+    controls [Search] Library, "many", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: many (type=0)
+    status "Searching for "many"..."
+    busy
+  > answers
+  GET /v1/search?query=many&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 50 track(s), now 176
+    50 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 50 | Lossless | 3:05
+    status "50 tracks (scroll for more)"
+    not busy
+  > scroll to the end
+    from row 47
+    status "Loading more..."
+  > answers
+  GET /v1/search?query=many&types=TRACKS&limit=50&offset=50
+  log E Search for "many" failed: Track not found
+    status "Search for "many" failed: Track not found"
+  > scroll to 30
+    from row 30
+  > scroll to the end
+    from row 47
+    status "Loading more..."
+  > answers
+  GET /v1/search?query=many&types=TRACKS&limit=50&offset=50
+  log Seeded metadata cache with 10 track(s), now 176
+    60 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 60 | Lossless | 3:05
+    status "60 tracks"
+== kinds of search
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > Albums
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls [Search] Library, "", Tracks [Albums] Artists
+  > Tracks
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: lamp (type=0)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 176
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [c-70] | Bo | Dusk | Lossless | 62:05
+    | [c-70] | Cyr | Tide | Lossless | 0:59
+    status "3 tracks"
+    not busy
+  > Tracks
+  > Albums
+  log Searching Tidal for: lamp (type=1)
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls [Search] Library, "lamp", Tracks [Albums] Artists
+    0 rows
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=ALBUMS&limit=50&offset=0
+    2 rows
+    | [c-71] | Ada | Lamps | 2021 | 12 | Hi-Res
+    | [c-72] |  | Žár ♪ |  |  | LOW
+    status "2 albums"
+    not busy
+  | [c-71] {80 album} | Ada {secondary row} | Lamps {text row} | 2021 {secondary digits} | 12 {secondary digits} | Hi-Res {orange small}
+  | [c-72] {80 album} |  {secondary row} | Žár ♪ {text row} |  {secondary digits} |  {secondary digits} | LOW {secondary small}
+  > Artists
+  log Searching Tidal for: lamp (type=2)
+    columns art "" 40/40/40, artistname "Artist" 300/100
+    controls [Search] Library, "lamp", Tracks Albums [Artists]
+    0 rows
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=ARTISTS&limit=50&offset=0
+    2 rows
+    | [p-9] | Ada
+    | [] | Bo
+    status "2 artists"
+    not busy
+  | [p-9] {80 artist} | Ada {text row}
+  | [] {} | Bo {text row}
+  > menu over 0
+  | Play (off)
+  | Add to Playlist (off)
+  | Add to Playlist with Quality
+  |   Hi-Res Lossless (off)
+  |   Lossless (off)
+  |   High (AAC 320) (off)
+  |   Low (AAC 96) (off)
+  | Queue (off)
+  | Import as New Playlist (off)
+  | -
+  | Go to Album (off)
+  | -
+  | Add to Favorites (off)
+  | Remove from Favorites (off)
+  | -
+  | Copy URL (off)
+  | Copy Share Link (off)
+  > type "none"
+    controls [Search] Library, "none", Tracks Albums [Artists]
+  > Enter
+  log Searching Tidal for: none (type=2)
+    2 rows
+    | (none) | (none)
+    | (none) | (none)
+    status "Searching for "none"..."
+    busy
+  > answers
+  GET /v1/search?query=none&types=ARTISTS&limit=50&offset=0
+    0 rows
+    status "No artists for "none""
+    not busy
+  > Albums
+  log Searching Tidal for: none (type=1)
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls [Search] Library, "none", Tracks [Albums] Artists
+    2 rows
+    | (none) | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none) | (none)
+    status "Searching for "none"..."
+    busy
+  > answers
+  GET /v1/search?query=none&types=ALBUMS&limit=50&offset=0
+    0 rows
+    status "No albums for "none""
+    not busy
+  > Tracks
+  log Searching Tidal for: none (type=0)
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "none", [Tracks] Albums Artists
+    3 rows
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    status "Searching for "none"..."
+    busy
+  > answers
+  GET /v1/search?query=none&types=TRACKS&limit=50&offset=0
+    0 rows
+    status "No tracks for "none""
+    not busy
+  saved: JLTidalLastSearch=none JLTidalSearchType=0
+== qualities
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "q"
+    controls [Search] Library, "q", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: q (type=0)
+    status "Searching for "q"..."
+    busy
+  > answers
+  GET /v1/search?query=q&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 6 track(s), now 182
+    6 rows
+    | [c-70] | Ada | Q | Hi-Res | 1:00
+    | [c-70] | Ada | Q | High | 1:00
+    | [c-70] | Ada | Q (Live) | Lossless | 1:00
+    | [] |  | Unknown Title | Hi-Res | 0:00
+    | [] |  | Unknown Title | DOLBY_ATMOS | 0:00
+    | [] |  | Unknown Title |  | 0:00
+    status "6 tracks"
+    not busy
+  | [c-70] {80 album} | Ada {secondary row} | Q {text row} | Hi-Res {orange small} | 1:00 {secondary digits}
+  | [c-70] {80 album} | Ada {secondary row} | Q {text row} | High {secondary small} | 1:00 {secondary digits}
+  | [c-70] {80 album} | Ada {secondary row} | Q (Live) {text row} | Lossless {green small} | 1:00 {secondary digits}
+  | [] {} |  {secondary row} | Unknown Title {text row} | Hi-Res {orange small} | 0:00 {secondary digits}
+  | [] {} |  {secondary row} | Unknown Title {text row} | DOLBY_ATMOS {secondary small} | 0:00 {secondary digits}
+  | [] {} |  {secondary row} | Unknown Title {text row} |  {secondary small} | 0:00 {secondary digits}
+== favorite tracks
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > Library
+    controls Search [Library], [Favorites] Albums Playlists, Pull, Push
+    status "Loading favorites..."
+    busy
+  > answers
+  GET /v1/users/1/favorites/tracks?limit=50&offset=0
+  log Got 50 favorite tracks
+  log Seeded metadata cache with 50 track(s), now 232
+    50 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 50 | Lossless | 3:05
+    status "50 favorite tracks (scroll for more)"
+    not busy
+  > Favorites
+  > scroll to the end
+    from row 47
+    status "Loading more..."
+  > answers
+  GET /v1/users/1/favorites/tracks?limit=50&offset=50
+  log Got 20 favorite tracks
+  log Seeded metadata cache with 20 track(s), now 252
+    70 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 70 | Lossless | 3:05
+    status "70 favorite tracks"
+  > scroll to the end
+    from row 67
+  > Search
+    controls [Search] Library, "", [Tracks] Albums Artists
+    status "70 tracks"
+  > Library
+    controls Search [Library], [Favorites] Albums Playlists, Pull, Push
+    70 rows
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    status "Loading favorites..."
+    busy
+  > answers
+  GET /v1/users/1/favorites/tracks?limit=50&offset=0
+  log Got 50 favorite tracks
+  log Seeded metadata cache with 50 track(s), now 252
+  GET /v1/users/1/favorites/tracks?limit=50&offset=50
+  log Got 20 favorite tracks
+  log Seeded metadata cache with 20 track(s), now 252
+    70 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 70 | Lossless | 3:05
+    from row 47
+    status "70 favorite tracks"
+    not busy
+  > scroll to the end
+    from row 67
+  > answers
+  > scroll to 3
+    from row 3
+  > scroll to the end
+    from row 67
+  > answers
+== favorite albums and playlists
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > Library
+    controls Search [Library], [Favorites] Albums Playlists, Pull, Push
+    status "Loading favorites..."
+    busy
+  > answers
+  GET /v1/users/1/favorites/tracks?limit=50&offset=0
+  log Got 0 favorite tracks
+    status "0 favorite tracks"
+    not busy
+  > Albums of the library
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls Search [Library], Favorites [Albums] Playlists, Pull, Push
+    status "Loading favorite albums..."
+    busy
+  > answers
+  GET /v1/users/1/favorites/albums?limit=50&offset=0
+  log Got 50 favorite albums
+    50 rows
+    | [c-2101] | Ada | Album 1 |  | 2 | 
+    | [c-2102] | Ada | Album 2 |  | 2 | 
+    | [c-2150] | Ada | Album 50 |  | 2 | 
+    status "50 favorite albums (scroll for more)"
+    not busy
+  > scroll to the end
+    from row 47
+    status "Loading more..."
+  > answers
+  GET /v1/users/1/favorites/albums?limit=50&offset=50
+  log Got 1 favorite albums
+    51 rows
+    | [c-2101] | Ada | Album 1 |  | 2 | 
+    | [c-2102] | Ada | Album 2 |  | 2 | 
+    | [c-2151] | Ada | Album 51 |  | 2 | 
+    status "51 favorite albums"
+  > Playlists
+    columns art "" 40/40/40, playlisttitle "Playlist" 250/100, playlisttracks "Tracks" 50/40/60
+    controls Search [Library], Favorites Albums [Playlists], Pull, Push
+    51 rows
+    | (none) | (none) | (none)
+    | (none) | (none) | (none)
+    | (none) | (none) | (none)
+    status "Loading playlists..."
+    busy
+  > answers
+  GET /v1/users/1/playlists?limit=50&offset=0
+  log Got 2 playlists
+    2 rows
+    | [s-u-1] | Morning | 2
+    | [s-u-2] | Evening | 0
+    from row 0
+    status "2 playlists"
+    not busy
+  | [s-u-1] {80 playlist} | Morning {text row} | 2 {secondary digits}
+  | [s-u-2] {80 playlist} | Evening {text row} | 0 {secondary digits}
+  > scroll to the end
+  > menu over 0
+  | Play
+  | Add to Playlist
+  | Add to Playlist with Quality
+  |   Hi-Res Lossless
+  |   Lossless
+  |   High (AAC 320)
+  |   Low (AAC 96)
+  | Queue
+  | Import as New Playlist
+  | -
+  | Go to Album (off)
+  | -
+  | Add to Favorites (off)
+  | Remove from Favorites (off)
+  | -
+  | Copy URL (off)
+  | Copy Share Link (off)
+  > Search
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    status ""
+  > Library
+    columns art "" 40/40/40, playlisttitle "Playlist" 250/100, playlisttracks "Tracks" 50/40/60
+    controls Search [Library], Favorites Albums [Playlists], Pull, Push
+    status "Loading playlists..."
+    busy
+  > answers
+  GET /v1/users/1/playlists?limit=50&offset=0
+  log Got 2 playlists
+    2 rows
+    | [s-u-1] | Morning | 2
+    | [s-u-2] | Evening | 0
+    status "2 playlists"
+    not busy
+== a library that fails
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > Library
+    controls Search [Library], [Favorites] Albums Playlists, Pull, Push
+    status "Loading favorites..."
+    busy
+  > answers
+  GET /v1/users/1/favorites/tracks?limit=50&offset=0
+    status "Failed: Track not found"
+    not busy
+  > Library
+  > answers
+  > Albums of the library
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls Search [Library], Favorites [Albums] Playlists, Pull, Push
+    status "Loading favorite albums..."
+    busy
+  > answers
+  GET /v1/users/1/favorites/albums?limit=50&offset=0
+    status "Failed: Track not found"
+    not busy
+  > Library
+  > answers
+  > Playlists
+    columns art "" 40/40/40, playlisttitle "Playlist" 250/100, playlisttracks "Tracks" 50/40/60
+    controls Search [Library], Favorites Albums [Playlists], Pull, Push
+    status "Loading playlists..."
+    busy
+  > answers
+  GET /v1/users/1/playlists?limit=50&offset=0
+    status "Failed: Track not found"
+    not busy
+== sections in a hurry
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > Library
+    controls Search [Library], [Favorites] Albums Playlists, Pull, Push
+    status "Loading favorites..."
+    busy
+  > Playlists
+    columns art "" 40/40/40, playlisttitle "Playlist" 250/100, playlisttracks "Tracks" 50/40/60
+    controls Search [Library], Favorites Albums [Playlists], Pull, Push
+    status "Loading playlists..."
+  > Albums of the library
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls Search [Library], Favorites [Albums] Playlists, Pull, Push
+    status "Loading favorite albums..."
+  > answers
+  GET /v1/users/1/favorites/tracks?limit=50&offset=0
+  GET /v1/users/1/playlists?limit=50&offset=0
+  GET /v1/users/1/favorites/albums?limit=50&offset=0
+  log Got 50 favorite tracks
+  log Got 1 playlists
+  log Got 1 favorite albums
+    1 rows
+    | [c-2101] | Ada | Album 1 |  | 2 | 
+    status "1 favorite album"
+    not busy
+  > Favorites
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls Search [Library], [Favorites] Albums Playlists, Pull, Push
+    1 rows
+    | (none) | (none) | (none) | (none) | (none)
+    status "Loading favorites..."
+    busy
+  > answers
+  GET /v1/users/1/favorites/tracks?limit=50&offset=0
+  log Got 50 favorite tracks
+  log Seeded metadata cache with 50 track(s), now 252
+    50 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 50 | Lossless | 3:05
+    status "50 favorite tracks (scroll for more)"
+    not busy
+  > scroll to the end
+    from row 47
+    status "Loading more..."
+  > Albums of the library
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls Search [Library], Favorites [Albums] Playlists, Pull, Push
+    50 rows
+    | (none) | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none) | (none)
+    status "Loading favorite albums..."
+    busy
+  > answers
+  GET /v1/users/1/favorites/tracks?limit=50&offset=50
+  GET /v1/users/1/favorites/albums?limit=50&offset=0
+  log Got 10 favorite tracks
+  log Got 1 favorite albums
+    1 rows
+    | [c-2101] | Ada | Album 1 |  | 2 | 
+    from row 0
+    status "1 favorite album"
+    not busy
+  > Search
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    50 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 50 | Lossless | 3:05
+    status "50 tracks"
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: lamp (type=0)
+    50 rows
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    status "Searching for "lamp"..."
+    busy
+  > Library
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls Search [Library], Favorites [Albums] Playlists, Pull, Push
+    50 rows
+    | (none) | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none) | (none)
+    status "Loading favorite albums..."
+  > answers
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  GET /v1/users/1/favorites/albums?limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 252
+  log Got 1 favorite albums
+    1 rows
+    | [c-2101] | Ada | Album 1 |  | 2 | 
+    status "1 favorite album"
+    not busy
+== an album and back
+  > open
+  log Searching Tidal for: lamp (type=1)
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls [Search] Library, "lamp", Tracks [Albums] Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=ALBUMS&limit=50&offset=0
+    50 rows
+    | [c-300] | Ada | Album 1 |  | 2 | 
+    | [c-301] | Ada | Album 2 |  | 2 | 
+    | [c-349] | Ada | Album 50 |  | 2 | 
+    status "50 albums (scroll for more)"
+    not busy
+  > scroll to 28
+    from row 28
+  > select 30,31
+    selected 30,31
+  > answers
+  GET /v1/albums/330/tracks?limit=100&offset=0
+  GET /v1/albums/331/tracks?limit=100&offset=0
+  log Album 330 page at 0: 7 tracks
+  log Seeded metadata cache with 7 track(s), now 259
+  log Album 331 track list not fetched: Track not found
+  > double click 30
+  log Double-clicked album: 330
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Ada - Album 31", back (Back to search results)
+    0 rows
+    selected nothing
+    from row 0
+    status "Loading album tracks..."
+    busy
+  > answers
+  GET /v1/albums/330/tracks?limit=100&offset=0
+  log Album 330 page at 0: 7 tracks
+  log Seeded metadata cache with 7 track(s), now 259
+    7 rows
+    | [c-70] | 1 | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | 2 | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | 7 | Ada | Song 7 | Lossless | 3:05
+    status "7 tracks"
+    not busy
+  | [c-70] {80 album} | 1 {secondary digits} | Ada {secondary row} | Song 1 {text row} | Lossless {green small} | 3:05 {secondary digits}
+  | [c-70] {80 album} | 2 {secondary digits} | Ada {secondary row} | Song 2 {text row} | Lossless {green small} | 3:05 {secondary digits}
+  | [c-70] {80 album} | 3 {secondary digits} | Ada {secondary row} | Song 3 {text row} | Lossless {green small} | 3:05 {secondary digits}
+  | [c-70] {80 album} | 4 {secondary digits} | Ada {secondary row} | Song 4 {text row} | Lossless {green small} | 3:05 {secondary digits}
+  | [c-70] {80 album} | 5 {secondary digits} | Ada {secondary row} | Song 5 {text row} | Lossless {green small} | 3:05 {secondary digits}
+  | [c-70] {80 album} | 6 {secondary digits} | Ada {secondary row} | Song 6 {text row} | Lossless {green small} | 3:05 {secondary digits}
+  > menu over 1
+  | Play
+  | Add to Playlist
+  | Add to Playlist with Quality
+  |   Hi-Res Lossless
+  |   Lossless
+  |   High (AAC 320)
+  |   Low (AAC 96)
+  | Queue
+  | Import as New Playlist (off)
+  | -
+  | Go to Album (off)
+  | -
+  | Add to Favorites
+  | Remove from Favorites
+  | -
+  | Copy URL
+  | Copy Share Link
+  > scroll to the end
+    from row 4
+  > back
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    no trail
+    50 rows
+    | [c-300] | Ada | Album 1 |  | 2 | 
+    | [c-301] | Ada | Album 2 |  | 2 | 
+    | [c-349] | Ada | Album 50 |  | 2 | 
+    selected 30,31
+    from row 28
+    status "50 albums (scroll for more)"
+  > scroll to the end
+    from row 47
+    status "Loading more..."
+  > answers
+  GET /v1/albums/331/tracks?limit=100&offset=0
+  GET /v1/search?query=lamp&types=ALBUMS&limit=50&offset=50
+  log Album 331 track list not fetched: Track not found
+    selected nothing
+    status "50 albums"
+  > double click 31
+  log Double-clicked album: 331
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Ada - Album 32", back (Back to search results)
+    0 rows
+    from row 0
+    status "Loading album tracks..."
+    busy
+  > back
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    no trail
+    50 rows
+    | [c-300] | Ada | Album 1 |  | 2 | 
+    | [c-301] | Ada | Album 2 |  | 2 | 
+    | [c-349] | Ada | Album 50 |  | 2 | 
+    from row 47
+    status "50 albums"
+    not busy
+  > answers
+  GET /v1/albums/331/tracks?limit=100&offset=0
+  > double click 31
+  log Double-clicked album: 331
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Ada - Album 32", back (Back to search results)
+    0 rows
+    from row 0
+    status "Loading album tracks..."
+    busy
+  > answers
+  GET /v1/albums/331/tracks?limit=100&offset=0
+    status "Failed to load album: Track not found"
+    not busy
+  > Albums
+  log Searching Tidal for: lamp (type=1)
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    no trail
+    50 rows
+    | (none) | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none) | (none)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=ALBUMS&limit=50&offset=0
+    50 rows
+    | [c-300] | Ada | Album 1 |  | 2 | 
+    | [c-301] | Ada | Album 2 |  | 2 | 
+    | [c-349] | Ada | Album 50 |  | 2 | 
+    status "50 albums (scroll for more)"
+    not busy
+== an artist's albums
+  > open
+  log Searching Tidal for: ada (type=2)
+    columns art "" 40/40/40, artistname "Artist" 300/100
+    controls [Search] Library, "ada", Tracks Albums [Artists]
+    0 rows
+    selected nothing
+    from row 0
+    status "Searching for "ada"..."
+    busy
+  > answers
+  GET /v1/search?query=ada&types=ARTISTS&limit=50&offset=0
+    2 rows
+    | [p-9] | Ada
+    | [p-12] | Bo
+    status "2 artists"
+    not busy
+  > double click 0
+  log Double-clicked artist: 9
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    trail "Ada", back (Back to search results)
+    0 rows
+    status "Loading artist..."
+    busy
+  > answers
+  GET /v1/artists/9/albums?limit=50
+  GET /v1/artists/9/albums?limit=50&filter=EPSANDSINGLES
+  GET /v1/artists/9/albums?limit=50&filter=COMPILATIONS
+  log Artist 9 has 2 releases (albums + EPs/singles + compilations)
+    2 rows
+    | [c-400] | Ada | Lamps |  | 2 | 
+    | [c-401] | Ada | Harbour |  | 2 | 
+    status "2 albums"
+    not busy
+  > double click 1
+  log Double-clicked album: 401
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail [Ada] (Back to Ada) › "Harbour", back (Back to Ada)
+    0 rows
+    status "Loading album tracks..."
+    busy
+  > answers
+  GET /v1/albums/401/tracks?limit=100&offset=0
+  log Album 401 page at 0: 2 tracks
+  log Seeded metadata cache with 2 track(s), now 261
+    2 rows
+    | [c-70] | 1 | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | 2 | Ada | Song 2 | Lossless | 3:05
+    status "2 tracks"
+    not busy
+  > the level above
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    trail "Ada", back (Back to search results)
+    2 rows
+    | [c-400] | Ada | Lamps |  | 2 | 
+    | [c-401] | Ada | Harbour |  | 2 | 
+    status "2 albums"
+  > double click 1
+  log Double-clicked album: 401
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail [Ada] (Back to Ada) › "Harbour", back (Back to Ada)
+    0 rows
+    status "Loading album tracks..."
+    busy
+  > back
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    trail "Ada", back (Back to search results)
+    2 rows
+    | [c-400] | Ada | Lamps |  | 2 | 
+    | [c-401] | Ada | Harbour |  | 2 | 
+    status "2 albums"
+    not busy
+  > answers
+  GET /v1/albums/401/tracks?limit=100&offset=0
+  log Album 401 page at 0: 2 tracks
+  > back
+    columns art "" 40/40/40, artistname "Artist" 300/100
+    no trail
+    2 rows
+    | [p-9] | Ada
+    | [p-12] | Bo
+    status "2 artists"
+  > double click 1
+  log Double-clicked artist: 12
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    trail "Bo", back (Back to search results)
+    0 rows
+    status "Loading artist..."
+    busy
+  > answers
+  GET /v1/artists/12/albums?limit=50
+  GET /v1/artists/12/albums?limit=50&filter=EPSANDSINGLES
+  GET /v1/artists/12/albums?limit=50&filter=COMPILATIONS
+    status "Failed to load albums: Track not found"
+    not busy
+  > back
+    columns art "" 40/40/40, artistname "Artist" 300/100
+    no trail
+    2 rows
+    | [p-9] | Ada
+    | [p-12] | Bo
+    status "2 artists"
+  > double click 0
+  log Double-clicked artist: 9
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    trail "Ada", back (Back to search results)
+    0 rows
+    status "Loading artist..."
+    busy
+  > answers
+  GET /v1/artists/9/albums?limit=50
+  GET /v1/artists/9/albums?limit=50&filter=EPSANDSINGLES
+  GET /v1/artists/9/albums?limit=50&filter=COMPILATIONS
+  log Artist 9 has 2 releases (albums + EPs/singles + compilations)
+    2 rows
+    | [c-400] | Ada | Lamps |  | 2 | 
+    | [c-401] | Ada | Harbour |  | 2 | 
+    status "2 albums"
+    not busy
+  > type "bo"
+    controls [Search] Library, "bo", Tracks Albums [Artists]
+  > 400 ms
+  log Searching Tidal for: bo (type=2)
+  GET /v1/search?query=bo&types=ARTISTS&limit=50&offset=0
+    columns art "" 40/40/40, artistname "Artist" 300/100
+    no trail
+    2 rows
+    | (none) | (none)
+    | (none) | (none)
+    status "Searching for "bo"..."
+    busy
+  > answers
+  log E Search for "bo" failed: Track not found
+    status "Search for "bo" failed: Track not found"
+    not busy
+== an artist without albums
+  > open
+  log Searching Tidal for: bo (type=2)
+    columns art "" 40/40/40, artistname "Artist" 300/100
+    controls [Search] Library, "bo", Tracks Albums [Artists]
+    0 rows
+    selected nothing
+    from row 0
+    status "Searching for "bo"..."
+    busy
+  > answers
+  GET /v1/search?query=bo&types=ARTISTS&limit=50&offset=0
+    2 rows
+    | [p-13] | Bo
+    | [p-14] | Cyr
+    status "2 artists"
+    not busy
+  > double click 0
+  log Double-clicked artist: 13
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    trail "Bo", back (Back to search results)
+    0 rows
+    status "Loading artist..."
+    busy
+  > answers
+  GET /v1/artists/13/albums?limit=50
+  GET /v1/artists/13/albums?limit=50&filter=EPSANDSINGLES
+  GET /v1/artists/13/albums?limit=50&filter=COMPILATIONS
+  log Artist 13 has 0 releases (albums + EPs/singles + compilations)
+  log No albums for artist 13, trying top tracks
+  GET /v1/artists/13/toptracks?limit=50
+  log Artist 13 has 2 top tracks
+  log Seeded metadata cache with 2 track(s), now 263
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Bo › Top tracks", back (Back to search results)
+    2 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    status "2 top tracks"
+    not busy
+  > menu over 0
+  | Play
+  | Add to Playlist
+  | Add to Playlist with Quality
+  |   Hi-Res Lossless
+  |   Lossless
+  |   High (AAC 320)
+  |   Low (AAC 96)
+  | Queue
+  | Import as New Playlist (off)
+  | -
+  | Go to Album
+  | -
+  | Add to Favorites
+  | Remove from Favorites
+  | -
+  | Copy URL
+  | Copy Share Link
+  > back
+    columns art "" 40/40/40, artistname "Artist" 300/100
+    no trail
+    2 rows
+    | [p-13] | Bo
+    | [p-14] | Cyr
+    status "2 artists"
+  > double click 1
+  log Double-clicked artist: 14
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    trail "Cyr", back (Back to search results)
+    0 rows
+    status "Loading artist..."
+    busy
+  > answers
+  GET /v1/artists/14/albums?limit=50
+  GET /v1/artists/14/albums?limit=50&filter=EPSANDSINGLES
+  GET /v1/artists/14/albums?limit=50&filter=COMPILATIONS
+  log Artist 14 has 0 releases (albums + EPs/singles + compilations)
+  log No albums for artist 14, trying top tracks
+  GET /v1/artists/14/toptracks?limit=50
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Cyr › Top tracks", back (Back to search results)
+    status "Failed: Track not found"
+    not busy
+  > Library
+    controls Search [Library], [Favorites] Albums Playlists, Pull, Push
+    no trail
+    status "Loading favorites..."
+    busy
+  GET /v1/users/1/favorites/tracks?limit=50&offset=0
+== playlists
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > Library
+    controls Search [Library], [Favorites] Albums Playlists, Pull, Push
+    status "Loading favorites..."
+    busy
+  > answers
+  GET /v1/users/1/favorites/tracks?limit=50&offset=0
+  log Got 0 favorite tracks
+    status "0 favorite tracks"
+    not busy
+  > Playlists
+    columns art "" 40/40/40, playlisttitle "Playlist" 250/100, playlisttracks "Tracks" 50/40/60
+    controls Search [Library], Favorites Albums [Playlists], Pull, Push
+    status "Loading playlists..."
+    busy
+  > answers
+  GET /v1/users/1/playlists?limit=50&offset=0
+  log Got 4 playlists
+    4 rows
+    | [s-u-1] | Morning | 2
+    | [s-u-2] | Evening | 0
+    | [s-u-3] | Night | 7
+    | [s-u-4] | Gone | 1
+    status "4 playlists"
+    not busy
+  > double click 0
+  log Double-clicked playlist: u-1
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Morning", back (Back to playlists)
+    0 rows
+    status "Loading playlist tracks..."
+    busy
+  > answers
+  GET /v1/playlists/u-1/tracks?limit=200&offset=0
+  log Playlist u-1 page at 0: 130 tracks
+  log Seeded metadata cache with 130 track(s), now 393
+    130 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 130 | Lossless | 3:05
+    status "130 tracks"
+    not busy
+  > back
+    columns art "" 40/40/40, playlisttitle "Playlist" 250/100, playlisttracks "Tracks" 50/40/60
+    no trail
+    4 rows
+    | [s-u-1] | Morning | 2
+    | [s-u-2] | Evening | 0
+    | [s-u-3] | Night | 7
+    | [s-u-4] | Gone | 1
+    status "4 playlists"
+  > double click 1
+  log Double-clicked playlist: u-2
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Evening", back (Back to playlists)
+    0 rows
+    status "Loading playlist tracks..."
+    busy
+  > answers
+  GET /v1/playlists/u-2/tracks?limit=200&offset=0
+  log Playlist u-2 page at 0: 0 tracks
+    status "Playlist is empty"
+    not busy
+  > back
+    columns art "" 40/40/40, playlisttitle "Playlist" 250/100, playlisttracks "Tracks" 50/40/60
+    no trail
+    4 rows
+    | [s-u-1] | Morning | 2
+    | [s-u-2] | Evening | 0
+    | [s-u-3] | Night | 7
+    | [s-u-4] | Gone | 1
+    status "4 playlists"
+  > double click 2
+  log Double-clicked playlist: u-3
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Night", back (Back to playlists)
+    0 rows
+    status "Loading playlist tracks..."
+    busy
+  > answers
+  GET /v1/playlists/u-3/tracks?limit=200&offset=0
+  log Playlist u-3 page at 0: 0 tracks
+  log E Playlist u-3 ("Night") lists 7 tracks but TIDAL returned none
+    status "TIDAL returned no tracks (the playlist lists 7)"
+    not busy
+  > back
+    columns art "" 40/40/40, playlisttitle "Playlist" 250/100, playlisttracks "Tracks" 50/40/60
+    no trail
+    4 rows
+    | [s-u-1] | Morning | 2
+    | [s-u-2] | Evening | 0
+    | [s-u-3] | Night | 7
+    | [s-u-4] | Gone | 1
+    status "4 playlists"
+  > double click 3
+  log Double-clicked playlist: u-4
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Gone", back (Back to playlists)
+    0 rows
+    status "Loading playlist tracks..."
+    busy
+  > answers
+  GET /v1/playlists/u-4/tracks?limit=200&offset=0
+    status "Failed to load playlist: Track not found"
+    not busy
+  > back
+    columns art "" 40/40/40, playlisttitle "Playlist" 250/100, playlisttracks "Tracks" 50/40/60
+    no trail
+    4 rows
+    | [s-u-1] | Morning | 2
+    | [s-u-2] | Evening | 0
+    | [s-u-3] | Night | 7
+    | [s-u-4] | Gone | 1
+    status "4 playlists"
+== to the album of a track
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: lamp (type=0)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 396
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [] | Bo | Dusk | Lossless | 1:00
+    | [] | Cyr | Tide | Lossless | 1:00
+    status "3 tracks"
+    not busy
+  > select 0
+    selected 0
+  > menu over 2
+  | Play
+  | Add to Playlist
+  | Add to Playlist with Quality
+  |   Hi-Res Lossless
+  |   Lossless
+  |   High (AAC 320)
+  |   Low (AAC 96)
+  | Queue
+  | Import as New Playlist (off)
+  | -
+  | Go to Album (off)
+  | -
+  | Add to Favorites
+  | Remove from Favorites
+  | -
+  | Copy URL
+  | Copy Share Link
+  > menu over 1
+  | Play
+  | Add to Playlist
+  | Add to Playlist with Quality
+  |   Hi-Res Lossless
+  |   Lossless
+  |   High (AAC 320)
+  |   Low (AAC 96)
+  | Queue
+  | Import as New Playlist (off)
+  | -
+  | Go to Album
+  | -
+  | Add to Favorites
+  | Remove from Favorites
+  | -
+  | Copy URL
+  | Copy Share Link
+  > "Go to Album" over 1
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Various - Album", back (Back to search results)
+    0 rows
+    selected nothing
+    status "Loading album tracks..."
+    busy
+  > answers
+  GET /v1/albums/71/tracks?limit=100&offset=0
+  log Album 71 page at 0: 1 tracks
+  log Seeded metadata cache with 1 track(s), now 397
+    1 rows
+    | [c-70] | 1 | Ada | Song 1 | Lossless | 3:05
+    status "1 track"
+    not busy
+  > menu over 0
+  | Play
+  | Add to Playlist
+  | Add to Playlist with Quality
+  |   Hi-Res Lossless
+  |   Lossless
+  |   High (AAC 320)
+  |   Low (AAC 96)
+  | Queue
+  | Import as New Playlist (off)
+  | -
+  | Go to Album (off)
+  | -
+  | Add to Favorites
+  | Remove from Favorites
+  | -
+  | Copy URL
+  | Copy Share Link
+  > back
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    no trail
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [] | Bo | Dusk | Lossless | 1:00
+    | [] | Cyr | Tide | Lossless | 1:00
+    selected 1
+    status "3 tracks"
+  > "Go to Album" over -1
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Various - Album", back (Back to search results)
+    0 rows
+    selected nothing
+    status "Loading album tracks..."
+    busy
+  > answers
+  GET /v1/albums/71/tracks?limit=100&offset=0
+  log Album 71 page at 0: 1 tracks
+  log Seeded metadata cache with 1 track(s), now 397
+    1 rows
+    | [c-70] | 1 | Ada | Song 1 | Lossless | 3:05
+    status "1 track"
+    not busy
+  > back
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    no trail
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [] | Bo | Dusk | Lossless | 1:00
+    | [] | Cyr | Tide | Lossless | 1:00
+    selected 1
+    status "3 tracks"
+  > Library
+    controls Search [Library], [Favorites] Albums Playlists, Pull, Push
+    3 rows
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    status "Loading favorites..."
+    busy
+  > answers
+  GET /v1/users/1/favorites/tracks?limit=50&offset=0
+  log Got 2 favorite tracks
+  log Seeded metadata cache with 2 track(s), now 399
+    2 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    selected nothing
+    status "2 favorite tracks"
+    not busy
+  > "Go to Album" over 1
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Ada - Lamps", back (Back to favorite tracks)
+    0 rows
+    status "Loading album tracks..."
+    busy
+  > answers
+  GET /v1/albums/70/tracks?limit=100&offset=0
+  log Album 70 page at 0: 3 tracks
+  log Seeded metadata cache with 3 track(s), now 402
+    3 rows
+    | [c-70] | 1 | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | 2 | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | 3 | Ada | Song 3 | Lossless | 3:05
+    status "3 tracks"
+    not busy
+== pasted links
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "https://tidal.com/browse/track/6015?u"
+    controls [Search] Library, "https://tidal.com/browse/track/6015?u", [Tracks] Albums Artists
+  > 400 ms
+  log Opening pasted link: track=6015 album=-
+  GET /v1/tracks/6015
+    status "Opening TIDAL link..."
+    busy
+  > answers
+  GET /v1/albums/70
+  GET /v1/albums/70/tracks?limit=100&offset=0
+  log Album 70 page at 0: 20 tracks
+  log Seeded metadata cache with 20 track(s), now 422
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Ada - Lamps", back (Back to search results)
+    20 rows
+    | [c-70] | 1 | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | 2 | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | 20 | Ada | Song 20 | Lossless | 3:05
+    selected 14
+    from row 12
+    status "20 tracks"
+    not busy
+  in the list
+  > back
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    no trail
+    0 rows
+    selected nothing
+    from row 0
+    status ""
+  > type "https://listen.tidal.com/album/70/track/6002"
+    controls [Search] Library, "https://listen.tidal.com/album/70/track/6002", [Tracks] Albums Artists
+  > Enter
+  log Opening pasted link: track=6002 album=70
+    status "Opening TIDAL link..."
+    busy
+  > answers
+  GET /v1/albums/70
+  GET /v1/albums/70/tracks?limit=100&offset=0
+  log Album 70 page at 0: 20 tracks
+  log Seeded metadata cache with 20 track(s), now 422
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Ada - Lamps", back (Back to search results)
+    20 rows
+    | [c-70] | 1 | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | 2 | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | 20 | Ada | Song 20 | Lossless | 3:05
+    selected 1
+    status "20 tracks"
+    not busy
+  > type "tidal://album/70"
+    controls [Search] Library, "tidal://album/70", [Tracks] Albums Artists
+  > Enter
+  log Opening pasted link: track=- album=70
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    no trail
+    0 rows
+    selected nothing
+    status "Opening TIDAL link..."
+    busy
+  > answers
+  GET /v1/albums/70
+  GET /v1/albums/70/tracks?limit=100&offset=0
+  log Album 70 page at 0: 20 tracks
+  log Seeded metadata cache with 20 track(s), now 422
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Ada - Lamps", back (Back to search results)
+    20 rows
+    | [c-70] | 1 | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | 2 | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | 20 | Ada | Song 20 | Lossless | 3:05
+    status "20 tracks"
+    not busy
+  still typing
+  > back
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    no trail
+    0 rows
+    status ""
+  > type "https://listen.tidal.com/album/70/track/1"
+    controls [Search] Library, "https://listen.tidal.com/album/70/track/1", [Tracks] Albums Artists
+  > Enter
+  log Opening pasted link: track=1 album=70
+    status "Opening TIDAL link..."
+    busy
+  > answers
+  GET /v1/albums/70
+  GET /v1/albums/70/tracks?limit=100&offset=0
+  log Album 70 page at 0: 20 tracks
+  log Seeded metadata cache with 20 track(s), now 422
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Ada - Lamps", back (Back to search results)
+    20 rows
+    | [c-70] | 1 | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | 2 | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | 20 | Ada | Song 20 | Lossless | 3:05
+    status "20 tracks"
+    not busy
+  > type "t6099"
+    controls [Search] Library, "t6099", [Tracks] Albums Artists
+  > Enter
+  log Opening pasted link: track=6099 album=-
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    no trail
+    0 rows
+    status "Opening TIDAL link..."
+    busy
+  > answers
+  GET /v1/tracks/6099
+  log E Failed to open TIDAL link: the track has no album
+    status "Failed to open TIDAL link: the track has no album"
+    not busy
+  > type "t6098"
+    controls [Search] Library, "t6098", [Tracks] Albums Artists
+  > Enter
+  log Opening pasted link: track=6098 album=-
+    status "Opening TIDAL link..."
+    busy
+  > answers
+  GET /v1/tracks/6098
+  log E Failed to open TIDAL link: Track not found
+    status "Failed to open TIDAL link: Track not found"
+    not busy
+  > type "tidal://album/79"
+    controls [Search] Library, "tidal://album/79", [Tracks] Albums Artists
+  > Enter
+  log Opening pasted link: track=- album=79
+    status "Opening TIDAL link..."
+    busy
+  > answers
+  GET /v1/albums/79
+  log E Failed to open TIDAL link: Track not found
+    status "Failed to open TIDAL link: Track not found"
+    not busy
+  > type "https://tidal.com/browse/playlist/abc-1"
+    controls [Search] Library, "https://tidal.com/browse/playlist/abc-1", [Tracks] Albums Artists
+  > Enter
+    status "Only track and album links can be opened here"
+  > answers
+  > type "https://tidal.com/browse/mix/1"
+    controls [Search] Library, "https://tidal.com/browse/mix/1", [Tracks] Albums Artists
+  > Enter
+  > answers
+  saved: JLTidalLastSearch=https://tidal.com/browse/mix/1 JLTidalSearchType=0
+== a pasted link of the last time
+  > open
+  log Opening pasted link: track=- album=70
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls [Search] Library, "tidal://album/70", Tracks [Albums] Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Opening TIDAL link..."
+    busy
+  > type "tidal://album/70"
+  > click elsewhere
+  log Opening pasted link: track=- album=70
+  > answers
+  GET /v1/albums/70
+  GET /v1/albums/70
+  GET /v1/albums/70/tracks?limit=100&offset=0
+  log Album 70 page at 0: 3 tracks
+  log Seeded metadata cache with 3 track(s), now 422
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Ada - Lamps", back (Back to search results)
+    3 rows
+    | [c-70] | 1 | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | 2 | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | 3 | Ada | Song 3 | Lossless | 3:05
+    status "3 tracks"
+    not busy
+  > back
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    no trail
+    0 rows
+    status ""
+== tracks to a playlist
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: lamp (type=0)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 425
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [c-70] | Bo | Dusk | Lossless | 62:05
+    | [c-70] | Cyr | Tide | Lossless | 0:59
+    status "3 tracks"
+    not busy
+  > double click 1
+  log Double-clicked track: t702
+  import t702, flags 5
+    status "Adding track to playlist..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 1: t702, selected
+  play row 1 of "Mine"
+  > select 0,2
+    selected 0,2
+  > menu over 0
+  | Play
+  | Add to Playlist
+  | Add to Playlist with Quality
+  |   Hi-Res Lossless
+  |   Lossless
+  |   High (AAC 320)
+  |   Low (AAC 96)
+  | Queue
+  | Import as New Playlist (off)
+  | -
+  | Go to Album
+  | -
+  | Add to Favorites
+  | Remove from Favorites
+  | -
+  | Copy URL
+  | Copy Share Link
+  > "Add to Playlist" over 0
+  import t701 t703, flags 5
+    status "Adding 2 tracks to playlist..."
+  > "Add to Playlist" over 1
+  import t702, flags 5
+    status "Adding 1 track to playlist..."
+  > "Play" over -1
+  import t701, flags 5
+    status "Adding track to playlist..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 2: t701 t703, selected
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 2: t702, selected
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 2: t701, selected
+  play row 2 of "Mine"
+  > "Hi-Res Lossless" over 2
+  import t701?q=HI_RES_LOSSLESS t703?q=HI_RES_LOSSLESS, flags 5
+    status "Adding 2 tracks to playlist..."
+  > "Lossless" over 2
+  import t701?q=LOSSLESS t703?q=LOSSLESS, flags 5
+  > "High (AAC 320)" over 2
+  import t701?q=HIGH t703?q=HIGH, flags 5
+  > "Low (AAC 96)" over 2
+  import t701?q=LOW t703?q=LOW, flags 5
+  > "Queue" over 0
+  import t701 t703, flags 5
+    status "Queueing 2 tracks..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 6: t701 t703, selected
+  queue row 6 of "Mine"
+  queue row 7 of "Mine"
+  > "Queue" over 1
+  import t702, flags 5
+    status "Queueing 1 track..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 8: t702, selected
+  queue row 8 of "Mine"
+== copies and favorites
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: lamp (type=0)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 428
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [c-70] | Bo | Dusk | Lossless | 62:05
+    | [c-70] | Cyr | Tide | Lossless | 0:59
+    status "3 tracks"
+    not busy
+  > select 0,2
+    selected 0,2
+  > "Copy URL" over 0
+    status "Copied 2 URLs to clipboard"
+    copied "t711 t713"
+  > "Copy URL" over 1
+    status "Copied 1 URL to clipboard"
+    copied "t712"
+  > "Copy Share Link" over 2
+    status "Copied 2 share links to clipboard"
+    copied "https://tidal.com/browse/track/711 https://tidal.com/browse/track/713"
+  > "Copy Share Link" over 1
+    status "Copied 1 share link to clipboard"
+    copied "https://tidal.com/browse/track/712"
+  > "Add to Favorites" over 0
+    status "Added 2 tracks to favorites"
+  > answers
+  POST /v1/users/1/favorites/tracks trackIds=711
+  POST /v1/users/1/favorites/tracks trackIds=713
+  log E Failed to add favorite: Track not found
+  log Added track 713 to favorites
+  > "Remove from Favorites" over 1
+    status "Removed 1 track from favorites"
+  > answers
+  DELETE /v1/users/1/favorites/tracks/712
+  log E Failed to remove favorite: Track not found
+  > 1000 ms
+  > Library
+    controls Search [Library], [Favorites] Albums Playlists, Pull, Push
+    3 rows
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    status "Loading favorites..."
+    busy
+  > answers
+  GET /v1/users/1/favorites/tracks?limit=50&offset=0
+  log Got 3 favorite tracks
+  log Seeded metadata cache with 3 track(s), now 431
+    3 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 3 | Lossless | 3:05
+    selected nothing
+    status "3 favorite tracks"
+    not busy
+  > "Remove from Favorites" over 1
+    status "Removed 1 track from favorites"
+  > answers
+  DELETE /v1/users/1/favorites/tracks/715
+  log Removed track 715 from favorites
+  > 400 ms
+  GET /v1/users/1/favorites/tracks?limit=50&offset=0
+    3 rows
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    | (none) | (none) | (none) | (none) | (none)
+    status "Loading favorites..."
+    busy
+  > 200 ms
+  > answers
+  log Got 3 favorite tracks
+  log Seeded metadata cache with 3 track(s), now 431
+    3 rows
+    | [c-70] | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | Ada | Song 3 | Lossless | 3:05
+    status "3 favorite tracks"
+    not busy
+== albums to a playlist
+  > open
+  log Searching Tidal for: lamp (type=1)
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls [Search] Library, "lamp", Tracks [Albums] Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=ALBUMS&limit=50&offset=0
+    4 rows
+    | [c-80] | Ada | Lamps |  | 2 | 
+    | [c-81] |  | Harbour |  | 2 | 
+    | [c-82] | Ada | Gone |  | 2 | 
+    | [c-83] | Ada | Empty |  | 2 | 
+    status "4 albums"
+    not busy
+  > menu over 0
+  | Play
+  | Add to Playlist
+  | Add to Playlist with Quality
+  |   Hi-Res Lossless
+  |   Lossless
+  |   High (AAC 320)
+  |   Low (AAC 96)
+  | Queue
+  | Import as New Playlist
+  | -
+  | Go to Album (off)
+  | -
+  | Add to Favorites (off)
+  | Remove from Favorites (off)
+  | -
+  | Copy URL (off)
+  | Copy Share Link (off)
+  > "Play" over 0
+    status "Loading album tracks..."
+  > answers
+  GET /v1/albums/80/tracks?limit=100&offset=0
+  log Album 80 page at 0: 2 tracks
+  import t8001 t8002, flags 5
+    status "Adding 2 tracks from "Lamps"..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 0: t8001 t8002, selected
+  play row 0 of "Mine"
+  > "Play" over 1
+    status "Loading album tracks..."
+  > answers
+  GET /v1/albums/81/tracks?limit=100&offset=0
+  log Album 81 page at 0: 1 tracks
+  import t8101, flags 5
+    status "Adding 1 tracks from "Harbour"..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 2: t8101, selected
+  play row 2 of "Mine"
+  > "Add to Playlist" over 0
+    status "Loading album tracks..."
+  > answers
+  GET /v1/albums/80/tracks?limit=100&offset=0
+  log Album 80 page at 0: 2 tracks
+  import t8001 t8002, flags 5
+    status "Adding 2 tracks from "Lamps"..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 3: t8001 t8002, selected
+  > "Add to Playlist" over 1
+    status "Loading album tracks..."
+  > answers
+  GET /v1/albums/81/tracks?limit=100&offset=0
+  log Album 81 page at 0: 1 tracks
+  import t8101, flags 5
+    status "Adding 1 tracks from "Harbour"..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 5: t8101, selected
+  > "Lossless" over 0
+    status "Loading album tracks..."
+  > answers
+  GET /v1/albums/80/tracks?limit=100&offset=0
+  log Album 80 page at 0: 2 tracks
+  import t8001?q=LOSSLESS t8002?q=LOSSLESS, flags 5
+    status "Adding 2 tracks from "Lamps"..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 6: t8001?q=LOSSLESS t8002?q=LOSSLESS, selected
+  > "Lossless" over 1
+    status "Loading album tracks..."
+  > answers
+  GET /v1/albums/81/tracks?limit=100&offset=0
+  log Album 81 page at 0: 1 tracks
+  import t8101?q=LOSSLESS, flags 5
+    status "Adding 1 tracks from "Harbour"..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 8: t8101?q=LOSSLESS, selected
+  > "Queue" over 0
+    status "Loading album tracks for queue..."
+  > answers
+  GET /v1/albums/80/tracks?limit=100&offset=0
+  log Album 80 page at 0: 2 tracks
+  import t8001 t8002, flags 5
+    status "Queueing 2 tracks..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 9: t8001 t8002, selected
+  queue row 9 of "Mine"
+  queue row 10 of "Mine"
+  > "Queue" over 1
+    status "Loading album tracks for queue..."
+  > answers
+  GET /v1/albums/81/tracks?limit=100&offset=0
+  log Album 81 page at 0: 1 tracks
+  import t8101, flags 5
+    status "Queueing 1 track..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 11: t8101, selected
+  queue row 11 of "Mine"
+  > "Import as New Playlist" over 0
+    status "Importing "Lamps"..."
+  > answers
+  GET /v1/albums/80/tracks?limit=100&offset=0
+  log Album 80 page at 0: 2 tracks
+  create "Ada - Lamps" at 1
+  active: "Ada - Lamps"
+  import t8001 t8002, flags 5
+    status "Created playlist "Ada - Lamps" with 2 tracks"
+  > imported
+  undo point of "Ada - Lamps"
+  insert into "Ada - Lamps" at 0: t8001 t8002, selected
+  > "Import as New Playlist" over 1
+    status "Importing "Harbour"..."
+  > answers
+  GET /v1/albums/81/tracks?limit=100&offset=0
+  log Album 81 page at 0: 1 tracks
+  create "Unknown - Harbour" at 2
+  active: "Unknown - Harbour"
+  import t8101, flags 5
+    status "Created playlist "Unknown - Harbour" with 1 tracks"
+  > imported
+  undo point of "Unknown - Harbour"
+  insert into "Unknown - Harbour" at 0: t8101, selected
+  > "Play" over 2
+    status "Loading album tracks..."
+  > answers
+  GET /v1/albums/82/tracks?limit=100&offset=0
+    status "Failed to load album tracks"
+  > "Play" over 3
+    status "Loading album tracks..."
+  > answers
+  GET /v1/albums/83/tracks?limit=100&offset=0
+  log Album 83 page at 0: 0 tracks
+    status "Failed to load album tracks"
+  > "Queue" over 2
+    status "Loading album tracks for queue..."
+  > answers
+  GET /v1/albums/82/tracks?limit=100&offset=0
+    status "Failed to load album tracks"
+  > "Queue" over 3
+    status "Loading album tracks for queue..."
+  > answers
+  GET /v1/albums/83/tracks?limit=100&offset=0
+  log Album 83 page at 0: 0 tracks
+    status "Failed to load album tracks"
+  > "Import as New Playlist" over 2
+    status "Importing "Gone"..."
+  > answers
+  GET /v1/albums/82/tracks?limit=100&offset=0
+    status "Failed: Track not found"
+  > "Import as New Playlist" over 3
+    status "Importing "Empty"..."
+  > answers
+  GET /v1/albums/83/tracks?limit=100&offset=0
+  log Album 83 page at 0: 0 tracks
+    status "Album has no tracks"
+  > select 0,1
+    selected 0,1
+  > answers
+  GET /v1/albums/80/tracks?limit=100&offset=0
+  GET /v1/albums/81/tracks?limit=100&offset=0
+  log Album 80 page at 0: 2 tracks
+  log Seeded metadata cache with 2 track(s), now 433
+  log Album 81 page at 0: 1 tracks
+  log Seeded metadata cache with 1 track(s), now 434
+  > "Add to Playlist" over -1
+    status "Loading album tracks..."
+  > answers
+  GET /v1/albums/81/tracks?limit=100&offset=0
+  log Album 81 page at 0: 1 tracks
+  import t8101, flags 5
+    status "Adding 1 tracks from "Harbour"..."
+== playlists to a playlist
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > Library
+    controls Search [Library], [Favorites] Albums Playlists, Pull, Push
+    status "Loading favorites..."
+    busy
+  > answers
+  GET /v1/users/1/favorites/tracks?limit=50&offset=0
+  log Got 0 favorite tracks
+    status "0 favorite tracks"
+    not busy
+  > Playlists
+    columns art "" 40/40/40, playlisttitle "Playlist" 250/100, playlisttracks "Tracks" 50/40/60
+    controls Search [Library], Favorites Albums [Playlists], Pull, Push
+    status "Loading playlists..."
+    busy
+  > answers
+  GET /v1/users/1/playlists?limit=50&offset=0
+  log Got 4 playlists
+    4 rows
+    | [s-v-1] | Morning | 2
+    | [s-v-2] | Evening | 0
+    | [s-v-3] | Night | 7
+    | [s-v-4] | Gone | 1
+    status "4 playlists"
+    not busy
+  > "Play" over 0
+    status "Loading "Morning"..."
+  > answers
+  GET /v1/playlists/v-1/tracks?limit=200&offset=0
+  log Playlist v-1 page at 0: 2 tracks
+  log Seeded metadata cache with 2 track(s), now 436
+  import t9001 t9002, flags 5
+    status "Adding 2 tracks from "Morning"..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 0: t9001 t9002, selected
+  play row 0 of "Mine"
+  > "Add to Playlist" over 0
+    status "Loading "Morning"..."
+  > answers
+  GET /v1/playlists/v-1/tracks?limit=200&offset=0
+  log Playlist v-1 page at 0: 2 tracks
+  log Seeded metadata cache with 2 track(s), now 436
+  import t9001 t9002, flags 5
+    status "Adding 2 tracks from "Morning"..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 2: t9001 t9002, selected
+  > "High (AAC 320)" over 0
+    status "Loading "Morning"..."
+  > answers
+  GET /v1/playlists/v-1/tracks?limit=200&offset=0
+  log Playlist v-1 page at 0: 2 tracks
+  log Seeded metadata cache with 2 track(s), now 436
+  import t9001?q=HIGH t9002?q=HIGH, flags 5
+    status "Adding 2 tracks from "Morning"..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 4: t9001?q=HIGH t9002?q=HIGH, selected
+  > "Queue" over 0
+    status "Loading "Morning"..."
+  > answers
+  GET /v1/playlists/v-1/tracks?limit=200&offset=0
+  log Playlist v-1 page at 0: 2 tracks
+  log Seeded metadata cache with 2 track(s), now 436
+  import t9001 t9002, flags 5
+    status "Queueing 2 tracks..."
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 6: t9001 t9002, selected
+  queue row 6 of "Mine"
+  queue row 7 of "Mine"
+  > "Import as New Playlist" over 0
+    status "Importing "Morning"..."
+  > answers
+  GET /v1/playlists/v-1/tracks?limit=200&offset=0
+  log Playlist v-1 page at 0: 2 tracks
+  create "Morning" at 1
+  active: "Morning"
+  import t9001 t9002, flags 5
+    status "Created playlist "Morning" with 2 tracks"
+  > imported
+  undo point of "Morning"
+  insert into "Morning" at 0: t9001 t9002, selected
+  > "Add to Playlist" over 1
+    status "Loading "Evening"..."
+  > answers
+  GET /v1/playlists/v-2/tracks?limit=200&offset=0
+  log Playlist v-2 page at 0: 0 tracks
+    status "Playlist is empty"
+  > "Add to Playlist" over 2
+    status "Loading "Night"..."
+  > answers
+  GET /v1/playlists/v-3/tracks?limit=200&offset=0
+  log Playlist v-3 page at 0: 0 tracks
+  log E Playlist v-3 ("Night") lists 7 tracks but TIDAL returned none
+    status "TIDAL returned no tracks (the playlist lists 7)"
+  > "Add to Playlist" over 3
+    status "Loading "Gone"..."
+  > answers
+  GET /v1/playlists/v-4/tracks?limit=200&offset=0
+    status "Failed to load playlist: Track not found"
+  > "Import as New Playlist" over 1
+    status "Importing "Evening"..."
+  > answers
+  GET /v1/playlists/v-2/tracks?limit=200&offset=0
+  log Playlist v-2 page at 0: 0 tracks
+    status "Playlist is empty"
+  > "Import as New Playlist" over 2
+    status "Importing "Night"..."
+  > answers
+  GET /v1/playlists/v-3/tracks?limit=200&offset=0
+  log Playlist v-3 page at 0: 0 tracks
+  log E Playlist v-3 ("Night") lists 7 tracks but TIDAL returned none
+    status "TIDAL returned no tracks (the playlist lists 7)"
+  > "Import as New Playlist" over 3
+    status "Importing "Gone"..."
+  > answers
+  GET /v1/playlists/v-4/tracks?limit=200&offset=0
+    status "Failed: Track not found"
+== which playlist
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: lamp (type=0)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 439
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [c-70] | Bo | Dusk | Lossless | 62:05
+    | [c-70] | Cyr | Tide | Lossless | 0:59
+    status "3 tracks"
+    not busy
+  > double click 0
+  log Double-clicked track: t721
+  create "Tidal" at 0
+  active: "Tidal"
+  import t721, flags 5
+    status "Adding track to playlist..."
+  > imported
+  undo point of "Tidal"
+  insert into "Tidal" at 0: t721, selected
+  play row 0 of "Tidal"
+  > double click 0
+  log Double-clicked track: t721
+  log Active playlist does not accept added items; using a Tidal playlist instead
+  active: "Tidal"
+  import t721, flags 5
+  > imported
+  undo point of "Tidal"
+  insert into "Tidal" at 1: t721, selected
+  play row 1 of "Tidal"
+  > double click 0
+  log Double-clicked track: t721
+  log Active playlist does not accept added items; using a Tidal playlist instead
+  create "Tidal" at 2
+  active: "Tidal"
+  import t721, flags 5
+  > imported
+  undo point of "Tidal"
+  insert into "Tidal" at 0: t721, selected
+  play row 0 of "Tidal"
+  > double click 0
+  log Double-clicked track: t721
+  import t721, flags 5
+  > imported
+  undo point of "Kept"
+  insert into "Kept" at 1: t721, selected
+  play row 1 of "Kept"
+== imports that end otherwise
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: lamp (type=0)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 442
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [c-70] | Bo | Dusk | Lossless | 62:05
+    | [c-70] | Cyr | Tide | Lossless | 0:59
+    status "3 tracks"
+    not busy
+  > "Add to Playlist" over 0
+  import t731, flags 5
+    status "Adding 1 track to playlist..."
+  > imported nothing
+  > "Add to Playlist" over 0
+  import t731, flags 5
+  > imported nothing
+  > "Add to Playlist" over 0
+  import t731, flags 5
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 1: t731, selected
+  > "Add to Playlist" over 0
+  import t731, flags 5
+  > imported
+  undo point of "Mine"
+  insert into "Mine" at 2: t731, selected
+  > "Add to Playlist" over 0
+  import t731, flags 5
+  > imported
+  log E Import: target playlist no longer exists, tracks dropped
+  > "Add to Playlist" over 0
+  import t731, flags 5
+  > imported
+  undo point of "New"
+  insert into "New" at 0: t731, selected: refused
+  log E Playlist refused the insert (locked or autoplaylist); nothing was added
+  > "Add to Playlist" over 0
+  import t731, flags 5
+  > imported
+  undo point of "Old"
+  insert into "Old" at 0: t731, selected
+  > "Add to Playlist" over 0
+  import t731, flags 5
+  > imported
+  log E Import: target playlist no longer exists, tracks dropped
+== the panel closed meanwhile
+  > open
+  log Searching Tidal for: lamp (type=1)
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls [Search] Library, "lamp", Tracks [Albums] Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=ALBUMS&limit=50&offset=0
+    2 rows
+    | [c-84] | Ada | Lamps |  | 2 | 
+    | [c-85] | Ada | Harbour |  | 2 | 
+    status "2 albums"
+    not busy
+  > "Play" over 0
+    status "Loading album tracks..."
+  > "Import as New Playlist" over 1
+    status "Importing "Harbour"..."
+  > "Queue" over 1
+    status "Loading album tracks for queue..."
+  > close
+  GET /v1/albums/84/tracks?limit=100&offset=0
+  GET /v1/albums/85/tracks?limit=100&offset=0
+  GET /v1/albums/85/tracks?limit=100&offset=0
+  > answer
+  log Album 84 page at 0: 2 tracks
+  import t8401 t8402, flags 5
+  > answer
+  log Album 85 page at 0: 1 tracks
+  create "Ada - Harbour" at 1
+  active: "Ada - Harbour"
+  import t8501, flags 5
+  > answer
+  log Album 85 page at 0: 1 tracks
+  import t8501, flags 5
+  undo point of "Mine"
+  insert into "Mine" at 0: t8401 t8402, selected
+  play row 0 of "Mine"
+  undo point of "Ada - Harbour"
+  insert into "Ada - Harbour" at 0: t8501, selected
+  undo point of "Ada - Harbour"
+  insert into "Ada - Harbour" at 0: t8501, selected
+  queue row 0 of "Ada - Harbour"
+== closed while it loads
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: lamp (type=0)
+    status "Searching for "lamp"..."
+    busy
+  > close
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 445
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > close
+  log Searching Tidal for: lamp (type=0)
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+== dragged tracks
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: lamp (type=0)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 448
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [c-70] | Bo | Dusk | Lossless | 62:05
+    | [c-70] | Cyr | Tide | Lossless | 0:59
+    status "3 tracks"
+    not busy
+  > drag 1
+  log Drag: pasteboardWriterForRow:1 called (showingTracks=1, trackCount=3)
+  log Drag: row 1 -> t752 (archive=ok, urlSet=yes)
+  * com.foobar2000.tidal.browser.rows = tidal: t752; public.url = t752; public.utf8-plain-text = t752
+  > select 0,2
+    selected 0,2
+  > drag 0,2
+  log Drag: pasteboardWriterForRow:0 called (showingTracks=1, trackCount=3)
+  log Drag: row 0 -> t751 (archive=ok, urlSet=yes)
+  log Drag: pasteboardWriterForRow:2 called (showingTracks=1, trackCount=3)
+  log Drag: row 2 -> t753 (archive=ok, urlSet=yes)
+  * com.foobar2000.tidal.browser.rows = tidal: t751 t753; public.url = t751; public.utf8-plain-text = t751 t753
+  * com.foobar2000.tidal.browser.rows = tidal: t751 t753; public.url = t753; public.utf8-plain-text = t751 t753
+  > drag 1
+  log Drag: pasteboardWriterForRow:1 called (showingTracks=1, trackCount=3)
+  log Drag: row 1 -> t752 (archive=ok, urlSet=yes)
+  * com.foobar2000.tidal.browser.rows = tidal: t752; public.url = t752; public.utf8-plain-text = t752
+== dragged albums
+  > open
+  log Searching Tidal for: lamp (type=1)
+    columns art "" 40/40/40, albumartist "Artist" 150/80, albumtitle "Album" 200/100, albumyear "Year" 50/40/60, albumtracks "Tracks" 50/40/60, albumquality "Quality" 60/50/80
+    controls [Search] Library, "lamp", Tracks [Albums] Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=ALBUMS&limit=50&offset=0
+    30 rows
+    | [c-860] | Ada | Album 1 |  | 2 | 
+    | [c-861] | Ada | Album 2 |  | 2 | 
+    | [c-889] | Ada | Album 30 |  | 2 | 
+    status "30 albums"
+    not busy
+  > select 0,1
+    selected 0,1
+  > answers
+  GET /v1/albums/860/tracks?limit=100&offset=0
+  GET /v1/albums/861/tracks?limit=100&offset=0
+  log Album 860 page at 0: 2 tracks
+  log Seeded metadata cache with 2 track(s), now 450
+  log Album 861 page at 0: 1 tracks
+  log Seeded metadata cache with 1 track(s), now 451
+  > drag 0,1
+  log Drag: pasteboardWriterForRow:0 called (showingTracks=0, trackCount=0)
+  log Drag: pasteboardWriterForRow:1 called (showingTracks=0, trackCount=0)
+  log Drag: 2 album(s) -> 3 track(s)
+  * com.foobar2000.tidal.browser.album-id = 860; com.foobar2000.tidal.browser.rows = tidal: t86001 t86002 t86101; public.url = tidal://album/860; public.utf8-plain-text = tidal://album/860 tidal://album/861
+  * com.foobar2000.tidal.browser.album-id = 861; com.foobar2000.tidal.browser.rows = tidal: t86001 t86002 t86101; public.url = tidal://album/861; public.utf8-plain-text = tidal://album/860 tidal://album/861
+  > drag 1
+  log Drag: pasteboardWriterForRow:1 called (showingTracks=0, trackCount=0)
+  log Drag: 1 album(s) -> 1 track(s)
+  * com.foobar2000.tidal.browser.album-id = 861; com.foobar2000.tidal.browser.rows = tidal: t86101; public.url = tidal://album/861; public.utf8-plain-text = tidal://album/861
+  > select 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29
+    selected 30 rows
+  > answers
+  GET /v1/albums/862/tracks?limit=100&offset=0
+  GET /v1/albums/863/tracks?limit=100&offset=0
+  log Album 862 track list not fetched: Track not found
+  GET /v1/albums/864/tracks?limit=100&offset=0
+  log Album 863 track list not fetched: Track not found
+  GET /v1/albums/865/tracks?limit=100&offset=0
+  log Album 864 track list not fetched: Track not found
+  GET /v1/albums/866/tracks?limit=100&offset=0
+  log Album 865 track list not fetched: Track not found
+  GET /v1/albums/867/tracks?limit=100&offset=0
+  log Album 866 track list not fetched: Track not found
+  GET /v1/albums/868/tracks?limit=100&offset=0
+  log Album 867 track list not fetched: Track not found
+  GET /v1/albums/869/tracks?limit=100&offset=0
+  log Album 868 track list not fetched: Track not found
+  GET /v1/albums/870/tracks?limit=100&offset=0
+  log Album 869 track list not fetched: Track not found
+  GET /v1/albums/871/tracks?limit=100&offset=0
+  log Album 870 track list not fetched: Track not found
+  GET /v1/albums/872/tracks?limit=100&offset=0
+  log Album 871 track list not fetched: Track not found
+  GET /v1/albums/873/tracks?limit=100&offset=0
+  log Album 872 track list not fetched: Track not found
+  GET /v1/albums/874/tracks?limit=100&offset=0
+  log Album 873 track list not fetched: Track not found
+  GET /v1/albums/875/tracks?limit=100&offset=0
+  log Album 874 track list not fetched: Track not found
+  GET /v1/albums/876/tracks?limit=100&offset=0
+  log Album 875 track list not fetched: Track not found
+  GET /v1/albums/877/tracks?limit=100&offset=0
+  log Album 876 track list not fetched: Track not found
+  GET /v1/albums/878/tracks?limit=100&offset=0
+  log Album 877 track list not fetched: Track not found
+  GET /v1/albums/879/tracks?limit=100&offset=0
+  log Album 878 track list not fetched: Track not found
+  GET /v1/albums/880/tracks?limit=100&offset=0
+  log Album 879 track list not fetched: Track not found
+  GET /v1/albums/881/tracks?limit=100&offset=0
+  log Album 880 track list not fetched: Track not found
+  GET /v1/albums/882/tracks?limit=100&offset=0
+  log Album 881 track list not fetched: Track not found
+  GET /v1/albums/883/tracks?limit=100&offset=0
+  log Album 882 track list not fetched: Track not found
+  GET /v1/albums/884/tracks?limit=100&offset=0
+  log Album 883 track list not fetched: Track not found
+  log Album 884 track list not fetched: Track not found
+== nothing else is dragged
+  > open
+  log Searching Tidal for: ada (type=2)
+    columns art "" 40/40/40, artistname "Artist" 300/100
+    controls [Search] Library, "ada", Tracks Albums [Artists]
+    0 rows
+    selected nothing
+    from row 0
+    status "Searching for "ada"..."
+    busy
+  > answers
+  GET /v1/search?query=ada&types=ARTISTS&limit=50&offset=0
+    1 rows
+    | [p-9] | Ada
+    status "1 artist"
+    not busy
+  > drag 0
+  log Drag: pasteboardWriterForRow:0 called (showingTracks=0, trackCount=0)
+  log Drag: rejected - not showing tracks or albums
+  * nothing
+== sync
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > Library
+    controls Search [Library], [Favorites] Albums Playlists, Pull, Push
+    status "Loading favorites..."
+    busy
+  > answers
+  GET /v1/users/1/favorites/tracks?limit=50&offset=0
+  log Got 0 favorite tracks
+    status "0 favorite tracks"
+    not busy
+  > Push
+  log PlaylistSync: previewing push to Tidal
+    status "Checking local playlists..."
+    busy
+    no Pull and Push
+  > Pull
+  > answers
+  GET /v1/users/1/playlists?limit=50&offset=0
+  log Got 0 playlists
+  log PlaylistSync: push preview - No changes
+    status "Nothing to push"
+    not busy
+    Pull and Push
+  > Pull
+  log PlaylistSync: previewing pull from Tidal
+    status "Checking TIDAL playlists..."
+    busy
+    no Pull and Push
+  > answers
+  GET /v1/users/1/playlists?limit=50&offset=0
+  GET /v2/my-collection/playlists/folders?folderId=root&includeOnly=FOLDER&limit=50
+  log Got 0 playlists
+  GET /v1/users/1/favorites/tracks?limit=200&offset=0
+  log Got 0 top-level playlist folders in 1 request(s)
+  GET /v1/users/1/favorites/albums?limit=100&offset=0
+  log Got 0 favorite tracks
+  log Got 0 favorite albums
+  log PlaylistSync: preview complete - 1 new
+  question Pull from TIDAL
+    status "Sync cancelled"
+    not busy
+    Pull and Push
+  > Pull
+  log PlaylistSync: previewing pull from Tidal
+    status "Checking TIDAL playlists..."
+    busy
+    no Pull and Push
+    controls [Search] Library, "", [Tracks] Albums Artists
+    status "Signed in as ada@example.com"
+    not busy
+  > answers
+  GET /v1/users/1/playlists?limit=50&offset=0
+  GET /v2/my-collection/playlists/folders?folderId=root&includeOnly=FOLDER&limit=50
+  log Got 0 playlists
+  GET /v1/users/1/favorites/tracks?limit=200&offset=0
+  log Got 0 top-level playlist folders in 1 request(s)
+  GET /v1/users/1/favorites/albums?limit=100&offset=0
+  log Got 0 favorite tracks
+  log Got 0 favorite albums
+  log PlaylistSync: preview complete - 1 new
+  question Pull from TIDAL
+    Pull and Push

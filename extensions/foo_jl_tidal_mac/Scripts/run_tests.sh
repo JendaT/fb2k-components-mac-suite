@@ -165,6 +165,26 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/prefs_tests"
 
+# The browser panel, over the SDK's playlists. The network and the sign-in are the test's.
+echo "==> Compiling unit tests (Browser)..."
+core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+    "$PROJECT_DIR/Tests/BrowserTests.mm" \
+    "$PROJECT_DIR"/src/UI/{TidalAlbumArtCache,TidalBrowserController}.mm \
+    "$PROJECT_DIR"/src/Services/{TidalAlbumTrackStore,TidalSearchService,TidalStreamResolver}.mm \
+    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalPlaylistHost,TidalPlaylistLock,TidalSources,TidalSync,TidalTrackInfo}.cpp \
+    "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
+    "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
+    -o "$TEST_BUILD_DIR/browser_tests"
+
+echo "==> Compiling unit tests (ArtCache)..."
+core_cxx "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/ArtCacheTests.mm" \
+    "$PROJECT_DIR/src/UI/TidalAlbumArtCache.mm" \
+    "$CORE_DIR/fb2k/TidalConfig.cpp" \
+    "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
+    "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
+    -o "$TEST_BUILD_DIR/art_cache_tests"
+
 echo "==> Compiling unit tests (Bridge)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/BridgeTests.mm" \
@@ -217,6 +237,8 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/download_panel_tests"
 "$TEST_BUILD_DIR/lookup_tests"
 "$TEST_BUILD_DIR/prefs_tests"
+"$TEST_BUILD_DIR/browser_tests"
+"$TEST_BUILD_DIR/art_cache_tests"
 
 core_tests_build
 core_tests_run
