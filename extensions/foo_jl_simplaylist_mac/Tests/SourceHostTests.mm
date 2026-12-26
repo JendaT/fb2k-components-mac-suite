@@ -325,7 +325,7 @@ void stopLocalSearchForQuit() { note("Local stopped"); }
 
 namespace simplaylist {
 bool browsingOn() { return g_browsing; }
-bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set, std::optional<ShowHold> &hold) {
+bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set, ShowBy, std::optional<ShowHold> &hold) {
     g_shownList = &tracks;
     note("Browser gets " + names(tracks) + " " + showText(show) + (set ? " hashed" : ""));
     if (g_routerRefuses) return false;

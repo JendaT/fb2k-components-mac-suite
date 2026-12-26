@@ -25,6 +25,7 @@ static void testHub() {
         {Notice::Kind::Art, @"SimPlaylistArtChanged"},
         {Notice::Kind::Browsing, @"SimPlaylistBrowsingChanged"},
         {Notice::Kind::BrowserKind, @"SimPlaylistBrowserKindChanged"},
+        {Notice::Kind::BrowserBack, @"SimPlaylistBrowserWentBack"},
     };
     __block NSMutableArray<NSNotification *> *posted = [NSMutableArray array];
     std::vector<Notice> heard;

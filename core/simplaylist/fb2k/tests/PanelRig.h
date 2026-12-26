@@ -101,6 +101,9 @@ struct Router final : BrowsingRouter {
     std::optional<size_t> browser, nowPlaying;
     std::map<size_t, router::Origin> origins;
     Lines asked;
+    bool writes = false;                     // a Show and a Back put their tracks into the Browser, as the real one's do
+    bool locked = false;
+    uint64_t generation = 100;
     std::optional<size_t> &at(router::Role role) { return role == router::Role::Browser ? browser : nowPlaying; }
     void start() override {}
     void stop() override {}
@@ -119,8 +122,28 @@ struct Router final : BrowsingRouter {
         const auto found = origins.find(playlist);
         return found == origins.end() ? std::nullopt : std::optional(found->second);
     }
-    router::Result show(const metadb_handle_list &tracks, const router::Origin &) override {
+    router::Result show(const metadb_handle_list &tracks, const router::Origin &origin) override {
         asked.push_back("show " + std::to_string(tracks.get_count()));
+        router::Origin written = origin;
+        written.gen = ++generation;
+        return write(tracks, std::move(written));
+    }
+    router::Result restore(const metadb_handle_list &tracks, const router::Origin &origin) override {
+        asked.push_back("restore " + std::to_string(tracks.get_count()));
+        return write(tracks, origin);
+    }
+    router::Result write(const metadb_handle_list &tracks, router::Origin origin) {
+        if (locked) return router::Result::Locked;
+        if (!writes) return router::Result::Done;
+        Playlist &list = playlists().at(browser.value());
+        for (const size_t count : {size_t(0), (size_t)tracks.get_count()}) {   // cleared first: each is told
+            list.items.clear();
+            for (size_t i = 0; i < count; i++) list.items.push_back(tracks[i]);
+            list.selected.assign(count, false);
+            list.focus = SIZE_MAX;
+            if (changed()) changed()();
+        }
+        origins[*browser] = std::move(origin);
         return router::Result::Done;
     }
     router::Result play(const metadb_handle_list &, size_t, const router::Origin &, router::Context) override { return router::Result::Refused; }
@@ -249,7 +272,8 @@ struct Rig {
     columns::Store columnStore{{columnConfig(), [] { return columns::Provided{}; }, runGuarded, [] { return std::string("NEW"); }}};
     Router router;
     NoTrace trace;
-    BrowsingVerbs browsing{{router, layouts, "test", [] { return int64_t(0); }, [](const PlaylistRef &, std::string_view) {}, trace}};
+    BrowsingVerbs browsing{{router, layouts, "test", [] { return int64_t(0); }, [](const PlaylistRef &, std::string_view) {}, trace,
+                            clock, [this] { notices.post({.kind = Notice::Kind::BrowserBack}); }}};
     SortJobs sorts{*executor, gate, runGuarded};
     OpenPanels panels{[] { return playlistRefAt(active()); }};
     Parts callbackParts;

@@ -145,7 +145,8 @@ PANEL_SOURCES=(
     src/UI/SimPlaylistPanelWindow.mm src/UI/SimPlaylistPanels.mm src/UI/SimPlaylistRoleBand.mm
     src/UI/SimPlaylistStatusPill.mm src/UI/SimPlaylistStatusPopover.mm src/UI/SimPlaylistTagField.mm
     ../../shared/mac/MacCalendar.mm ../../shared/mac/MacPrompts.mm
-    ../../core/simplaylist/fb2k/BrowsingVerbs.cpp ../../core/simplaylist/fb2k/ColumnProviders.cpp
+    ../../core/simplaylist/fb2k/BrowserPlaylist.cpp ../../core/simplaylist/fb2k/BrowsingVerbs.cpp
+    ../../core/simplaylist/fb2k/ColumnProviders.cpp
     ../../core/simplaylist/fb2k/ColumnTexts.cpp ../../core/simplaylist/fb2k/ConfigAnchorStore.cpp
     ../../core/simplaylist/fb2k/ConfigStore.cpp ../../core/simplaylist/fb2k/FindIndex.cpp
     ../../core/simplaylist/fb2k/LayoutDetection.cpp ../../core/simplaylist/fb2k/LocalCorpus.cpp

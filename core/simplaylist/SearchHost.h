@@ -52,6 +52,7 @@
 
 #pragma once
 
+#include "BrowserHistory.h"
 #include "FoundShow.h"
 #include "LocalScope.h"
 #include "SearchElementPolicy.h"
@@ -159,7 +160,8 @@ class SearchRouter {
 public:
     virtual ~SearchRouter() = default;
     virtual bool browsingOn() = 0;
-    virtual bool show(const SearchTracks &tracks, const FoundShow &show, const TrackSet *set, std::optional<ShowHold> &hold) = 0;
+    virtual bool show(const SearchTracks &tracks, const FoundShow &show, const TrackSet *set, ShowBy by,
+                      std::optional<ShowHold> &hold) = 0;
     virtual bool play(const SearchTracks &tracks, size_t start, const FoundShow &show, bool single) = 0;
     virtual bool queue(const SearchTracks &tracks) = 0;
     virtual bool holds(ShowHold &hold) = 0;

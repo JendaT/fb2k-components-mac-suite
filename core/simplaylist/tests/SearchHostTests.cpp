@@ -103,8 +103,10 @@ struct Around final : SearchSurroundings, SearchRouter {
     void turn(const std::function<void()> &body) override { turns++, body(); }
 
     bool browsingOn() override { return true; }
-    bool show(const SearchTracks &tracks, const FoundShow &show, const TrackSet *set, std::optional<ShowHold> &hold) override {
-        g_log.push_back("show " + std::to_string(tracks.count()) + " " + show.label + (set ? " hashed" : ""));
+    bool show(const SearchTracks &tracks, const FoundShow &show, const TrackSet *set, ShowBy by,
+              std::optional<ShowHold> &hold) override {
+        g_log.push_back("show " + std::to_string(tracks.count()) + " " + show.label + (set ? " hashed" : "") +
+                        (by == ShowBy::Typing ? " as typed" : ""));
         hold = ShowHold{1, tracks.count(), std::nullopt, 0, std::nullopt};
         return true;
     }
@@ -307,7 +309,12 @@ void testSettleCeiling() {
     expect({"Local resolve x", "outcome 5 "}, "more than was counted: nothing is written");
     session->settle(may, outcome());
     local->resolved(Lines(kInstantMaxHits, "/a"));
-    expect({"Local resolve x", "show 15000 x", "outcome 0 "}, "as many as the ceiling are");
+    expect({"Local resolve x", "show 15000 x as typed", "outcome 0 "}, "as many as the ceiling are");
+    rig.settings->setInt("foo_simplaylist_mac.search_engine", 0);  // else the Browser holds it
+    session->settle(may, outcome());
+    session->returnPressed(outcome());
+    local->resolved({"/a"});
+    expect({"Local resolve x", "show 1 x", "outcome 0 "}, "one that a Return took over was asked for");
 }
 
 // A source's empty handles are skipped, and its set goes with them.

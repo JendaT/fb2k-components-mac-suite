@@ -109,13 +109,21 @@ bool showTracksAt(size_t playlist, const std::vector<size_t> &positions);
 // too many for main (kInlineSetTracks), and the hold then ends at the first set change. hold gets what the Show left in the
 // Browser (S43, core/simplaylist/ShowHold.h), the generation read in this same call; none when the Browser's count isn't the tracks'.
 // Left as it was when nothing was shown.
-bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set,
+// by: Typing for Instant's settle, which the history (S52, below) may pass over.
+bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set, ShowBy by,
                std::optional<ShowHold> &hold);
 
 // Whether the Browser still holds that Show (core/simplaylist/ShowHold.h's holdsShow, which takes the mark it was answered for): two
 // property reads' worth, and after a set change that left the count equal a hash over the Browser, once. False in mode 0
 // with nothing read. Main.
 bool browserHoldsShow(ShowHold &hold);
+
+// Back in the Browser (S52, BrowsingVerbs's canGoBack, goBack and browserHold). Every Show above keeps the screen it
+// replaces, until foobar2000 quits or Browsing is turned off. A Finder open that replaces the tracks of an active Browser
+// isn't a Show and makes no entry. browserBack ends with SimPlaylistBrowserWentBackNotification. Main.
+bool canBrowserBack();
+bool browserBack();
+std::optional<ShowHold> browserHold();
 
 // What the Browser holds now, whatever the mode.
 BrowserContent browserContent();

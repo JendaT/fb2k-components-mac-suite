@@ -357,7 +357,7 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         }
         switch (use.then) {
             case ResolveUse::Then::Show:
-                if (!host.router.show(tracks, use.show, set, hold)) return {ShowOutcome::Refused, std::string()};
+                if (!host.router.show(tracks, use.show, set, use.mayWrite ? ShowBy::Typing : ShowBy::Asked, hold)) return {ShowOutcome::Refused, std::string()};
                 // A Show that left tracks out leaves no key, so asking again tries them again.
                 shownKey = message.empty() ? std::optional<ShowKey>(use.key) : std::nullopt;
                 return {ShowOutcome::Shown, std::move(message)};
