@@ -4,8 +4,9 @@
 //
 //  The service over the real loader and watcher, with the CLI, the watch
 //  streams, the lanes and the time in the test's hands: a whole session
-//  against what was recorded of it (ServiceScenario.h), and with both
-//  systems' paths what reaches the parts and when.
+//  against what was recorded of it (ServiceScenario.h), and what reaches the
+//  parts and when. The paths are the Mac's; fb2k/tests/IntakeSessionTests.cpp
+//  has a session with those of Windows.
 //
 
 #include "intake/IntakeService.h"
@@ -198,8 +199,9 @@ namespace {
 struct Running {
     World world;
     Session session{world};
-    explicit Running(Texts shareLinks = {}) {
+    explicit Running(Texts shareLinks = {}, IntakePalette colours = {}) {
         world.settings.cliPath = "/opt/intake";
+        world.settings.palette = colours;
         world.settings.shareLinks = std::move(shareLinks);
         session.onInit();
         answer(R"({"cli":"0.6.0","schema":1,"commands":["status"]})");
@@ -217,6 +219,16 @@ struct Running {
 };
 
 } // namespace
+
+TEST(coloursOfTheFirstLoad) {
+    g_context = "colours";
+    IntakePalette own;
+    own.tintProposed = 0x11223344;
+    Running t({}, own);
+    ViewScratch scratch;
+    const IntakeRowVisual *row = t.session.parts.last->visualFor("/Volumes/music/Two/a.flac", scratch);
+    CHECK(row != nullptr && row->bgTint == own.tintProposed, "the user's");
+}
 
 TEST(volumesWithoutShareLinks) {
     g_context = "volumes";
