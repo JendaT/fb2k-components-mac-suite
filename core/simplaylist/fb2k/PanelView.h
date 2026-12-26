@@ -34,6 +34,9 @@ struct PanelFrames { Rect list, header, band, findBar; bool headerShown = true, 
 // can see, and whether a saved position can be restored yet.
 struct PanelScene {
     bool inWindow = false;                                         // it has a size that counts
+    // Which window that is, only to be compared: on Windows the topmost one it lies in. In another one than before, what the
+    // user had begun ends as if the panel had left, also when it moved straight there.
+    const void* window = nullptr;
     bool windowShown = false, windowMinimised = false, windowActive = false;
     bool hidden = false;                                           // itself or anything it lies in, as a tab in the background
     bool hasArea = false;                                          // not wholly cut off by what it lies in
@@ -152,7 +155,7 @@ struct PanelView {
     virtual void lookChanged() = 0;                                // look() answers differently: every part is drawn anew
     virtual void focus(PanelPart part) = 0;                        // the find bar: its field, all of it selected
     virtual void setCursor(PanelPart part, Cursor c) = 0;
-    virtual void setToolTip(PanelPart part, std::string text, const Rect& over) = 0;   // empty text: none. The list's is asked for: listToolTip()
+    virtual void setToolTip(PanelPart part, std::string text, const Rect& over) = 0;   // empty text: none. The list's is asked for: listToolTip(). The pill's is its whole line, which may be drawn shortened; it stays set while the pill is hidden
     virtual bool openTagField(const TagFieldSpec& spec) = 0;       // with the focus, all of it selected. False: it can't have it, and there is no field
     virtual void moveTagField(const Rect& frame) = 0;
     virtual std::string tagFieldText() const = 0;                  // as typed, also while a word is being composed
@@ -190,7 +193,7 @@ struct PanelInput {
     // panelSize(), listSize() or overlayBars() isn't what it was at the last call, or at opened(). Only then: the controller
     // places things in here, which may bring one more call inside.
     virtual void resized() = 0;
-    virtual void sceneChanged() = 0;                               // or that of the window it is in: also as that becomes the active one or no longer is
+    virtual void sceneChanged() = 0;                               // or that of the window it is in: also as that becomes the active one or no longer is, and once the panel lies in another window
     virtual void focusChanged(bool focused) = 0;                   // the list's: takes and gives back the host's selection holder
     virtual void themeChanged() = 0;                               // fonts too: every measured thing is stale. Also reducesTransparency()
     // Saves, then lets go of tracks, lists and streams, also if saving throws: EventPanel's saveForQuit and stopForQuit

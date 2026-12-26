@@ -2434,4 +2434,651 @@ TEST(the_open_panels_answer_for_all_of_them) {
     CHECK(!rig.panels.any());
 }
 
+// MARK: - What reaches what
+
+// The choice of a column in the header's menu, which shows or hides it.
+void toggleColumn(Rig &rig, FakeWindow &window, const std::string &name) {
+    window.whileMenu = [&] {
+        const auto find = [&](const auto &self, const std::vector<MenuItem> &items) -> int {
+            for (const MenuItem &item : items) {
+                if (item.id >= kColumnChoiceId && item.title == name) return item.id;
+                if (const int inside = self(self, item.children)) return inside;
+            }
+            return 0;
+        };
+        window.pick = find(find, window.menuItems);
+    };
+    menuAt(rig, window, PanelPart::Header, Point{200, 5});
+    CHECK(window.pick != 0);
+    window.pick = 0;
+    window.whileMenu = nullptr;
+    rig.settle();
+}
+void clickHeader(Rig &rig, FakeWindow &window, int column) {
+    const PanelPointer p = pointer({(double)columnX(window, column), 8});
+    window.input->pressed(PanelPart::Header, p);
+    window.input->released(PanelPart::Header, p);
+    rig.settle();
+    rig.tell();
+}
+// Where a track's row is in the panel, whatever is above the list.
+double topOf(FakeWindow &window, int64_t track) {
+    const RowPaintPlan plan = window.paint();
+    const PaintRow *row = rowOf(plan, track);
+    CHECK(row != nullptr);
+    return row ? row->box.y - window.offset.y + window.frames.list.y : -10000;
+}
+void removeFirst(size_t list, size_t count) {
+    playlists()[list].items.erase(playlists()[list].items.begin(), playlists()[list].items.begin() + (ptrdiff_t)count);
+    playlists()[list].selected.erase(playlists()[list].selected.begin(), playlists()[list].selected.begin() + (ptrdiff_t)count);
+}
+
+TEST(a_file_with_several_tracks_inside_opens_no_field) {
+    for (const uint32_t inside : {1u, 3u}) {                  // a write for one would touch the tags of all
+        reset();
+        addAlbums("A", 9);
+        subsongs() = inside;
+        Editing rig;
+        rig.window = &rig.open();
+        rig.ask(1);
+        CHECK_EQ(rig.window->field.has_value(), inside == 1);
+    }
+}
+
+TEST(a_tag_that_is_not_there_has_what_the_cell_shows_as_its_placeholder) {
+    reset();
+    addAlbums("A", 9);
+    Song song;
+    song.path = "/m/A/bare.flac";
+    song.titles = {{"%title%", "Bare"}, {"%artist%", "Of the album"}, {"[%artist%]", "Of the album"}, {"album", "A 0"}};
+    song.tags = {{"TITLE", {"Bare"}}};
+    playlists()[0].items[1] = makeTrack(song);
+    Editing rig;
+    rig.window = &rig.open();
+    rig.ask(1, kArtist);
+    CHECK(rig.window->field.has_value());
+    if (!rig.window->field) return;
+    CHECK_EQ(rig.window->field->text, std::string());
+    CHECK_EQ(rig.window->field->placeholder, std::string("Of the album"));
+}
+
+TEST(playing_keeps_the_queue_only_where_the_setting_says_so) {
+    for (const bool browser : {false, true}) {
+        for (const bool keeps : {false, true}) {
+            for (const Key key : {Key::Return, Key::Space}) {
+                if (!browser && key == Key::Space) continue;  // the host's own play or pause
+                reset();
+                browserLists();
+                Rig rig;
+                if (browser) withBrowser(rig);
+                rig.settings->setBool(simplaylist_config::getFullKey(simplaylist_config::kDoubleClickPreservesQueue), keeps);
+                FakeWindow &window = browser ? rig.open({{"jl_bind", "role:browser"}}) : rig.open();
+                click(rig, window, at(window, 3));
+                t_playback_queue_item waiting;
+                waiting.m_playlist = 0;
+                waiting.m_item = 5;
+                waiting.m_handle = playlists()[0].items[5];
+                queue().push_back(waiting);
+                said();
+                rig.router.asked.clear();
+                type(rig, window, pressed(key));
+                const Lines did = said();
+                CHECK_EQ(std::ranges::count(did, std::string("play 0:3")), browser ? 0 : 1);
+                CHECK_EQ(rig.router.asked.size(), size_t(browser));
+                CHECK_EQ(std::ranges::count_if(did, [](const std::string &line) { return line.starts_with("queue "); }) > 0, keeps);
+            }
+        }
+    }
+}
+
+TEST(the_menu_is_about_the_clicked_track_and_not_the_focused_one) {
+    reset();
+    browserLists();
+    Rig rig;
+    withBrowser(rig);
+    FakeWindow &window = rig.open();
+    window.reachable = window.searchTakes = true;
+    click(rig, window, at(window, 1));
+    click(rig, window, at(window, 4), ModShift);
+    CHECK_EQ(playlists()[0].focus, size_t(4));
+    window.pick = (int)TrackCommand::GoToArtist;
+    menuAt(rig, window, PanelPart::List, at(window, 2));
+    CHECK_EQ(window.menu.host->tracks.get_count(), size_t(4));
+    CHECK_EQ(window.ways.size(), size_t(1));
+    if (!window.ways.empty()) CHECK_EQ(window.ways[0].location, std::string("file:///m/A/2.flac"));
+}
+
+TEST(a_switch_there_and_back_renews_the_commands) {
+    reset();
+    addAlbums("A", 9);
+    addAlbums("B", 6);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    active() = 1;
+    CHECK(!window.input->playlist().has_value());             // asked while the panel hasn't heard of it
+    rig.announce();
+    active() = 0;
+    rig.announce();
+    window.did.clear();
+    rig.settle();
+    CHECK(window.input->playlist() == size_t(0));
+    CHECK(window.count("commands") >= 1);
+}
+
+TEST(a_sort_that_cannot_run_beeps) {
+    for (const bool late : {false, true}) {                   // locked before the click, or while the sort was under way
+        reset();
+        addAlbums("A", 9);
+        Rig rig;
+        FakeWindow &window = rig.open();
+        if (!late) playlists()[0].lock = playlist_lock::filter_reorder;
+        const PanelPointer p = pointer({(double)columnX(window, kTitle), 8});
+        window.input->pressed(PanelPart::Header, p);
+        window.input->released(PanelPart::Header, p);
+        CHECK_EQ(window.count("beep"), late ? 0 : 1);
+        playlists()[0].lock = playlist_lock::filter_reorder;
+        rig.settle();
+        CHECK_EQ(window.count("beep"), 1);
+        CHECK_EQ(order(0), std::string("0 1 2 3 4 5 6 7 8"));
+        CHECK(!marked(window, kTitle, false));
+    }
+}
+
+TEST(a_sort_gives_the_list_the_focus) {
+    reset();
+    addAlbums("A", 9);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    window.focusTo(PanelPart::FindBar);
+    clickHeader(rig, window, kTitle);
+    CHECK(window.focused == PanelPart::List);
+}
+
+TEST(a_hidden_column_takes_its_sort_mark_with_it) {
+    reset();
+    addAlbums("A", 9);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    const auto chevrons = [&] {
+        const HeaderPlan plan = window.input->headerPlan({window.frames.header.w, window.frames.header.h}, {0, 0, 2000, 100});
+        return std::ranges::count_if(plan.cells, [](const HeaderCell &cell) { return cell.chevron.has_value(); });
+    };
+    clickHeader(rig, window, kTitle);
+    CHECK_EQ(chevrons(), 1);
+    toggleColumn(rig, window, "Artist");                      // another one
+    CHECK_EQ(chevrons(), 1);
+    toggleColumn(rig, window, "Title");
+    CHECK_EQ(chevrons(), 0);
+    toggleColumn(rig, window, "Title");
+    CHECK_EQ(chevrons(), 0);                                  // back, without it
+}
+
+TEST(find_looks_again_once_tags_have_changed) {
+    reset();
+    addAlbums("A", 9);
+    Rig rig;
+    std::string changed = "other";
+    const metadb_handle_ptr track = playlists()[0].items[6];
+    rig.parts->findText = [&, track](const metadb_handle_ptr &item) { return item == track ? changed : std::string("name"); };
+    FakeWindow &window = rig.open();
+    run(rig, window, PanelCommand::Find);
+    window.input->findEdited("wanted");
+    rig.settle();
+    CHECK(!window.input->findBar().canStep);
+    changed = "wanted";
+    rig.tellTags(0, 6);
+    CHECK(!window.input->findBar().canStep);                  // it waits for more of them
+    rig.wait(400);
+    CHECK_EQ(window.input->findBar().status, std::string("1 of 1"));
+}
+
+TEST(a_preview_that_ends_leaves_the_columns_and_the_place_as_they_were) {
+    for (const double width : {130.0, 420.0, 900.0}) {   // the first is narrower than the columns can get
+        reset();
+        addAlbums("A", 90);
+        Rig rig;
+        FakeWindow &window = rig.open();
+        window.resize({width, 400});
+        rig.settle();
+        window.offset.x = std::min(40.0, window.document.w - window.listSize().w);
+        window.input->scrolled(window.offset);
+        const double x = window.offset.x;
+        CHECK_EQ(x > 0, width < 200);
+        const auto widths = [&] {
+            std::vector<double> all;
+            for (const HeaderCell &cell : window.input->headerPlan({4000, 24}, {0, 0, 4000, 100}).cells) all.push_back(cell.box.w);
+            return all;
+        };
+        const std::vector<double> before = widths();
+        window.whileMenu = [&] {
+            window.menu.submenu(kStyleSubmenuId, true);
+            window.menu.highlighted(choiceOf(kDisplayStyleRows));
+            rig.wait(200);
+            CHECK(window.paint().style == kDisplayStyleRows);
+            window.menu.highlighted(0);
+            rig.wait(200);
+            CHECK(window.paint().style == kDisplayStyleList);
+            CHECK_NEAR(window.offset.x, x, 0.01);
+            CHECK(widths() == before);
+            window.menu.submenu(kStyleSubmenuId, false);
+        };
+        menuAt(rig, window, PanelPart::Header, Point{100, 5});
+        rig.wait(500);
+        CHECK_NEAR(window.offset.x, x, 0.01);
+        CHECK(widths() == before);
+    }
+}
+
+TEST(a_preview_keeps_its_track_in_place_through_an_edit) {
+    reset();
+    addAlbums("A", 300);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    window.scroll(3000);
+    const int64_t track = trackInView(window);
+    click(rig, window, at(window, track));
+    const double top = topOf(window, track);
+    window.whileMenu = [&] {
+        window.menu.submenu(kStyleSubmenuId, true);
+        window.menu.highlighted(choiceOf(kDisplayStyleRows));
+        rig.wait(200);
+        CHECK_NEAR(topOf(window, track), top, 1);
+        removeFirst(0, 30);
+        playlists()[0].focus = (size_t)track - 30;
+        rig.tell();
+        window.menu.highlighted(0);
+        rig.wait(200);
+        CHECK_NEAR(topOf(window, track - 30), top, 1);
+        window.menu.submenu(kStyleSubmenuId, false);
+    };
+    menuAt(rig, window, PanelPart::Header, Point{100, 5});
+    rig.wait(500);
+    CHECK_NEAR(topOf(window, track - 30), top, 1);
+}
+
+TEST(a_tracks_menu_previews_around_the_clicked_track) {
+    reset();
+    addAlbums("A", 300);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    window.resize({600, 900});
+    window.scroll(3000);
+    const int64_t clicked = trackInView(window), first = clicked - 6;
+    click(rig, window, at(window, first));
+    click(rig, window, at(window, clicked), ModShift);        // the selection's own would be the first
+    const double top = topOf(window, clicked), other = topOf(window, first);
+    window.whileMenu = [&] {
+        window.menu.submenu((int)TrackCommand::StyleMenu, true);
+        window.menu.highlighted(choiceOf(kDisplayStyleRows));
+        rig.wait(200);
+        CHECK_NEAR(topOf(window, clicked), top, 1);
+        CHECK(std::abs(topOf(window, first) - other) > 1);
+        window.menu.submenu((int)TrackCommand::StyleMenu, false);
+    };
+    menuAt(rig, window, PanelPart::List, at(window, clicked));
+    CHECK_EQ(window.count("menu 0"), 1);
+    rig.wait(500);
+}
+
+TEST(a_release_after_an_edit_is_not_about_the_track_that_came_there) {
+    reset();
+    addAlbums("A", 9);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    click(rig, window, at(window, 1));
+    click(rig, window, at(window, 4), ModShift);
+    const Point where = at(window, 3);
+    window.input->pressed(PanelPart::List, pointer(where));   // its release alone would select it alone
+    removeFirst(0, 1);
+    rig.tell();
+    window.input->released(PanelPart::List, pointer(where));
+    rig.tell();
+    CHECK_EQ(selected(0), std::string("11110000"));
+}
+
+TEST(a_grid_keeps_its_album_in_view_as_the_columns_change) {
+    reset();
+    addAlbums("A", 900);
+    Rig rig;
+    FakeWindow &window = rig.open({{"jl_style", "grid"}});
+    window.scroll(6000);
+    const auto firstWhole = [&] {
+        const RowPaintPlan plan = window.paint();
+        const auto tile = std::ranges::find_if(plan.tiles, [&](const GridTile &each) { return each.cover.y >= window.offset.y; });
+        return tile == plan.tiles.end() ? int64_t(-1) : tile->group;
+    };
+    const int64_t album = firstWhole();
+    CHECK(album > 20);
+    for (const double width : {1300.0, 330.0}) {
+        window.resize({width, 400});
+        rig.settle();
+        const RowPaintPlan plan = window.paint();
+        CHECK(std::ranges::any_of(plan.tiles, [&](const GridTile &each) { return each.group == album; }));
+        window.resize({600, 400});
+        rig.settle();
+        CHECK_EQ(firstWhole(), album);
+    }
+}
+
+TEST(the_browsers_echo_follows_what_plays_and_its_list) {
+    for (const bool stops : {false, true}) {
+        reset();
+        browserLists();
+        playlists()[2].items = playlists()[1].items;          // Now Playing, as filled from the Browser
+        playlists()[2].selected.assign(9, false);
+        active() = 2;                                         // of the others only the active playlist's edits are told
+        Rig rig;
+        withBrowser(rig);
+        router::Origin origin;
+        origin.gen = 7;
+        rig.router.origins[1] = origin;
+        origin.via = router::kViaBrowser;
+        rig.router.origins[2] = origin;
+        FakeWindow &window = rig.open({{"jl_bind", "role:browser"}});
+        world::setPlaying(2, 3);
+        rig.callbacks->events().newTrack();
+        rig.settle();
+        const auto echoes = [&] {
+            const RowPaintPlan plan = window.paint();
+            return rowOf(plan, 3) && rowOf(plan, 3)->playing.has_value();
+        };
+        CHECK(echoes());
+        if (stops) {
+            world::setPlaying(SIZE_MAX, SIZE_MAX);
+            rig.callbacks->events().playbackStopped();
+            rig.settle();
+        } else {
+            std::reverse(playlists()[2].items.begin(), playlists()[2].items.end());   // its own order now
+            rig.tell();
+        }
+        CHECK(!echoes());
+    }
+}
+
+TEST(what_plays_makes_the_texts_anew) {
+    reset();
+    addAlbums("A", 9);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    CHECK_EQ(titleOf(window, 4), std::string("A track 4"));
+    setTitle(playlists()[0].items[4], "%title%", "plays");    // as by %isplaying%
+    world::setPlaying(0, 4);
+    rig.callbacks->events().newTrack();
+    rig.settle();
+    CHECK_EQ(titleOf(window, 4), std::string("plays"));
+    setTitle(playlists()[0].items[4], "%title%", "has played");
+    world::setPlaying(SIZE_MAX, SIZE_MAX);
+    rig.callbacks->events().playbackStopped();
+    rig.settle();
+    CHECK_EQ(titleOf(window, 4), std::string("has played"));
+}
+
+TEST(a_queue_change_shows_where_its_column_does) {
+    for (const bool shown : {false, true}) {
+        reset();
+        addAlbums("A", 9);
+        Rig rig;
+        FakeWindow &window = rig.open();
+        window.resize({1600, 400});
+        if (shown) toggleColumn(rig, window, "Queue #");
+        const auto texts = [&] {
+            std::string all;
+            const RowPaintPlan plan = window.paint();
+            if (const PaintRow *row = rowOf(plan, 5)) {
+                for (const PaintText &text : row->texts) all += std::string(window.input->rowText(5, text.place)) + "|";
+            }
+            return all;
+        };
+        CHECK(texts().find("[1]") == std::string::npos);
+        t_playback_queue_item waiting;
+        waiting.m_playlist = 0;
+        waiting.m_item = 5;
+        waiting.m_handle = playlists()[0].items[5];
+        queue().push_back(waiting);
+        window.areas.clear();
+        rig.callbacks->events().queueChanged();
+        rig.settle();
+        CHECK_EQ(!window.areas.empty(), shown);
+        CHECK_EQ(texts().find("[1]") != std::string::npos, shown);
+    }
+}
+
+TEST(a_focus_from_elsewhere_is_scrolled_to) {
+    reset();
+    addAlbums("A", 300);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    CHECK(rowOf(window.paint(), 200) == nullptr);
+    playlists()[0].focus = 200;
+    rig.tell();
+    CHECK(rowOf(window.paint(), 200) != nullptr);
+}
+
+TEST(a_shortcut_ends_the_wait_of_a_click) {
+    reset();
+    browserLists();
+    Rig rig;
+    withBrowser(rig);
+    FakeWindow &window = rig.open();
+    window.reachable = window.searchTakes = true;
+    const Point where = at(window, 2, kArtist);
+    window.pointer = where;
+    window.input->hovered(PanelPart::List, where);
+    click(rig, window, where);
+    CHECK(window.watching);
+    CHECK(window.input->shortcut(letter("z", ModPrimary)));
+    CHECK(!window.watching);
+    rig.wait(1000);
+    CHECK(window.ways.empty());
+}
+
+TEST(show_in_browser_wants_a_browser_that_can_be_seen) {
+    reset();
+    browserLists();
+    Rig rig;
+    withBrowser(rig);
+    FakeWindow &window = rig.open();
+    click(rig, window, at(window, 2));
+    rig.router.asked.clear();
+    CHECK(type(rig, window, pressed(Key::Return, ModAlt)));
+    CHECK_EQ(window.count("beep"), 1);
+    CHECK(rig.router.asked.empty());
+    rig.open({{"jl_bind", "role:browser"}});
+    rig.router.asked.clear();
+    CHECK(type(rig, window, pressed(Key::Return, ModAlt)));
+    CHECK_EQ(window.count("beep"), 1);
+    CHECK((rig.router.asked == Lines{"show 1"}));
+}
+
+TEST(discs_and_durations_have_their_headings) {
+    reset();
+    addAlbums("A", 6, 6);
+    for (size_t i = 0; i < 6; i++) setTitle(playlists()[0].items[i], "disc", i < 3 ? "Disc 1" : "Disc 2");
+    Rig rig;
+    rig.parts->grouping = [] { return GroupingPatterns{"album", "disc", ""}; };
+    rig.settings->setBool(simplaylist_config::getFullKey(simplaylist_config::kShowGroupDuration), true);
+    FakeWindow &window = rig.open();
+    std::string said;
+    for (const PaintRow &row : window.paint().rows) {
+        if (!row.heading) continue;
+        for (const HeadingRun &run : window.input->heading(row.heading->group, row.heading->subgroup, false)) said += run.text + "|";
+    }
+    CHECK(said.starts_with("A 0|"));
+    CHECK(said.find("6:00") != std::string::npos);
+    CHECK(said.find("Disc 1|") != std::string::npos && said.find("Disc 2|") != std::string::npos);
+}
+
+TEST(the_bands_menu_leads_to_the_page_of_what_the_panel_is) {
+    for (const bool role : {false, true}) {
+        reset();
+        browserLists();
+        Rig rig;
+        withBrowser(rig);
+        FakeWindow &window = rig.open({{"jl_bind", role ? "role:browser" : "guid:{" + playlistRefAt(0)->toString() + "}"}});
+        window.pick = 1;
+        said();
+        menuAt(rig, window, PanelPart::Band, Point{20, 5});
+        const Lines did = said();
+        CHECK_EQ(did.size(), size_t(1));
+        if (!did.empty()) CHECK_EQ((did[0].find("000000BE") != std::string::npos), role);
+    }
+}
+
+// The search's one source, which has the artist of every track.
+struct OneSource final : search::SearchSurroundings, search::SearchRouter {
+    struct Provider final : search::SearchProvider {
+        const OneSource &all;
+        explicit Provider(const OneSource &of) : all(of) {}
+        void read(Facts &out) override { out.name = "Source", out.guid = "{S}", out.caps = jl_cap_resolve, out.kinds = jl_kind_bit(jl_kind_track); }
+        jl_source_state state(std::string &) override { return all.ready ? jl_state_ready : jl_state_signed_out; }
+        uint32_t debounceMs() override { return 0; }
+        jl_context naturalContext(jl_entity_kind) override { return {}; }
+        void openSettings() override {}
+        std::shared_ptr<search::SearchTask> search(const jl_search_query &, LocalScope, size_t, std::shared_ptr<search::SearchSink>) override { return nullptr; }
+        std::shared_ptr<search::SearchTask> resolve(const jl_entity_ref *, size_t, const search::ResolveHow &, std::shared_ptr<search::ResolveSink>) override { return nullptr; }
+        bool related(const std::string &, uint32_t, jl_relation, jl_entity_kind &, std::string &) override { return true; }
+    };
+    bool ready = true;
+    void providers(const std::function<void(std::shared_ptr<search::SearchProvider>)> &each) override { each(std::make_shared<Provider>(*this)); }
+    void say(const std::string &) override {}
+    search::TrackHandle keep(metadb_handle *) override { return nullptr; }
+    search::TrackHandle trackAt(const std::string &, uint32_t) override { return nullptr; }
+    std::shared_ptr<const search::SearchTracks> tracksOf(const std::vector<search::TrackHandle> &) override { return nullptr; }
+    HostFileStats fileStats(const search::TrackHandle &) override { return {}; }
+    std::string localGuid() override { return {}; }
+    uint64_t localCorpus() override { return 0; }
+    bool localStale() override { return false; }
+    std::string localSortPattern() override { return {}; }
+    void releaseLocal() override {}
+    void stopLocal() override {}
+    bool browsingOn() override { return true; }
+    bool show(const search::SearchTracks &, const FoundShow &, const TrackSet *, std::optional<ShowHold> &) override { return false; }
+    bool play(const search::SearchTracks &, size_t, const FoundShow &, bool) override { return false; }
+    bool queue(const search::SearchTracks &) override { return false; }
+    bool holds(ShowHold &) override { return false; }
+    std::optional<size_t> placeInBrowser(const search::SearchTracks &, size_t) override { return std::nullopt; }
+};
+
+TEST(a_link_goes_to_the_tracks_own_source_while_that_is_ready) {
+    for (const bool ready : {true, false}) {
+        reset();
+        browserLists();
+        Rig rig;
+        withBrowser(rig);
+        OneSource source;
+        source.ready = ready;
+        search::SearchHost host(source, source, *rig.executor, *rig.clock, *rig.settings);
+        rig.parts->search = &host;
+        FakeWindow &window = rig.open();
+        window.reachable = window.searchTakes = true;
+        const Point where = at(window, 2, kArtist);
+        window.pointer = where;
+        window.input->hovered(PanelPart::List, where);
+        click(rig, window, where);
+        rig.wait(1000);
+        CHECK_EQ(window.ways.size(), size_t(1));
+        if (!window.ways.empty()) CHECK_EQ(window.ways[0].provider, std::string(ready ? "{S}" : ""));
+        window.end();
+        rig.parts->search = nullptr;
+        host.stopForQuit();
+    }
+}
+
+// MARK: - Straight into another window
+
+TEST(what_was_begun_ends_as_the_panel_moves_to_another_window) {
+    const int one = 1, two = 2;
+    for (const bool left : {false, true}) {                   // the field's save was still to come
+        reset();
+        addAlbums("A", 9);
+        Editing rig;
+        FakeWindow &window = rig.opened();
+        window.seen.window = &one;
+        window.input->sceneChanged();                         // from none that was named
+        CHECK(!window.field.has_value());
+        rig.ask(1);
+        CHECK(window.field.has_value());
+        window.typed = "Better";
+        window.input->sceneChanged();                         // the same one
+        CHECK(window.field.has_value());
+        if (left) window.endField(TagFieldEnd::Left);
+        window.seen.window = &two;
+        window.input->sceneChanged();
+        CHECK(!window.field.has_value());
+        rig.settle();
+        CHECK_EQ(writes(), size_t(0));
+        rig.ask(1);
+        CHECK(window.field.has_value());                      // and it goes on there
+    }
+}
+
+TEST(a_click_that_waits_ends_as_the_panel_moves_or_hides) {
+    const int one = 1;
+    for (const bool hides : {false, true}) {
+        reset();
+        browserLists();
+        Rig rig;
+        withBrowser(rig);
+        FakeWindow &window = rig.open();
+        window.reachable = window.searchTakes = true;
+        const Point where = at(window, 2, kArtist);
+        window.pointer = where;
+        window.input->hovered(PanelPart::List, where);
+        click(rig, window, where);
+        CHECK(window.watching && window.cursor == Cursor::Hand);
+        if (hides) window.seen.hidden = true;
+        else window.seen.window = &one;
+        window.input->sceneChanged();
+        CHECK(!window.watching && window.cursor == Cursor::Arrow);
+        rig.wait(1000);
+        CHECK(window.ways.empty());
+    }
+}
+
+TEST(the_status_list_closes_as_the_panel_moves_and_the_line_stays) {
+    const int one = 1;
+    reset();
+    addAlbums("A", 9);
+    WithStatus rig;
+    FakeWindow &window = rig.open();
+    rig.drawn(window);
+    CHECK(window.input->pillPressed());
+    window.seen.window = &one;
+    window.input->sceneChanged();
+    CHECK(!window.listOpen);
+    CHECK_EQ(window.count("list closes"), 1);
+    rig.wait(2000);
+    CHECK(window.pill.has_value());
+    CHECK_EQ(window.count("no pill"), 0);
+    CHECK(window.input->pillPressed());
+}
+
+TEST(the_pill_has_its_whole_line_as_its_tip) {
+    reset();
+    addAlbums("A", 9);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    auto &panel = static_cast<PanelController &>(*window.input);
+    const std::string whole(400, 'x');
+    CHECK(window.pillTip.text.empty());
+    panel.showLine(lineOf(whole.c_str()), false);
+    CHECK_EQ(window.pillTip.text, whole);
+    CHECK(window.pillTip.over == Rect(0, 0, window.pill->w, window.pill->h));
+    window.did.clear();
+    panel.showLine(lineOf(whole.c_str()), false);
+    CHECK_EQ(window.count("tip"), 0);
+    window.resize({300, 400});                                // narrower, and so is the pill
+    CHECK(window.pillTip.over == Rect(0, 0, window.pill->w, window.pill->h));
+    panel.hidePill();
+    panel.showLine(lineOf(""), false);
+    CHECK(window.pillTip.text.empty());
+    panel.showLine(lineOf("Copying"), false);
+    CHECK_EQ(window.pillTip.text, std::string("Copying"));
+    CHECK(window.tip.empty());                                // the header's is its own
+    window.pillTip = {};
+    window.input->configure({{"jl_style", "rows"}});
+    static_cast<PanelController &>(*window.input).showLine(lineOf("Copying"), false);
+    CHECK_EQ(window.pillTip.text, std::string("Copying"));    // made anew, it is told again
+}
+
 }  // namespace world

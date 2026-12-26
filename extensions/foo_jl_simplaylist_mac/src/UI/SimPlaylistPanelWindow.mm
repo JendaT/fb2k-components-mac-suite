@@ -260,6 +260,7 @@ double PanelWindow::screenHeight() const { return NSHeight(NSScreen.mainScreen.f
 PanelScene PanelWindow::scene() const {
     NSWindow *window = m_root.window;
     return {.inWindow = window != nil,
+            .window = (__bridge const void *)window,
             .windowShown = window.isVisible == YES,
             .windowMinimised = window.isMiniaturized == YES,
             .windowActive = window.isKeyWindow == YES,

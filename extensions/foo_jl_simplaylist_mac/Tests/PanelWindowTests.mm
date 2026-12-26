@@ -683,8 +683,7 @@ static void testMinimised() {
         tellWindow(window, on ? NSWindowDidResignKeyNotification : NSWindowDidBecomeKeyNotification);
         tellWindow(window, on ? NSWindowDidMiniaturizeNotification : NSWindowDidDeminiaturizeNotification);
     };
-    {
-        const Panel after;
+    const auto openField = [&](const Panel &after) {
         NSView *list = after.view();
         NSPoint at = NSZeroPoint;
         for (const auto &row : after.plan().rows) {
@@ -702,6 +701,12 @@ static void testMinimised() {
                                          windowNumber:list.window.windowNumber context:nil eventNumber:100 + i clickCount:1 pressure:1]];
             settle(NSEvent.doubleClickInterval + 0.1);
         }
+        waitFor([&] { return fieldOf(list) != nil; });
+    };
+    {
+        const Panel after;
+        NSView *list = after.view();
+        openField(after);
         CHECK(waitFor([&] { return fieldOf(list) != nil; }), "the field opens");
         SimPlaylistTagField *field = fieldOf(list);
         if (!field) return;
@@ -716,6 +721,23 @@ static void testMinimised() {
         root.hidden = YES;
         CHECK(!fieldOf(list), "hidden, the panel gives it up");
         root.hidden = NO;
+    }
+    {   // Straight into another window, with no way out between.
+        const Panel after;
+        NSView *list = after.view();
+        openField(after);
+        SimPlaylistTagField *field = fieldOf(list);
+        CHECK(field != nil, "the field opens again");
+        field.currentEditor.string = @"Typed";
+        state().log.clear();
+        NSWindow *other = [[QuietWindow alloc] initWithContentRect:NSMakeRect(0, 0, 600, 400) styleMask:NSWindowStyleMaskBorderless
+                                                           backing:NSBackingStoreBuffered defer:YES];
+        other.releasedWhenClosed = NO;
+        [other.contentView addSubview:after.on().root()];
+        CHECK(list.window == other && !fieldOf(list), "the field goes as the panel moves");
+        settle(0.05);
+        CHECK(!fieldOf(list), "and stays away");
+        CHECK_EQ(std::ranges::count_if(state().log, [](const std::string &line) { return line.starts_with("write tags"); }), 0, "with nothing written");
     }
     g_mouse = NSMakePoint(-1000, -1000);
     g_keyWindow = false;
@@ -808,6 +830,7 @@ static void testStatus() {
     pixels(p.on().list(), p.on().list().visibleRect);
     CHECK(waitFor([&] { return !pill.hidden; }), "the line shows after it");
     const NSRect list = p.on().scroll().frame;
+    CHECK([pill.toolTip isEqualToString:@"Copying"], "the whole line is its tip");
     CHECK(NSContainsRect(list, pill.frame) && NSMidX(pill.frame) > NSMidX(list) && NSMidY(pill.frame) < NSMidY(list), "in the list's lower right corner");
     pixels(p.on().list(), p.on().list().visibleRect);
     p.controller.view.frame = NSMakeRect(0, 0, 800, 500);
@@ -831,6 +854,12 @@ static void testStatus() {
     CHECK_STR(jl::str(shown.rows[1].time), "Started " + jl::str([words stringFromDate:at(today - 3 * kDay)]), "an older one with its date");
     CHECK_STR(jl::str(shown.rows[2].time), "Started " + jl::str([words stringFromDate:at(today - 365 * kDay)]), "and one of last year");
     CHECK(!p.input->pillPressed(), "and closes it");
+    CHECK(p.input->pillPressed() && shown.shown, "open again");
+    NSWindow *other = [[QuietWindow alloc] initWithContentRect:NSMakeRect(0, 0, 800, 500) styleMask:NSWindowStyleMaskBorderless
+                                                       backing:NSBackingStoreBuffered defer:YES];
+    other.releasedWhenClosed = NO;
+    [other.contentView addSubview:p.on().root()];
+    CHECK(!shown.shown && !pill.hidden, "moved to another window, the panel closes it and keeps its line");
     g_status->stopForQuit();
 }
 

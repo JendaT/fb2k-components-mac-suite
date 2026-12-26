@@ -406,6 +406,7 @@ private:
 
     // Status
     void openStatusList();
+    void tellPillTip();
     void panelWentAway();
     void statusPanelsChanged();
 
@@ -532,9 +533,11 @@ private:
     // Status
     status::PillModel m_pill;
     std::optional<Rect> m_pillFrame;
+    ToolTip m_pillTip;               // as the window was told last
     std::vector<status::Item> m_statusItems;
     bool m_listOpen = false;
     bool m_inPlace = false, m_windowActive = false;   // the scene's, as it was last
+    const void *m_inWindow = nullptr;
     status::PanelId m_drawOrder = status::kNoPanel;
 
     TimerToken m_focusRing;

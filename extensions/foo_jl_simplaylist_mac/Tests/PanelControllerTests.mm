@@ -70,6 +70,7 @@ inline void setPlaying(size_t playlist, size_t item) {
     fake_host::state().playing = playlist != SIZE_MAX;
 }
 inline std::vector<t_playback_queue_item> &queue() { return fake_host::state().queue; }
+inline uint32_t &subsongs() { return fake_host::state().subsongs; }
 inline size_t writes() { return fake_host::tagWrites.size(); }
 inline std::vector<std::string> written(const std::string &field) {
     const fake_host::TagWrite &write = fake_host::tagWrites.back();

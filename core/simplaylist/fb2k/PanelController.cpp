@@ -244,6 +244,7 @@ void PanelController::begin() {
     if (m_parts->panels) m_parts->panels->add(shared_from_this());
     const PanelScene scene = m_view->scene();
     m_inPlace = scene.inPlace();
+    m_inWindow = scene.window;
     m_windowActive = scene.windowActive;
 
     m_session->open();
@@ -339,6 +340,7 @@ void PanelController::end() {
     m_placed = false;
     m_pill = {};
     m_pillFrame.reset();
+    m_pillTip = {};
     m_bandNote.clear();
 }
 
@@ -419,16 +421,20 @@ void PanelController::takeListSize() {
 void PanelController::sceneChanged() {
     if (!open()) return;
     const PanelScene scene = m_view->scene();
-    if (std::exchange(m_inPlace, scene.inPlace()) != scene.inPlace()) {
+    const bool wasInPlace = std::exchange(m_inPlace, scene.inPlace());
+    const bool moved = std::exchange(m_inWindow, scene.window) != scene.window;
+    if (wasInPlace && (moved || !m_inPlace)) {
+        m_away++;
+        endLinks();
+        endTagEdit(false);
+        if (m_linksOffered) m_links.mouseGone(*m_list);
         if (m_inPlace) {
-            m_pill.panelBack();
+            closeStatusList();   // the panel is still there for the line
         } else {
-            m_away++;
-            endLinks();
-            endTagEdit(false);
             panelWentAway();
         }
     }
+    if (m_inPlace && !wasInPlace) m_pill.panelBack();
     // What is selected has other colours in the active window.
     if (std::exchange(m_windowActive, scene.windowActive) != scene.windowActive && !m_selection.selected().empty()) redraw();
     prepareCoversIfOpen();

@@ -44,7 +44,7 @@ struct State {
     Lines log;
     std::vector<t_playback_queue_item> queue;
     std::vector<std::pair<service_ptr_t<file_info_filter>, metadb_handle_ptr>> writes;
-    uint32_t made = 0;
+    uint32_t made = 0, subsongs = 1;    // subsongs: how many tracks a file says it has inside
     std::function<void()> changed;      // told of each change of a playlist, where foobar2000 tells its callbacks
 };
 inline State &state() {
@@ -277,7 +277,7 @@ struct Control : ui_control {
 };
 
 struct Reader : input_info_reader {
-    t_uint32 get_subsong_count() override { return 1; }
+    t_uint32 get_subsong_count() override { return state().subsongs; }
     t_uint32 get_subsong(t_uint32) override { return 0; }
     void get_info(t_uint32, file_info &, abort_callback &) override { unasked(); }
     t_filestats get_file_stats(abort_callback &) override { unasked(); }
@@ -333,6 +333,7 @@ inline void setPlaying(size_t playlist, size_t item) {
     state().playing = playlist != SIZE_MAX;
 }
 inline std::vector<t_playback_queue_item> &queue() { return state().queue; }
+inline uint32_t &subsongs() { return state().subsongs; }
 inline size_t writes() { return state().writes.size(); }
 // What the last write makes of the track's own tags.
 inline std::vector<std::string> written(const std::string &field) {

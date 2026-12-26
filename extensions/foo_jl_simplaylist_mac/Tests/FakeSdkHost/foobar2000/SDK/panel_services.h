@@ -155,7 +155,7 @@ private:
 
 struct input_info_reader : service_base {
     using ptr = FakeServicePtr<input_info_reader>;
-    uint32_t get_subsong_count() const { return 1; }
+    uint32_t get_subsong_count() const { return fake_host::state().subsongs; }
 };
 struct input_entry {
     static void g_open_for_info_read(input_info_reader::ptr &out, void *, const char *, abort_callback &abort) {

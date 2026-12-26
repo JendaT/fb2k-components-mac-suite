@@ -72,6 +72,7 @@ public:
     std::optional<bool> browserSeen;        // as the last question about a link said
     Cursor cursor = Cursor::Arrow;
     std::string tip;                        // the header's
+    ToolTip pillTip;
     int resizes = 0, deepest = 0;
 
     int count(const std::string &what) const { return (int)std::count(did.begin(), did.end(), what); }
@@ -199,7 +200,11 @@ public:
         focusTo(part);
     }
     void setCursor(PanelPart, Cursor c) override { effect("cursor"), cursor = c; }
-    void setToolTip(PanelPart, std::string text, const Rect &) override { effect("tip"), tip = std::move(text); }
+    void setToolTip(PanelPart part, std::string text, const Rect &over) override {
+        effect("tip");
+        if (part == PanelPart::StatusPill) pillTip = {std::move(text), over};
+        else tip = std::move(text);
+    }
     bool openTagField(const TagFieldSpec &spec) override {
         effect("field opens");
         if (field) wrong.push_back("a second field");

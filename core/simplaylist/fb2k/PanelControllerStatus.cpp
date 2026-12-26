@@ -38,6 +38,14 @@ void PanelController::placePill() {
     }
     if (!frame) closeStatusList();
     if (std::exchange(m_pillFrame, frame) != frame) m_view->placePill(frame);
+    if (frame) tellPillTip();
+}
+
+void PanelController::tellPillTip() {
+    const ToolTip tip{m_pill.line().text, {0, 0, m_pillFrame->w, m_pillFrame->h}};
+    if (tip.text == m_pillTip.text && tip.over == m_pillTip.over) return;
+    m_pillTip = tip;
+    m_view->setToolTip(PanelPart::StatusPill, tip.text, tip.over);
 }
 
 void PanelController::showLine(const status::Line &line, bool stale) {

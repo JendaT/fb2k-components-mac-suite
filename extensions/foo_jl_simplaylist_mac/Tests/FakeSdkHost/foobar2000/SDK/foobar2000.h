@@ -594,6 +594,7 @@ struct State {
     std::map<std::string, int64_t> numbers;
     uint32_t made = 0;  // playlists ever created, each with an identity of its own
     bool playing = false, paused = false;
+    uint32_t subsongs = 1;  // how many tracks a file says it has inside
     std::string profile;  // a file:// URL, as the host's
     std::vector<std::string> imported;  // the last import's paths, in order
     std::shared_ptr<void> import;       // its notify
