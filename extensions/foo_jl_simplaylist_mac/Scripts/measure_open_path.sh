@@ -54,9 +54,10 @@
 #       [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --tag-links --label <name> [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --notes --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #
 #   Every mode but --fixtures, --styles, --status, --decorated, --fields, --search, --search-host, --search-flow,
-#   --search-stream, --kinds, --fileinfo, --tag-edit and --tag-links also takes --style list|rows|grid.
+#   --search-stream, --kinds, --fileinfo, --tag-edit, --tag-links and --notes also takes --style list|rows|grid.
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -604,6 +605,10 @@
 #                  the probe lets the writer touch; two of them are edited. The verdict is probe_report.py --tag-links-verdict
 #                  over the launch's folder, which reads the files too. The copy is the label's: no --reuse-run runs on it. A
 #                  label, --component, --dry-run and --no-daily-ok, nothing else. See "Tag links" in docs/OPEN_PATH_PROBE.md.
+#   --notes        Note rows on the host's real edits, undo, recycler, locks and quit: two launches on one fresh run copy,
+#                  the second to find what the first's quit saved. The verdict is probe_report.py --notes-verdict over
+#                  both folders. A label, --component, --dry-run and --no-daily-ok, nothing else. See
+#                  "Notes" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -833,6 +838,8 @@ FILEINFO=0
 TAG_EDIT=0
 # --tag-links (S48).
 TAG_LINKS=0
+# --notes.
+NOTES=0
 # --shell-trial (P9-9): the run; and what the next launch's prefs-diff and wait take beside the usual (the shell trial's).
 SHELL_TRIAL=""
 PREFS_DIFF_ARGS=()
@@ -994,7 +1001,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host, --search-flow, --search-stream, --kinds, --fileinfo, --tag-edit or --tag-links): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host, --search-flow, --search-stream, --kinds, --fileinfo, --tag-edit, --tag-links or --notes): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1615,7 +1622,8 @@ set_run_owner() {
 # --search had (U1-0), the metadb row of the location its tag-edit check hints. One --search-host had (U1-4) holds nothing
 # of its own, but is the label's all the same; one --search-flow had (U2-1), its layout and the playlists its Shows made,
 # and after its shell launch (U3-1 P3) JL Shell, as one --search-stream had (U3-2) but the shell; one --kinds had (A2a), its layout; one --fileinfo had (B1), its layout;
-# one --tag-edit had (S47), its metadb rows of the launch's files; one --tag-links had (S48), those and its layout.
+# one --tag-edit had (S47), its metadb rows of the launch's files; one --tag-links had (S48), those and its layout;
+# one --notes had, a playlist with notes till its second launch.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
@@ -1624,7 +1632,7 @@ run_holds_panels_layout() {
         *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields|*.search|*.search.spent|*.search_host) return 0 ;;
         *.search_flow|*.search_flow_off|*.search_flow_split|*.search_flow_splitlocal|*.search_flow_shell) return 0 ;;
         *.search_flow_instant|*.search_flow_plain|*.search_stream) return 0 ;;
-        *.kinds|*.kinds_search|*.fileinfo|*.tag_edit|*.tag_links) return 0 ;;
+        *.kinds|*.kinds_search|*.fileinfo|*.tag_edit|*.tag_links|*.notes) return 0 ;;
     esac
     return 1
 }
@@ -3613,6 +3621,55 @@ run_tag_edit() {
     [ "$code" = 0 ] || fail_exit "a check of the tag editing trial failed. See the report's \"Tag editing\"."
 }
 
+# ---------------------------------------------------------------------------------- notes
+
+# Part 1 on a fresh copy and part 2 on what its quit left, each with the 10k fixture active and a quit-check.
+notes_attempt() {
+    local index part
+    reset_run || return $?
+    set_run_owner "$LABEL.notes"
+    index="$(target_index 10k)"
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    QUIT_CHECK=1
+    for part in 1 2; do
+        sandbox prepare-run --active "${index:-0}" || return $?
+        TRIALS_JSON="{\"kind\": \"notes\", \"part\": $part, \"f10k\": {$(target_fields 10k)}}"
+        TRIALS_TEXT="notes part $part: $([ "$part" = 1 ] && say "every edit with its undo, then a note and an edit right before the quit" || say "what the quit saved")"
+        run_launch "$LABEL.notes.r$part.app" notes "$part" app || return $?
+    done
+}
+
+run_notes() {
+    local verdict first second code
+    preflight
+    LAUNCHES_LEFT=2
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "The notes run: two launches on one run copy, the first fresh. Estimate: about 4 min, not measured yet."
+    if launch_done "$LABEL.notes.r1.app" && launch_done "$LABEL.notes.r2.app"; then
+        say "notes: nothing to run."
+    else
+        with_retry notes_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --notes-verdict $OUTS/$LABEL.notes.r1.app.a<n> $OUTS/$LABEL.notes.r2.app.a<n>"
+        return 0
+    fi
+    first="$(roles_latest "$LABEL.notes.r1.app")"
+    second="$(roles_latest "$LABEL.notes.r2.app")"
+    [ -n "$first" ] && [ -n "$second" ] || fail_exit "no finished pair of notes launches for $LABEL"
+    verdict="$("$REPORT" --notes-verdict "$first" "$second")"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $first and $second"
+    say "Notes: $verdict"
+    say "Every check: the report's \"Notes\" section, $OUTS/$LABEL.report.md"
+    [ "$code" = 0 ] || fail_exit "a check of the notes trial failed. See the report's \"Notes\"."
+}
+
 # ---------------------------------------------------------------------------------- tag links
 
 # S48: the launch's own files in its out folder, and the trial over them, as the generator prints it.
@@ -4582,6 +4639,7 @@ main() {
             --fileinfo) FILEINFO=1 ;;
             --tag-edit) TAG_EDIT=1 ;;
             --tag-links) TAG_LINKS=1 ;;
+            --notes) NOTES=1 ;;
             --group-pattern) GROUP_PATTERN=1 ;;
             --sort) SORT=1 ;;
             --quit) SORT_QUIT=1 ;;
@@ -4646,7 +4704,28 @@ main() {
         off) OWN_WINDOW_PLAN=false ;;
         *) die "--own-window takes on or off: '$OWN_WINDOW'" ;;
     esac
-    # --tag-links (S48) is a mode of its own: a label and nothing else. First, so no other mode takes a call that has it.
+    # --notes is a mode of its own: a label and nothing else. First, so no other mode takes a call that has it.
+    if [ "$NOTES" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ "$SEARCH" = 0 ] && [ "$SEARCH_HOST" = 0 ] && [ "$SEARCH_FLOW" = 0 ] && [ "$KINDS" = 0 ] && [ "$FILEINFO" = 0 ] && [ "$SEARCH_STREAM" = 0 ] && [ "$TAG_EDIT" = 0 ] && [ "$TAG_LINKS" = 0 ] &&
+            [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--notes takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=notes
+        run_notes
+        return
+    fi
+    # --tag-links (S48) is a mode of its own: a label and nothing else. As --notes before the others.
     if [ "$TAG_LINKS" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
             [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&

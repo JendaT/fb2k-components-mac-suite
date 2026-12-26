@@ -10769,6 +10769,37 @@ check("tag links: the generator's cases are the report's", {c["case"]: c["action
 for tl_name, tl_tags in tl_fake.fixture.FILES.items():
     check("tag links: %s reads back as made" % tl_name, report.read_tags(tl_name, tl_fake.fixture.file_bytes(tl_name)).fields,
           dict(tl_tags))
+
+
+# The notes trial's pair, each step passed.
+def nt_verdict(*changes, second=()):
+    with tempfile.TemporaryDirectory() as root:
+        folders = [os.path.join(root, "nt.notes.r%s.app.a1" % part) for part in "12"]
+        for part, folder in zip("12", folders):
+            os.makedirs(folder)
+            lines = ["# spl_probe\t1", "# main_thread\t1", "t_ns\tevent\tthread\ta\tb\tc",
+                     "# trial_begin\t1\tindex=0 kind=notes part=%s props=%d" % (part, int(part) - 1)]
+            lines += ["# notes_check\t2\tindex=0 name=%s ok=1 why=- ms=1.00 at=0,10,40" % name for name in report.NOTES_STEPS[part]]
+            lines += ["# trial_end\t3\tindex=0 kind=notes part=%s status=ok props=%d guard_stops=0" % (part, 2 - int(part))]
+            with open(os.path.join(folder, "events-1.tsv"), "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+        for change in changes:
+            change(folders[0])
+        for change in second:
+            change(folders[1])
+        return report.notes_verdict(*folders)
+
+
+check("notes: a pair with every step passes", nt_verdict(), "pass")
+check("notes: a misplaced note", nt_verdict(pf_field("notes_check", "ok", "0", "name=shown_sort_undo ")),
+      "fail: shown_sort_undo: why=- at=0,10,40")
+check("notes: a step that never ran", nt_verdict(second=[pf_drop("name=found_shown ")]), "fail: launch 2 ran 2 of its 3 steps, status ok")
+check("notes: another playlist has the property", nt_verdict(second=[pf_field("trial_begin", "props", "2")]),
+      "fail: the notes property isn't on as many playlists in launch 2 as launch 1 left it on")
+NT_TRIAL = ST_PROBE_ALL[ST_PROBE_ALL.index('// --- Trial kind "notes"'):ST_PROBE_ALL.index("void runNotesTrial(")]
+check("notes: the probe has each step, by its name or its edit's", [name for names in report.NOTES_STEPS.values() for name in names
+      if '"%s"' % name not in NT_TRIAL and not (name.startswith(("shown_", "hidden_", "repeat_")) and
+                                               any('{"%s", ' % edit in NT_TRIAL for edit in name.split("_")))], [])
 TL_TRIAL = ST_PROBE_ALL[ST_PROBE_ALL.index('// --- Trial kind "tag_links"'):ST_PROBE_ALL.index("void runTagLinksTrial(")]
 check_true("tag links: the probe dispatches the kind", '[name isEqualToString:@"tag_links"]' in ST_PROBE_ALL)
 check("tag links: the probe knows each action", [action for action in sorted({c["action"] for c in tl_fake.fixture.CASES})

@@ -38,6 +38,7 @@ Usage:
     probe_report.py --fileinfo-verdict <a launch's folder>
     probe_report.py --tag-edit-verdict <a launch's folder>
     probe_report.py --tag-links-verdict <a launch's folder>
+    probe_report.py --notes-verdict <launch 1's folder> <launch 2's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -204,6 +205,9 @@ report has the checks and every case under "Tag editing".
 Tag links (S48; measure_open_path.sh --tag-links): the year, genre and BPM links, typed genre: and bpm:, and what Local's table
 costs. --tag-links-verdict reads the launch's "# tag_links_*" lines, then its files, and exits 2 on a fail; a label's report has
 the checks and the numbers under "Tag links".
+
+Notes (measure_open_path.sh --notes): note rows on the host's edits, undo, recycler, locks and quit, in two launches on one run
+copy. --notes-verdict reads both and exits 2 on a fail; a label's report has every check under "Notes".
 
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
@@ -697,6 +701,7 @@ class Launch:
         self.tag_fixture = None       # of "# tag_fixture", None with none (S47)
         self.tag_edits = []           # of each "# tag_edit", in order
         self.tag_links = []           # each "# tag_links_*" line as (tag, its fields), in order (S48)
+        self.notes = []               # the fields of each "# notes_check", in order
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -966,6 +971,8 @@ def read_events(launch):
                     launch.tag_edits.append(key_values(parts[2]))
                 elif tag.startswith("tag_links_") and len(parts) > 2:
                     launch.tag_links.append((tag[len("tag_links_"):], key_values(parts[2])))
+                elif tag == "notes_check" and len(parts) > 2:
+                    launch.notes.append(key_values(parts[2]))
                 elif tag == "kinds_owner_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's browser_owner, %s: no Browser was named" % parts[2])
                 elif tag == "status_fault_error" and len(parts) > 2:
@@ -14476,6 +14483,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(fileinfo_lines(launches))
     lines.extend(tag_edit_lines(launches))
     lines.extend(tag_links_lines(launches))
+    lines.extend(notes_lines(launches))
     lines.extend(group_lines(launches))
     lines.extend(sort_lines(launches))
     lines.extend(shell_trial_lines(launches))
@@ -15692,6 +15700,71 @@ def tag_links_lines(launches):
     return lines
 
 
+# --- Notes ---
+#
+# measure_open_path.sh --notes ("Notes" in docs/OPEN_PATH_PROBE.md). The probe judges each step; here is that every step ran,
+# that nothing played, and that the second launch began with the notes property on what the first left it on.
+
+NOTES_EDITS = ("below", "last", "sort", "add", "drag")
+NOTES_PASSES = ("", "_undo", "_redo", "_back")
+
+
+def notes_edit_names(prefix, edits=NOTES_EDITS):
+    return [prefix + "_" + edit + after for edit in edits for after in NOTES_PASSES]
+
+
+# Written here a second time on purpose: the steps of each launch, in order.
+NOTES_STEPS = {
+    "1": ["open", "add", "rows", "grid", "list"] + notes_edit_names("shown") + ["add_unshown"] + notes_edit_names("hidden") +
+         notes_edit_names("repeat_hidden", ("below", "last", "add")) + ["open_repeat"] +
+         notes_edit_names("repeat_shown", ("below", "last", "add")) +
+         ["open_again", "click_note", "right_click_note", "double_click", "delete", "delete_undo", "recycle", "restore", "lock",
+          "no_property", "cleanup", "quit"],
+    "2": ["found", "found_shown", "found_cleanup"],
+}
+
+
+def notes_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "notes"), None)
+
+
+def notes_failures(launch, part):
+    """What failed in one launch of the pair, in words."""
+    trial = notes_trial_of(launch)
+    if trial is None:
+        return ["no notes trial in launch %s" % part]
+    checks = launch.notes
+    failed = ["%s: %s" % (c.get("name"), " ".join("%s=%s" % pair for pair in c.items() if pair[0] in ("why", "at", "want")))
+              for c in checks if c.get("ok") != "1"]
+    if (trial.fields.get("part"), trial.end_fields.get("status")) != (part, "ok") or [c.get("name") for c in checks] != NOTES_STEPS[part]:
+        failed.append("launch %s ran %d of its %d steps, status %s" % (part, len(checks), len(NOTES_STEPS[part]),
+                                                                      trial.end_fields.get("status", "none")))
+    return failed + guard_failures(launch)
+
+
+def notes_verdict(first_folder, second_folder):
+    first, second = verdict_launch(first_folder), verdict_launch(second_folder)
+    failed = notes_failures(first, "1") + notes_failures(second, "2")
+    if not failed and notes_trial_of(first).end_fields.get("props") != notes_trial_of(second).fields.get("props"):
+        failed.append("the notes property isn't on as many playlists in launch 2 as launch 1 left it on")
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def notes_lines(launches):
+    """The label report's "Notes" section: each launch's steps."""
+    lines = []
+    for launch in (l for l in launches if notes_trial_of(l) is not None):
+        lines += [] if lines else ["## Notes", ""]
+        lines += ["### %s" % launch.describe(), "", "| Step | Result | ms | Values |", "|---|---|---|---|"]
+        for fields in launch.notes:
+            values = " ".join("%s=%s" % pair for pair in fields.items() if pair[0] not in ("index", "name", "ok", "ms"))
+            result = "pass" if fields.get("ok") == "1" else "FAIL"
+            lines.append("| %s | %s | %s | %s |" % (fields.get("name"), result, fields.get("ms", "-"),
+                                                    values.replace("|", "\\|")))
+        lines.append("")
+    return lines
+
+
 # --- The configStore notify check (A0) ---
 #
 # probe_sandbox.sh launch <name> --trials notify_check ("configStore notify check (A0)" in docs/OPEN_PATH_PROBE.md): the
@@ -15884,6 +15957,8 @@ def main():
                         "files read too: pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--tag-links-verdict", metavar="FOLDER", help="prints what one --tag-links launch came to (S48), its "
                         "files read too: pass, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--notes-verdict", metavar="FOLDER", nargs=2, help="prints what a --notes pair came to, launch 1's "
+                        "folder and launch 2's: pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--search-offmain", metavar="FOLDER", help="with --search-report: the off-main launch's folder, "
                         "what it came to (add_tracks off main: ok, or the step it crashed in) an answer either way")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
@@ -16035,6 +16110,15 @@ def main():
         if not os.path.isdir(args.tag_links_verdict):
             sys.exit("no such folder: " + args.tag_links_verdict)
         verdict = tag_links_verdict(args.tag_links_verdict)
+        print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.notes_verdict:
+        for folder in args.notes_verdict:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        verdict = notes_verdict(*args.notes_verdict)
         print(verdict)
         if verdict != "pass":
             sys.exit(2)
