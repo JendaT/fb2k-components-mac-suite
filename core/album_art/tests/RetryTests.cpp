@@ -102,4 +102,24 @@ TEST(cancelledWhileItWaits) {
     CHECK_EQ(s.outcome->calls, 0);
 }
 
+// A server that says nothing: each request ends after idleTimeout, and there is time for another two.
+TEST(silent) {
+    Search s;
+    std::string at;
+    for (Millis now{0}, asked{0}; now < Millis(40000); now += Millis(500)) {
+        if (s.asked() > static_cast<std::size_t>(std::ranges::count(at, ' '))) {
+            asked = now;
+            at += std::to_string(now.count()) + " ";
+            CHECK_EQ(s.http->requests().back().idleTimeout.count(), 10000);
+        }
+        if (s.http->waiting() && now - asked >= s.http->requests().back().idleTimeout) {
+            s.http->setAnswer([](const HttpRequest&) -> Result<HttpResponse> { return Error{ErrorKind::Timeout, 0, ""}; });
+            s.run();
+        }
+        s.executor->advance(Millis(500));
+    }
+    CHECK_EQ(at, "0 12000 27000 ");
+    CHECK(s.outcome->calls == 1 && s.outcome->error && s.outcome->error->code == ArtworkError::Timeout);
+}
+
 }  // namespace

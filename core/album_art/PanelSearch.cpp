@@ -2,8 +2,8 @@
 
 JL_COMPONENT_BEGIN(album_art)
 
-PanelSearch::PanelSearch(const MakeSearch& make, std::shared_ptr<PictureLoader> loader, PanelFooter& footer, std::shared_ptr<Client> client)
-    : footer_(footer), client_(std::move(client)), strip_(std::move(loader), *this),
+PanelSearch::PanelSearch(const MakeSearch& make, std::shared_ptr<PictureLoader> loader, PanelFooter& footer, std::shared_ptr<Client> client, std::shared_ptr<AlbumReader> album)
+    : footer_(footer), client_(std::move(client)), album_(std::move(album)), strip_(std::move(loader), *this),
       search_(make({.started = life_.guard([this] { footer_.searchStarted(); }),
                     .progress = life_.guard([this](const std::string& text) { if (!strip_.showing()) footer_.searching(text); }),
                     .found = life_.guard([this](const std::vector<RemoteArtwork>& artwork) { strip_.setResults(artwork); }),
@@ -21,10 +21,12 @@ void PanelSearch::start(const std::optional<TrackInfo>& track) {
     forgetResults();
     track_ = *track;
     search_->search(track_);
+    album_->read(track_, life_.guard([this, id = id_](std::optional<AlbumFacts> album) { if (id == id_) search_->setAlbum(std::move(album)); }));
 }
 
 void PanelSearch::cancel() {
     search_->cancel();
+    album_->stop();
     strip_.cancel();
     footer_.hide();
 }
@@ -32,6 +34,7 @@ void PanelSearch::cancel() {
 void PanelSearch::close(Id id, bool forget) {
     if (id != id_) return;
     search_->cancel();
+    album_->stop();
     strip_.drop();                                                 // a late one would open the footer again
     if (forget) strip_.forget();
     footer_.hide();
@@ -39,6 +42,7 @@ void PanelSearch::close(Id id, bool forget) {
 
 void PanelSearch::clear() {
     search_->cancel();
+    album_->stop();
     strip_.cancel();
     forgetResults();
     footer_.hide();

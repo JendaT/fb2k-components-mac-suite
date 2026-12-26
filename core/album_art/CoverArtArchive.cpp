@@ -3,6 +3,7 @@
 #include "common/Url.h"
 
 #include <algorithm>
+#include <iterator>
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -71,47 +72,71 @@ std::vector<RemoteArtwork> coverArtArchiveArtwork(std::string_view reply) {
 
 void CoverArtArchive::begin(const TrackInfo& track) {
     const std::optional<std::string> tagged = track.releaseGroupId && isReleaseId(*track.releaseGroupId) ? track.releaseGroupId : std::nullopt;
+    const bool byReleaseId = track.releaseId && isReleaseId(*track.releaseId);
     waitingFor_ = MusicBrainz::kName;
-    musicBrainz_->lookup(track, left(), running(), [this, weak = weak_from_this(), tagged](std::vector<Release> releases, std::optional<SourceError> error) {
+    musicBrainz_->lookup(track, left(), running(), [this, weak = weak_from_this(), tagged, byReleaseId, mine = factsOf(track)](std::vector<Release> releases, std::optional<SourceError> error) {
         const auto self = weak.lock();
         if (!self) return;
         waitingFor_.clear();
-        std::vector<std::string> urls;
-        std::optional<std::string> group = tagged;
+        struct Candidate { AlbumClaim claim; std::optional<std::string> groupId; MatchLevel level; };
+        std::vector<Candidate> candidates;
         for (const Release& release : releases) {
-            if (urls.size() == kMostReleases) break;
-            const bool grouped = release.groupId && isReleaseId(*release.groupId);
-            if (!isReleaseId(release.id) || (tagged && grouped && !text::equalsAsciiCase(*release.groupId, *tagged))) continue;
-            urls.push_back("https://coverartarchive.org/release/" + release.id);
-            if (!group && grouped) group = release.groupId;
+            const std::optional<std::string> groupId = release.groupId && isReleaseId(*release.groupId) ? release.groupId : std::nullopt;
+            const bool ofTagged = tagged && groupId && text::equalsAsciiCase(*groupId, *tagged);
+            if (!isReleaseId(release.id) || (tagged && groupId && !ofTagged)) continue;
+            Candidate c{.claim = {.id = release.id, .artist = release.artist, .album = release.album, .year = release.year, .trackCount = release.trackCount,
+                                  .byReleaseId = byReleaseId, .byGroupId = ofTagged}, .groupId = groupId, .level = {}};
+            c.level = matchAlbum(mine, c.claim).level;
+            candidates.push_back(std::move(c));
         }
-        if (group) urls.push_back("https://coverartarchive.org/release-group/" + *group);
-        if (urls.empty() && !error) error = SourceError{ArtworkError::InvalidMetadata, "Invalid MusicBrainz release ID"};
-        askNext(std::move(urls), std::move(error));
+        std::ranges::stable_sort(candidates, {}, &Candidate::level);
+        if (!candidates.empty() && candidates.front().level != MatchLevel::Wrong) std::erase_if(candidates, [](const Candidate& c) { return c.level == MatchLevel::Wrong; });
+        if (candidates.size() > kMostReleases) candidates.resize(kMostReleases);
+
+        std::vector<Place> places;
+        for (const Candidate& c : candidates) places.push_back({"https://coverartarchive.org/release/" + c.claim.id, c.claim});
+        // The group's picture stands for the release that led to it.
+        const auto grouped = std::ranges::find_if(candidates, [](const Candidate& c) { return c.groupId.has_value(); });
+        AlbumClaim ofGroup = tagged ? (candidates.empty() ? AlbumClaim() : candidates.front().claim) : grouped != candidates.end() ? grouped->claim : AlbumClaim();
+        ofGroup.byReleaseId = false;
+        ofGroup.byGroupId = tagged.has_value();
+        const std::optional<std::string> group = tagged ? tagged : grouped != candidates.end() ? grouped->groupId : std::nullopt;
+        if (group) places.push_back({"https://coverartarchive.org/release-group/" + *group, ofGroup});
+        if (places.empty() && !error) error = SourceError{ArtworkError::InvalidMetadata, "Invalid MusicBrainz release ID"};
+        askNext(std::move(places), std::move(error));
     });
 }
 
-void CoverArtArchive::askNext(std::vector<std::string> urls, std::optional<SourceError> error) {
-    if (urls.empty()) {
+void CoverArtArchive::beginTracks(const std::string& albumId) {
+    waitingFor_ = MusicBrainz::kName;
+    musicBrainz_->tracks(albumId, left(), running(), [this, weak = weak_from_this()](std::optional<TrackList> tracks, std::optional<SourceError> error) {
+        if (const auto self = weak.lock()) endTracks(std::move(tracks), std::move(error));
+    });
+}
+
+void CoverArtArchive::askNext(std::vector<Place> places, std::optional<SourceError> error) {
+    if (places.empty()) {
         end(std::move(error));
         return;
     }
     HttpRequest request;
-    request.url = urls.front();
+    request.url = places.front().url;
     request.headers = {{"Accept", "application/json"}};
-    urls.erase(urls.begin());
-    ask(std::move(request), [this, urls = std::move(urls), error = std::move(error)](const SourceReply& reply) {
+    const AlbumClaim claim = std::move(places.front().claim);
+    places.erase(places.begin());
+    ask(std::move(request), [this, claim, places = std::move(places), error = std::move(error)](const SourceReply& reply) {
         const std::optional<SourceError> failure = !reply.error && reply.status == 404 ? std::nullopt : failureOf(reply, "CAA");   // 404: it has no pictures
         if (failure) {
             // Only this release's reply may be broken. If the archive can't be reached or is busy, the next won't do better.
-            askNext(failure->code == ArtworkError::ApiError ? urls : std::vector<std::string>(), failure);
+            askNext(failure->code == ArtworkError::ApiError ? places : std::vector<Place>(), failure);
             return;
         }
         std::vector<RemoteArtwork> artwork = coverArtArchiveArtwork(reply.text());
+        for (RemoteArtwork& a : artwork) a.claim = claim;
         const bool front = std::ranges::any_of(artwork, [](const RemoteArtwork& a) { return a.type == RemoteType::Front; });
         found_.insert(found_.end(), std::make_move_iterator(artwork.begin()), std::make_move_iterator(artwork.end()));
         if (front) end();
-        else askNext(urls, error);
+        else askNext(places, error);
     });
 }
 

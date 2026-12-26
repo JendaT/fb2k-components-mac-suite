@@ -230,6 +230,7 @@ TEST(nothingWaitsForTheDisk) {
 
 struct SilentSearch final : OnlineSearch {
     void search(const TrackInfo&) override {}
+    void setAlbum(std::optional<AlbumFacts>) override {}
     void cancel() override {}
 };
 struct Footer final : PanelFooter {
@@ -246,12 +247,17 @@ struct Small final : PanelSearch::Client {
     FooterThumbnail thumbnail(SharedBytes) override { return {}; }
 };
 
+struct NoAlbum final : AlbumReader {
+    void read(const TrackInfo&, std::function<void(std::optional<AlbumFacts>)>) override {}
+    void stop() override {}
+};
+
 // A search in the panel that may start while a save waits for the disk
 struct Searched : Story {
     Searched() {
         http->setAnswer([](const HttpRequest&) -> Result<HttpResponse> { return Error{ErrorKind::Failed}; });   // that is shown too
         search = std::make_unique<PanelSearch>([this](SearchEvents e) { events = std::move(e); return std::make_shared<SilentSearch>(); },
-                                               std::make_shared<PictureLoader>(http, executor, std::make_shared<Codec>()), footer, std::make_shared<Small>());
+                                               std::make_shared<PictureLoader>(http, executor, std::make_shared<Codec>()), footer, std::make_shared<Small>(), std::make_shared<NoAlbum>());
     }
     void find(const std::string& album) {
         TrackInfo t;

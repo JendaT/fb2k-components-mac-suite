@@ -15,16 +15,20 @@ struct ChosenPicture { RemoteArtwork artwork; Picture picture; AnyPicture shown;
 // The type it opens with starts ticked, and its tick follows the picture on screen until the user ticks or unticks that type by
 // hand. Only pictures that have come can be ticked by hand, counted and saved.
 //
+// Results of other albums are left out until showOthers(), unless there are no others or it opens with one.
+//
 // It lives as long as a download is under way, also when the window has gone.
 class LightboxModel final : public std::enable_shared_from_this<LightboxModel> {
 public:
-    // From the top: the filters, the picture between the arrows, the line about it, the tick, and the bar with the two buttons.
+    // From the top: the filters, the picture between the arrows, the line about it, why it fits the album, the tick, and the
+    // bar with the two buttons, between them the one for the other albums.
     static constexpr Size kSize{700, 600};
     static constexpr double kFiltersTop = 12, kFiltersHeight = 24, kFiltersGap = 8;
     static constexpr double kPictureTop = 12, kPictureSide = 50, kPictureBottom = 8;   // under the filters, over the line
     static constexpr double kPictureShade = 0.05;                  // black behind it
     static constexpr double kArrowSide = 8, kArrowSize = 36;
-    static constexpr double kInfoSide = 20, kInfoHeight = 18, kInfoBottom = 4, kInfoSize = 12;
+    static constexpr double kInfoSide = 20, kInfoHeight = 18, kInfoSize = 12;
+    static constexpr double kReasonHeight = 16, kReasonBottom = 4, kReasonSize = 11;   // right under the line, as wide
     static constexpr double kErrorUp = 12, kErrorNarrower = 40, kErrorSize = 13, kRetryTop = 8;   // the error over the picture's middle, "Retry" under it
     static constexpr double kTickBottom = 8;
     static constexpr double kBarHeight = 50, kBarSide = 20;
@@ -48,6 +52,8 @@ public:
         bool loading = false;
         std::optional<std::string> error;                          // with "Retry"
         std::string info;
+        std::string reason;                                        // why it fits the album, or doesn't. Maybe empty
+        std::string others;                                        // the title of the button for showOthers(), or empty: no button
         bool canStep = false;
         bool ticked = false, canTick = false;
         std::string confirm = kConfirm;
@@ -65,6 +71,7 @@ public:
 
     void step(int by);
     void showFilter(std::size_t which);                            // of filters()
+    void showOthers();                                             // stays at the picture
     void setTicked(bool on);                                       // nothing without a picture
     void retry() { load(); }
     bool key(const KeyInput& key);                                 // false: not one of its own
@@ -77,7 +84,9 @@ private:
 
     LightboxModel(std::vector<RemoteArtwork> results, std::size_t first, std::shared_ptr<PictureLoader> loader, std::shared_ptr<Client> client);
 
+    bool listed(const RemoteArtwork& a) const { return withOthers_ || a.match.level != MatchLevel::Wrong; }
     const RemoteArtwork& shown() const { return results_[shown_[at_]]; }
+    void list();
     void show();
     void load();
     void stopDownload();
@@ -94,8 +103,9 @@ private:
     const std::shared_ptr<Client> client_;
 
     std::optional<RemoteType> filter_;
+    bool withOthers_;                                              // results of other albums are shown too
     std::vector<std::size_t> shown_;                               // places in results_
-    std::size_t at_;                                               // in shown_
+    std::size_t at_ = 0;                                           // in shown_
     std::map<RemoteType, std::size_t> ticked_;                     // places in results_
     std::map<RemoteType, Loaded> pictures_;                        // of the ticked, those that have come: what is saved
     std::optional<RemoteType> following_;                          // the type whose tick follows the screen

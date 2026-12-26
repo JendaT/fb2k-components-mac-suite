@@ -11,10 +11,11 @@ std::optional<std::string> keyOf(const RemoteArtwork& a) { return a.thumbnailUrl
 }  // namespace
 
 void ThumbnailStrip::setResults(std::vector<RemoteArtwork> results) {
+    most_ = std::min(kMost, shownAtFirst(results));
     results_.clear();
     for (RemoteArtwork& a : results) results_.push_back(std::make_shared<const RemoteArtwork>(std::move(a)));
     if (results_.empty()) return;
-    const std::vector<Found> first(results_.begin(), results_.begin() + static_cast<std::ptrdiff_t>(std::min(results_.size(), kMost)));
+    const std::vector<Found> first(results_.begin(), results_.begin() + static_cast<std::ptrdiff_t>(most_));
     for (const Found& result : first) fetch(result);
     show();
 }
@@ -36,7 +37,7 @@ void ThumbnailStrip::landed(const Found& result, const std::string& key, SharedB
 void ThumbnailStrip::show() {
     std::vector<Item> items;
     std::vector<Found> shown;
-    for (std::size_t i = 0; i < results_.size() && i < kMost; ++i) {
+    for (std::size_t i = 0; i < std::min(results_.size(), most_); ++i) {
         const std::optional<std::string> key = keyOf(*results_[i]);
         const auto picture = key ? pictures_.find(*key) : pictures_.end();
         if (picture == pictures_.end()) continue;

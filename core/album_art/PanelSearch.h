@@ -6,6 +6,14 @@
 
 JL_COMPONENT_BEGIN(album_art)
 
+// Finds out from the folder of a track which album it is of. Main thread.
+struct AlbumReader {
+    virtual ~AlbumReader() = default;
+    // Ends the one before. done: later, once, unless it is stopped; none: it isn't one album, or its folder can't be read.
+    virtual void read(const TrackInfo& track, std::function<void(std::optional<AlbumFacts>)> done) = 0;
+    virtual void stop() = 0;
+};
+
 // A panel's online search: from the sources to the small pictures in its footer. Main thread.
 class PanelSearch final : private ThumbnailStrip::Client {
 public:
@@ -14,7 +22,8 @@ public:
         virtual FooterThumbnail thumbnail(SharedBytes bytes) = 0;     // of a download, or for none or a broken one the sign for that. Without a label
     };
     using MakeSearch = std::function<std::shared_ptr<OnlineSearch>(SearchEvents events)>;
-    PanelSearch(const MakeSearch& make, std::shared_ptr<PictureLoader> loader, PanelFooter& footer, std::shared_ptr<Client> client);
+    PanelSearch(const MakeSearch& make, std::shared_ptr<PictureLoader> loader, PanelFooter& footer, std::shared_ptr<Client> client, std::shared_ptr<AlbumReader> album);
+    ~PanelSearch() { album_->stop(); }
     PanelSearch(const PanelSearch&) = delete;
     PanelSearch& operator=(const PanelSearch&) = delete;
 
@@ -38,6 +47,7 @@ private:
 
     PanelFooter& footer_;
     const std::shared_ptr<Client> client_;
+    const std::shared_ptr<AlbumReader> album_;
     ThumbnailStrip strip_;
     TrackInfo track_;
     Id id_ = 0;

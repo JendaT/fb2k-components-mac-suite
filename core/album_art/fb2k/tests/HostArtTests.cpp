@@ -3,6 +3,7 @@
 #include "album_art/fb2k/ArtFetch.h"
 #include "album_art/fb2k/ArtPanels.h"
 #include "album_art/fb2k/ArtworkGuid.h"
+#include "album_art/fb2k/HostAlbum.h"
 #include "album_art/fb2k/HostArt.h"
 #include "album_art/fb2k/HostCover.h"
 #include "album_art/fb2k/HostExecutor.h"
@@ -331,6 +332,46 @@ TEST(aFolderWithTooMany) {
     const FolderFacts facts = readFolder(w.track(), *w.files, w.abort);
     CHECK(facts.tooMany && facts.files.empty());
     CHECK(w.inputs.opened.empty());
+}
+
+TEST(theAlbumOfASearch) {
+    host();
+    World w;
+    for (const char* name : {"01.flac", "02.flac"}) {
+        w.files->addFile(kFolder + name, "x");
+        w.database.knows("file://" + kFolder + name, 0, {{"ARTIST", "Band"}, {"ALBUM", "Record"}, {"TITLE", name}, {"TRACKNUMBER", std::string(name).substr(0, 2)}});
+    }
+    const auto reader = makeAlbumReader(w.files);
+    std::vector<std::string> answers;
+    const auto read = [&](const std::string& location) {
+        TrackInfo track;
+        track.location = location;
+        reader->read(track, [&](std::optional<AlbumFacts> album) { answers.push_back(album ? album->artist + "/" + album->album + "/" + std::to_string(album->tracks.size()) : "none"); });
+    };
+    read(kSong);
+    CHECK(answers.empty());
+    executor().runAll();
+    CHECK_EQ(answers, (Strings{"Band/Record/2"}));
+    read("http://radio.example/x");
+    executor().runAll();
+    CHECK_EQ(answers.back(), "none");
+
+    // Only the last one answers, and none after a stop, however far it is.
+    read(kSong);
+    read("http://radio.example/x");
+    executor().runAll();
+    CHECK_EQ(answers.size(), 3u);
+    CHECK_EQ(answers.back(), "none");
+    read(kSong);
+    executor().runWorkers();
+    reader->stop();
+    executor().runAll();
+    CHECK_EQ(answers.size(), 3u);
+
+    w.database.knows("file://" + kFolder + "02.flac", 0, {{"ARTIST", "Band"}, {"ALBUM", "Another"}});
+    read(kSong);
+    executor().runAll();
+    CHECK_EQ(answers.back(), "none");
 }
 
 namespace {

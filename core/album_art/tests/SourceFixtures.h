@@ -124,7 +124,7 @@ inline void checkSearches(std::string_view source, std::size_t cases, const std:
             outcomes.push(o);
         }
         for (const HttpRequest& r : b.http->requests()) {
-            CHECK_EQ(r.idleTimeout.count(), 30000);
+            CHECK_EQ(r.idleTimeout.count(), 10000);
             Json headers = Json::object();
             for (const auto& [name, value] : r.headers) headers.set(name, Json::string(value));
             Json request = Json::object({{"method", Json::string(r.method)}, {"url", Json::string(r.url)}, {"headers", headers}});

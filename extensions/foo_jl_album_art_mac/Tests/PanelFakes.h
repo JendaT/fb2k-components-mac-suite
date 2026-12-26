@@ -22,6 +22,7 @@
 #include "album_art/PanelSearch.h"
 #include "album_art/fb2k/ArtFetch.h"
 #include "album_art/fb2k/ArtPanels.h"
+#include "album_art/fb2k/HostAlbum.h"
 #include "album_art/fb2k/HostArt.h"
 #include "album_art/fb2k/HostCover.h"
 #include "album_art/fb2k/HostExecutor.h"
@@ -243,6 +244,13 @@ struct ArtHostFake final : ArtHost {
         answered({});
     }
 };
+
+struct AlbumReaderFake final : AlbumReader {
+    void read(const TrackInfo &, std::function<void(std::optional<AlbumFacts>)>) override {}
+    void stop() override {}
+};
+std::shared_ptr<AlbumReader> makeAlbumReader(std::shared_ptr<Files>) { return std::make_shared<AlbumReaderFake>(); }
+
 std::shared_ptr<ArtHost> makeArtHost(std::shared_ptr<Files>) { return std::make_shared<ArtHostFake>(); }
 
 JL_COMPONENT_END
@@ -407,6 +415,7 @@ struct Footer final : jl::album_art::PanelFooter {
 namespace fakes {
 struct Search final : jl::album_art::OnlineSearch {
     void search(const jl::album_art::TrackInfo &track) override { note("search: " + track.artist + ", " + track.album); }
+    void setAlbum(std::optional<jl::album_art::AlbumFacts>) override {}
     void cancel() override { note("search: cancelled"); }
 };
 inline jl::album_art::SearchEvents search;                         // the last panel's

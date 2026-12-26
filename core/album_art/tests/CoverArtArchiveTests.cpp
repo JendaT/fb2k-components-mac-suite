@@ -196,4 +196,56 @@ TEST(cancelWhileTheLookupWaits) {
     CHECK_EQ(b.http->requests().size(), 1u);
 }
 
+// Releases of the album come before others that MusicBrainz takes for alike, and what each is goes along.
+TEST(theFittingReleases) {
+    const auto named = [](char id, const std::string& title, char group = 'f') {
+        return R"({"id":")" + uuid(id) + R"(","title":")" + title + R"(","date":"1999","track-count":9,"artist-credit":[{"name":"X"}],"release-group":{"id":")" + uuid(group) + R"("}})";
+    };
+    const auto of = [](const std::vector<std::string>& all) { return FakeHttp::text(200, R"({"releases":[)" + text::join(all, ",") + "]}"); };
+    { Archive a; a.lookup = of({named('a', "Other"), named('b', "x (Live)"), named('c', "x (Deluxe)"), named('d', "X", 'e')}); CHECK_EQ(a.search(), "dcE"); }
+    { Archive a; a.lookup = of({named('a', "Other")}); CHECK_EQ(a.search(), "aF"); }
+
+    Archive a;
+    a.lookup = of({named('a', "x")});
+    a.has['a'] = FakeHttp::text(200, image("a", "Back"));
+    a.has['f'] = FakeHttp::text(200, image("f", "Front"));
+    CHECK_EQ(a.search(), "aF a f");
+    const AlbumClaim claim{.id = uuid('a'), .artist = "X", .album = "x", .year = 1999, .trackCount = 9};
+    CHECK(a.outcome->artwork.at(0).claim == claim && a.outcome->artwork.at(1).claim == claim);
+
+    Archive tagged;
+    tagged.lookup = of({named('a', "x"), named('b', "x", 'd')});
+    tagged.has['d'] = FakeHttp::text(200, image("d", "Front"));
+    CHECK_EQ(tagged.search(uuid('d')), "bD d");
+    CHECK(tagged.outcome->artwork.at(0).claim.byGroupId && tagged.outcome->artwork.at(0).claim.id == uuid('b'));
+
+    Archive release;
+    release.has['e'] = FakeHttp::text(200, image("e", "Front"));
+    CHECK_EQ(release.search({}, uuid('e')), "e e");
+    CHECK(release.outcome->artwork.at(0).claim == (AlbumClaim{.id = uuid('e'), .byReleaseId = true}));
+}
+
+TEST(trackListsAreMusicBrainzs) {
+    Bench b;
+    b.http->setAnswer([](const HttpRequest& r) {
+        return FakeHttp::text(200, r.url.find("?inc=recordings") != std::string::npos ? R"({"media":[{"position":1,"tracks":[{"position":1,"title":"One","length":1000}]}]})"
+                                   : r.url.starts_with("https://musicbrainz.org") ? releases("a", 'f') : image("a", "Front"));
+    });
+    const auto source = make(b);
+    TrackInfo track;
+    track.artist = track.albumArtist = track.album = "x";
+    source->search(track, Millis(35000), into(std::make_shared<Outcome>()));
+    b.run(Millis(1000));
+    std::optional<TrackList> got;
+    source->tracks(uuid('a'), [&got](std::optional<TrackList> t, std::optional<SourceError>) { got = std::move(t); });
+    b.run();
+    CHECK(got && got->size() == 1);
+    int calls = 0;
+    source->tracks(uuid('a'), [&calls](auto&&...) { ++calls; });
+    source->cancel();
+    b.run(Millis(2000));
+    CHECK_EQ(calls, 0);
+    CHECK_EQ(b.http->requests().size(), 3u);                       // the cancelled one never went out
+}
+
 }  // namespace

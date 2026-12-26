@@ -32,9 +32,28 @@ std::vector<Release> musicBrainzReleases(std::string_view reply) {
         auto id = textIn(release, "id");
         if (!id) continue;
         const Json* group = release.find("release-group");
-        out.push_back({std::move(*id), group ? textIn(*group, "id") : std::nullopt});
+        std::string artist;                                        // "A", " & ", "B"
+        for (const Json& credit : arrayIn(release, "artist-credit")) {
+            const Json* join = credit.find("joinphrase");
+            artist += textIn(credit, "name").value_or("") + (join ? textOf(*join).value_or("") : "");
+        }
+        out.push_back({.id = std::move(*id), .groupId = group ? textIn(*group, "id") : std::nullopt, .artist = std::move(artist), .album = textIn(release, "title").value_or(""),
+                       .year = yearIn(release, "date"), .trackCount = countIn(release, "track-count")});
     }
     return out;
+}
+
+std::optional<TrackList> musicBrainzTracks(std::string_view reply) {
+    TrackList out;
+    const Json json = jsonObject(reply);
+    for (const Json& medium : arrayIn(json, "media")) {
+        for (const Json& t : arrayIn(medium, "tracks")) {
+            const Json* length = t.find("length");
+            out.push_back({.disc = countIn(medium, "position"), .number = countIn(t, "position"), .title = textIn(t, "title").value_or(""),
+                           .seconds = (length ? length->numberAsDouble().value_or(0) : 0) / 1000});
+        }
+    }
+    return out.empty() ? std::nullopt : std::optional(std::move(out));
 }
 
 std::string musicBrainzUserAgent(const std::optional<std::string>& program, const std::optional<std::string>& version) {
@@ -51,8 +70,24 @@ void MusicBrainz::lookup(const TrackInfo& track, Millis budget, CancelToken canc
         });
         return;
     }
+    ask(musicBrainzUrl(track), budget, std::move(cancel), [done = std::move(done)](const SourceReply& reply, std::optional<SourceError> error) {
+        std::vector<Release> releases;
+        if (!error) releases = musicBrainzReleases(reply.text());
+        if (!error && releases.empty()) error = SourceError{ArtworkError::NoResults, "No matching release found"};
+        done(std::move(releases), std::move(error));
+    });
+}
+
+void MusicBrainz::tracks(const std::string& releaseId, Millis budget, CancelToken cancel, ArtworkSource::TracksDone done) {
+    ask("https://musicbrainz.org/ws/2/release/" + releaseId + "?inc=recordings&fmt=json", budget, std::move(cancel),
+        [done = std::move(done)](const SourceReply& reply, std::optional<SourceError> error) {
+            done(error ? std::nullopt : musicBrainzTracks(reply.text()), std::move(error));
+        });
+}
+
+void MusicBrainz::ask(std::string url, Millis budget, CancelToken cancel, Answer answer) {
     const MonoTime now = clock_->awake();
-    waiting_.push_back({.url = musicBrainzUrl(track), .cancel = std::move(cancel), .done = std::move(done), .until = now + budget, .due = now, .retry = {}});
+    waiting_.push_back({.url = std::move(url), .cancel = std::move(cancel), .answer = std::move(answer), .until = now + budget, .due = now, .retry = {}});
     work();
 }
 
@@ -92,10 +127,7 @@ void MusicBrainz::send(Lookup lookup) {
             }
             std::optional<SourceError> error = failureOf(reply, kName);
             if (error) error->service = kName;
-            std::vector<Release> releases;
-            if (!error) releases = musicBrainzReleases(reply.text());
-            if (!error && releases.empty()) error = SourceError{ArtworkError::NoResults, "No matching release found"};
-            lookup.done(std::move(releases), std::move(error));
+            lookup.answer(reply, std::move(error));
         });
     });
 }

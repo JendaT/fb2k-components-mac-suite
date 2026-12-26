@@ -7,8 +7,8 @@ JL_COMPONENT_BEGIN(album_art)
 std::vector<RemoteArtwork> coverArtArchiveArtwork(std::string_view reply);
 
 // The pictures of a release, which MusicBrainz finds unless the track's tags name it. Of several that may be the one, up to
-// kMostReleases are asked for, and then their release group, until there is a front cover. If the tags name the group, releases
-// of others are left out.
+// kMostReleases are asked for, those first whose names fit best, and then their release group, until there is a front cover. If the
+// tags name the group, releases of others are left out.
 class CoverArtArchive final : public HttpSource {
 public:
     static constexpr std::size_t kMostReleases = 3;
@@ -19,8 +19,11 @@ public:
     const char* name() const override { return "Cover Art Archive"; }
 
 private:
+    struct Place { std::string url; AlbumClaim claim; };
+
     void begin(const TrackInfo& track) override;
-    void askNext(std::vector<std::string> urls, std::optional<SourceError> error);   // error: of an earlier one, if nothing better comes
+    void beginTracks(const std::string& albumId) override;
+    void askNext(std::vector<Place> places, std::optional<SourceError> error);   // error: of an earlier one, if nothing better comes
 
     const std::shared_ptr<MusicBrainz> musicBrainz_;
 };

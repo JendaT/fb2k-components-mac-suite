@@ -22,10 +22,12 @@
 #import "../Integration/OnlineSearch.h"
 #include "album_art/PanelSearch.h"
 #include "album_art/fb2k/ArtPanels.h"
+#include "album_art/fb2k/HostAlbum.h"
 #include "album_art/fb2k/HostPanel.h"
 #include "album_art/fb2k/TrackInfoReader.h"
 #include "Bridge.h"
 #include "MacImages.h"
+#include "Services.h"
 
 #include <memory>
 
@@ -252,7 +254,8 @@ PanelOptions Options(NSDictionary *parameters) {
     self.artView.isSquare = _options.square;
     self.artView.isZoomable = _options.zoomable;
     self.view = self.artView;
-    _search = std::make_unique<PanelSearch>(AlbumArtNewOnlineSearch, AlbumArtPictureLoader(), self.artView.footer, std::make_shared<Thumbnails>());
+    _search = std::make_unique<PanelSearch>(AlbumArtNewOnlineSearch, AlbumArtPictureLoader(), self.artView.footer, std::make_shared<Thumbnails>(),
+                                            jl::album_art::makeAlbumReader(jl::makeFiles()));
     _model->viewMade();
 }
 

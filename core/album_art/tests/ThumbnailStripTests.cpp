@@ -171,3 +171,17 @@ TEST(nothingComesAfterTheStripIsGone) {
     f.deliverAll();
     CHECK_EQ(f.times, 0);
 }
+
+TEST(otherAlbumsOnlyIfThereIsNothingElse) {
+    Footer f;
+    RemoteArtwork other = result("other");
+    other.match.level = MatchLevel::Wrong;
+    f.strip->setResults({other});
+    f.deliverAll();
+    CHECK_EQ(f.shown, "other@0 ");
+    f.strip->setResults({result("a"), other});
+    f.deliverAll();
+    CHECK_EQ(f.shown, "a@0 ");
+    CHECK(!f.strip->resultAt(1));
+    CHECK_EQ(f.strip->results(), 2u);
+}

@@ -4,6 +4,7 @@
 #include "common/Url.h"
 
 #include <algorithm>
+#include <iterator>
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -37,18 +38,38 @@ struct HttpSource::Request {
 };
 
 void HttpSource::search(const TrackInfo& track, Millis budget, Done done) {
-    stop();
+    cancel();
     done_ = std::move(done);
     until_ = clock_->awake() + budget;
-    budget_ = executor_->after(budget, [weak = weak_from_this()] {
-        if (const auto self = weak.lock()) self->end(SourceError{ArtworkError::Timeout, "Out of time", self->waitingFor_});
-    });
+    limit(budget);
     begin(track);
+}
+
+void HttpSource::tracks(const std::string& albumId, TracksDone done) {
+    cancel();
+    tracksDone_ = std::move(done);
+    if (left() <= Millis(0)) {
+        endTracks({}, SourceError{ArtworkError::Timeout, "Out of time"});
+        return;
+    }
+    limit(left());
+    beginTracks(albumId);
+}
+
+void HttpSource::limit(Millis budget) {
+    budget_ = executor_->after(budget, [weak = weak_from_this()] {
+        const auto self = weak.lock();
+        if (!self) return;
+        const SourceError late{ArtworkError::Timeout, "Out of time", self->waitingFor_};
+        if (self->tracksDone_) self->endTracks({}, late);
+        else self->end(late);
+    });
 }
 
 void HttpSource::cancel() {
     stop();
     done_ = nullptr;
+    tracksDone_ = nullptr;
 }
 
 void HttpSource::stop() {
@@ -65,6 +86,12 @@ void HttpSource::end(std::optional<SourceError> error) {
     std::vector<RemoteArtwork> found = std::exchange(found_, {});
     stop();
     done(std::move(found), std::move(error));
+}
+
+void HttpSource::endTracks(std::optional<TrackList> tracks, std::optional<SourceError> error) {
+    const TracksDone done = std::exchange(tracksDone_, nullptr);
+    stop();
+    done(std::move(tracks), std::move(error));
 }
 
 Millis HttpSource::left() const { return std::chrono::floor<Millis>(until_ - clock_->awake()); }
@@ -104,6 +131,30 @@ void AlbumSearchSource::begin(const TrackInfo& track) {
     });
 }
 
+void AlbumSearchSource::beginTracks(const std::string& albumId) { askPage(service_.tracksUrl(albumId), {}, 1); }
+
+void AlbumSearchSource::askPage(std::string url, TrackList before, std::size_t page) {
+    HttpRequest request;
+    request.url = url;
+    ask(std::move(request), [this, url, before = std::move(before), page](const SourceReply& reply) {
+        if (auto error = failureOf(reply, service_.name)) {
+            endTracks({}, std::move(error));
+            return;
+        }
+        TrackPage got = service_.tracks(reply.text());
+        if (!got.tracks || got.tracks->empty()) {
+            endTracks({});
+            return;
+        }
+        TrackList all = before;
+        all.insert(all.end(), std::make_move_iterator(got.tracks->begin()), std::make_move_iterator(got.tracks->end()));
+        const std::string host = url.substr(0, url.find('/', 8) + 1);   // the link goes to the same server, or nowhere
+        if (!got.next.empty() && page < kMostPages && got.next.starts_with(host)) askPage(std::move(got.next), std::move(all), page + 1);
+        else if (!got.next.empty() || all.size() < got.total) endTracks({});
+        else endTracks(std::move(all));
+    });
+}
+
 Json jsonObject(std::string_view reply) {
     auto json = parseJson(reply);
     return json && json.value().asObject() ? std::move(json.value()) : Json();
@@ -126,6 +177,30 @@ std::optional<std::string> textIn(const Json& object, std::string_view key) {
     const Json* value = object.find(key);
     std::optional<std::string> s = value ? textOf(*value) : std::nullopt;
     return s && !s->empty() ? s : std::nullopt;
+}
+
+static std::int64_t wholeIn(const Json& object, std::string_view key) {
+    const Json* value = object.find(key);
+    return value ? value->asInt().value_or(0) : 0;
+}
+
+int countIn(const Json& object, std::string_view key) {
+    const std::int64_t n = wholeIn(object, key);
+    return n > 0 && n <= 100000 ? static_cast<int>(n) : 0;
+}
+
+std::string idIn(const Json& object, std::string_view key) {
+    const std::int64_t n = wholeIn(object, key);
+    return n > 0 ? std::to_string(n) : std::string();
+}
+
+int yearIn(const Json& object, std::string_view key) {
+    const auto year = num::parseUInt(textIn(object, key).value_or("").substr(0, 4));
+    return year && *year >= 1000 ? static_cast<int>(*year) : 0;
+}
+
+bool isRepeated(const std::vector<RemoteArtwork>& earlier, const RemoteArtwork& artwork) {
+    return std::ranges::any_of(earlier, [&](const RemoteArtwork& e) { return e.fullUrl == artwork.fullUrl && e.claim == artwork.claim; });
 }
 
 std::string replacedText(std::string_view s, std::string_view from, std::string_view to) {

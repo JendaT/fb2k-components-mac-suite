@@ -25,7 +25,11 @@ struct ArtworkSource {
     virtual bool configured() const { return true; }               // false: it isn't asked
     // One at a time. budget: for all its requests and their repeats; then it ends with Timeout.
     virtual void search(const TrackInfo& track, Millis budget, Done done) = 0;
-    virtual void cancel() = 0;
+    // The whole track list of an album, by AlbumClaim::id of what the last search has found. After that search has ended, and
+    // within its budget. Called as Done. Nothing: it isn't known, or may be incomplete.
+    using TracksDone = std::function<void(std::optional<TrackList> tracks, std::optional<SourceError> error)>;
+    virtual void tracks(const std::string& albumId, TracksDone done) { (void)albumId; done(std::nullopt, std::nullopt); }
+    virtual void cancel() = 0;                                     // of both
 };
 
 // What came back for a request.
@@ -42,7 +46,7 @@ SourceReply sourceReply(Result<HttpResponse> response);
 // Why a reply can't be used: anything but 200.
 std::optional<SourceError> failureOf(const SourceReply& reply, std::string_view service);
 
-inline constexpr Millis kSourceTimeout{30000};                     // without a sign of the server
+inline constexpr Millis kSourceTimeout{10000};                     // without a sign of the server. A repeat still fits into kSourceBudget
 SourceError missingNames();                                        // the track has no artist or no album
 
 // A source over http.
@@ -51,16 +55,20 @@ public:
     HttpSource(std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor, std::shared_ptr<Clock> clock)
         : http_(std::move(http)), executor_(std::move(executor)), clock_(std::move(clock)) {}
     void search(const TrackInfo& track, Millis budget, Done done) final;
+    void tracks(const std::string& albumId, TracksDone done) final;
     void cancel() final;
 
 protected:
     virtual void begin(const TrackInfo& track) = 0;                // asks, and calls end in the end
+    virtual void beginTracks(const std::string& albumId) { (void)albumId; endTracks({}); }   // asks, and calls endTracks in the end
     void end(std::optional<SourceError> error = {});               // with found_. The last call of whoever makes it
+
+    void endTracks(std::optional<TrackList> tracks, std::optional<SourceError> error = {});
 
     // One request at a time, sent again as Retry says. The answer comes on the main thread, unless the search has ended.
     void ask(HttpRequest request, std::function<void(const SourceReply&)> answer);
     Millis left() const;
-    const CancelToken& running() const { return running_; }        // of this search: cancelled when it ends, however it does
+    const CancelToken& running() const { return running_; }        // cancelled when the search or the track list ends, however it does
 
     std::string waitingFor_;                                       // the service, if it isn't the source itself. To blame when the time is up
     std::vector<RemoteArtwork> found_;
@@ -72,11 +80,20 @@ private:
     struct Request;
     void send(std::shared_ptr<Request> request);
     void stop();
+    void limit(Millis budget);
 
     CancelToken running_;
-    Done done_;
+    Done done_;                                                    // of these two, one at most
+    TracksDone tracksDone_;
     MonoTime until_{};
     TimerToken budget_, repeat_;
+};
+
+// One reply about an album's tracks. No tracks: it can't be used.
+struct TrackPage {
+    std::optional<TrackList> tracks;
+    std::size_t total = 0;                                         // of the album, as the service says. 0: it doesn't
+    std::string next;                                              // the address of the next page, or empty
 };
 
 // A service that has front covers only and answers an album search with them.
@@ -84,6 +101,8 @@ struct AlbumSearch {
     const char *id, *name;
     std::string (*url)(const TrackInfo& track);
     std::vector<RemoteArtwork> (*artwork)(std::string_view reply);
+    std::string (*tracksUrl)(std::string_view albumId);
+    TrackPage (*tracks)(std::string_view reply);
 };
 class AlbumSearchSource final : public HttpSource {
 public:
@@ -93,7 +112,11 @@ public:
     const char* name() const override { return service_.name; }
 
 private:
+    static constexpr std::size_t kMostPages = 3;
+
     void begin(const TrackInfo& track) override;
+    void beginTracks(const std::string& albumId) override;
+    void askPage(std::string url, TrackList before, std::size_t page);
 
     const AlbumSearch service_;
 };
@@ -103,6 +126,11 @@ Json jsonObject(std::string_view reply);
 const Json::Array& arrayIn(const Json& object, std::string_view key);   // empty if it is something else
 std::optional<std::string> textOf(const Json& value);              // nothing if it isn't text. As NSJSONSerialization, without one U+FEFF in front
 std::optional<std::string> textIn(const Json& object, std::string_view key);   // nothing also if it is empty
+int countIn(const Json& object, std::string_view key);             // a whole number, or 0
+std::string idIn(const Json& object, std::string_view key);        // a number above 0 as text, or empty
+int yearIn(const Json& object, std::string_view key);              // of a date that begins with it, or 0
+// Whether an earlier result has the same picture for the same album. For services that send one twice.
+bool isRepeated(const std::vector<RemoteArtwork>& earlier, const RemoteArtwork& artwork);
 
 // stringByReplacingOccurrencesOfString: leaves a character alone if a combining mark follows it.
 std::string replacedText(std::string_view s, std::string_view from, std::string_view to);

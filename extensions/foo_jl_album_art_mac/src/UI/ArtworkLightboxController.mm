@@ -19,6 +19,7 @@ using jl::album_art::LightboxModel;
 @property (nonatomic, strong) NSImageView *imageView;
 @property (nonatomic, strong) NSProgressIndicator *loadingSpinner;
 @property (nonatomic, strong) NSTextField *infoLabel;
+@property (nonatomic, strong) NSTextField *reasonLabel;
 @property (nonatomic, strong) NSTextField *errorLabel;
 @property (nonatomic, strong) NSButton *retryButton;
 @property (nonatomic, strong) NSButton *prevButton;
@@ -26,6 +27,7 @@ using jl::album_art::LightboxModel;
 @property (nonatomic, strong) NSButton *selectCheckbox;
 @property (nonatomic, strong) NSButton *confirmButton;
 @property (nonatomic, strong) NSButton *cancelButton;
+@property (nonatomic, strong) NSButton *othersButton;
 
 - (void)updateDisplay;
 - (void)updateTypeFilterButtons;
@@ -130,6 +132,10 @@ struct LightboxClient final : LightboxModel::Client {
     self.infoLabel = [self createLabelWithSize:LightboxModel::kInfoSize color:[NSColor secondaryLabelColor]];
     [container addSubview:self.infoLabel];
 
+    self.reasonLabel = [self createLabelWithSize:LightboxModel::kReasonSize color:[NSColor secondaryLabelColor]];
+    self.reasonLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    [container addSubview:self.reasonLabel];
+
     self.errorLabel = [self createLabelWithSize:LightboxModel::kErrorSize color:[NSColor systemRedColor]];
     self.errorLabel.hidden = YES;
     [container addSubview:self.errorLabel];
@@ -148,6 +154,10 @@ struct LightboxClient final : LightboxModel::Client {
 
     self.cancelButton = [self createButtonWithTitle:LightboxModel::kCancel action:@selector(dismiss) key:@"\e"];
     [bottomBar addSubview:self.cancelButton];
+
+    self.othersButton = [self createButtonWithTitle:"" action:@selector(showOtherAlbums) key:@""];
+    self.othersButton.hidden = YES;
+    [bottomBar addSubview:self.othersButton];
 
     self.confirmButton = [self createButtonWithTitle:LightboxModel::kConfirm action:@selector(confirmSelection) key:@"\r"];
     [self.confirmButton setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -185,8 +195,13 @@ struct LightboxClient final : LightboxModel::Client {
 
         [self.infoLabel.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:LightboxModel::kInfoSide],
         [self.infoLabel.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-LightboxModel::kInfoSide],
-        [self.infoLabel.bottomAnchor constraintEqualToAnchor:self.selectCheckbox.topAnchor constant:-LightboxModel::kInfoBottom],
+        [self.infoLabel.bottomAnchor constraintEqualToAnchor:self.reasonLabel.topAnchor],
         [self.infoLabel.heightAnchor constraintEqualToConstant:LightboxModel::kInfoHeight],
+
+        [self.reasonLabel.leadingAnchor constraintEqualToAnchor:self.infoLabel.leadingAnchor],
+        [self.reasonLabel.trailingAnchor constraintEqualToAnchor:self.infoLabel.trailingAnchor],
+        [self.reasonLabel.bottomAnchor constraintEqualToAnchor:self.selectCheckbox.topAnchor constant:-LightboxModel::kReasonBottom],
+        [self.reasonLabel.heightAnchor constraintEqualToConstant:LightboxModel::kReasonHeight],
 
         [self.selectCheckbox.centerXAnchor constraintEqualToAnchor:container.centerXAnchor],
         [self.selectCheckbox.bottomAnchor constraintEqualToAnchor:bottomBar.topAnchor constant:-LightboxModel::kTickBottom],
@@ -198,6 +213,9 @@ struct LightboxClient final : LightboxModel::Client {
 
         [self.cancelButton.leadingAnchor constraintEqualToAnchor:bottomBar.leadingAnchor constant:LightboxModel::kBarSide],
         [self.cancelButton.centerYAnchor constraintEqualToAnchor:bottomBar.centerYAnchor],
+
+        [self.othersButton.centerXAnchor constraintEqualToAnchor:bottomBar.centerXAnchor],
+        [self.othersButton.centerYAnchor constraintEqualToAnchor:bottomBar.centerYAnchor],
 
         [self.confirmButton.trailingAnchor constraintEqualToAnchor:bottomBar.trailingAnchor constant:-LightboxModel::kBarSide],
         [self.confirmButton.centerYAnchor constraintEqualToAnchor:bottomBar.centerYAnchor],
@@ -255,6 +273,9 @@ struct LightboxClient final : LightboxModel::Client {
     self.errorLabel.hidden = !v.error;
     self.retryButton.hidden = !v.error;
     self.infoLabel.stringValue = jl::ns(v.info);
+    self.reasonLabel.stringValue = jl::ns(v.reason);
+    self.othersButton.title = jl::ns(v.others);
+    self.othersButton.hidden = v.others.empty();
     self.prevButton.enabled = v.canStep;
     self.nextButton.enabled = v.canStep;
     self.selectCheckbox.state = v.ticked ? NSControlStateValueOn : NSControlStateValueOff;
@@ -306,6 +327,7 @@ struct LightboxClient final : LightboxModel::Client {
 - (void)toggleSelection:(NSButton *)sender { _model->setTicked(sender.state == NSControlStateValueOn); }
 - (void)navigateToPrevious { _model->step(-1); }
 - (void)navigateToNext { _model->step(1); }
+- (void)showOtherAlbums { _model->showOthers(); }
 - (void)retryLoadImage { _model->retry(); }
 - (void)dismiss { _model->cancel(); }
 - (void)confirmSelection { _model->confirm(); }

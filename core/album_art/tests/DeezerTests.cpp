@@ -70,4 +70,120 @@ TEST(gone) {
     CHECK_EQ(outcome->calls, 0);
 }
 
+TEST(claims) {
+    const auto artwork = deezerArtwork(R"x({"data":[{"id":12114248,"title":"The Wall","nb_tracks":26,"cover_xl":"https://img.example/a.jpg","artist":{"name":"Pink Floyd"}},
+        {"id":2,"title":"The Wall (Deluxe)","cover_xl":"https://img.example/a.jpg"},{"id":2,"title":"The Wall (Deluxe)","cover_xl":"https://img.example/a.jpg"}]})x");
+    CHECK_EQ(artwork.size(), 2u);                                  // one picture for two albums, and a repeated row
+    CHECK(artwork.at(0).claim == (AlbumClaim{.id = "12114248", .artist = "Pink Floyd", .album = "The Wall", .trackCount = 26}));
+    CHECK(artwork.at(1).claim == (AlbumClaim{.id = "2", .artist = "", .album = "The Wall (Deluxe)"}));
+}
+
+TEST(trackPages) {
+    const TrackPage page = deezerTracks(R"x({"data":[{"title":"Hey You (2011 Remastered Version)","disk_number":2,"track_position":1,"duration":280},{}],"total":26,"next":"https://api.deezer.com/x"})x");
+    CHECK_EQ(page.tracks->size(), 2u);
+    const TrackFact& t = page.tracks->at(0);
+    CHECK_EQ(t.title, "Hey You (2011 Remastered Version)");
+    CHECK(t.disc == 2 && t.number == 1 && t.seconds == 280);
+    CHECK(page.tracks->at(1).number == 0 && page.tracks->at(1).seconds == 0);
+    CHECK_EQ(page.total, 26u);
+    CHECK_EQ(page.next, "https://api.deezer.com/x");
+    CHECK(!deezerTracks(R"({"error":{"message":"Quota limit exceeded","code":4}})").tracks);
+    CHECK(!deezerTracks("oops").tracks);
+}
+
+// Track lists over http, whatever the service
+
+struct Listed { int calls = 0; std::optional<TrackList> tracks; std::optional<SourceError> error; };
+struct Lists : Bench {
+    Lists() {
+        http->setAnswer([this](const HttpRequest& r) -> Result<HttpResponse> {
+            const auto reply = replies.find(r.url);
+            return FakeHttp::text(reply == replies.end() ? 200 : reply->second.first, reply == replies.end() ? "{}" : reply->second.second);
+        });
+        TrackInfo track;
+        track.artist = track.albumArtist = track.album = "x";
+        source->search(track, kBudget, into(std::make_shared<Outcome>()));
+        run();
+    }
+    std::shared_ptr<Listed> tracks() {
+        const auto listed = std::make_shared<Listed>();
+        source->tracks("7", [listed](std::optional<TrackList> t, std::optional<SourceError> e) { ++listed->calls; listed->tracks = std::move(t); listed->error = std::move(e); });
+        return listed;
+    }
+    void page(const std::string& url, int rows, const std::string& more) {
+        std::string body;
+        for (int i = 0; i < rows; ++i) body += std::string(i ? "," : "") + R"({"title":"t","track_position":1,"duration":60})";
+        replies[url] = {200, R"({"data":[)" + body + "]" + more + "}"};
+    }
+    std::map<std::string, std::pair<int, std::string>> replies;
+    std::shared_ptr<AlbumSearchSource> source = make(*this);
+};
+const std::string kFirst = "https://api.deezer.com/album/7/tracks?limit=200", kSecond = "https://api.deezer.com/album/7/tracks?index=2";
+
+TEST(wholeLists) {
+    Lists l;
+    l.page(kFirst, 2, R"(,"total":2)");
+    auto got = l.tracks();
+    l.run();
+    CHECK(got->calls == 1 && got->tracks && got->tracks->size() == 2 && !got->error);
+    l.page(kFirst, 2, R"(,"total":3,"next":")" + kSecond + "\"");
+    l.page(kSecond, 1, R"(,"total":3)");
+    got = l.tracks();
+    l.run();
+    CHECK(got->tracks && got->tracks->size() == 3);
+}
+
+// One that may be cut is no list.
+TEST(cutLists) {
+    Lists l;
+    const auto isCut = [&l] {
+        const auto got = l.tracks();
+        l.run();
+        CHECK_EQ(got->calls, 1);
+        CHECK(!got->error);
+        return !got->tracks;
+    };
+    l.page(kFirst, 2, R"(,"total":3)");
+    CHECK(isCut());
+    l.page(kFirst, 2, R"(,"total":2,"next":"https://elsewhere.example/")");
+    CHECK(isCut());
+    CHECK_EQ(l.http->requests().back().url, kFirst);               // the other server isn't asked
+    l.page(kFirst, 2, R"(,"next":")" + kFirst + "\"");             // for ever
+    CHECK(isCut());
+    l.page(kFirst, 0, "");
+    CHECK(isCut());
+    l.replies[kFirst] = {200, "oops"};
+    CHECK(isCut());
+}
+
+TEST(listsThatFail) {
+    Lists l;
+    l.replies[kFirst] = {404, ""};
+    const auto got = l.tracks();
+    l.run();
+    CHECK(got->calls == 1 && !got->tracks && got->error && got->error->code == ArtworkError::ApiError);
+}
+
+// The time of the search counts for its track lists too.
+TEST(listsWithinTheBudget) {
+    Lists l;
+    l.executor->advance(Millis(30000));
+    const auto got = l.tracks();
+    l.executor->advance(Millis(4999));
+    CHECK_EQ(got->calls, 0);
+    l.executor->advance(Millis(1));
+    CHECK(got->calls == 1 && got->error && got->error->code == ArtworkError::Timeout);
+    const auto late = l.tracks();
+    CHECK(late->calls == 1 && late->error && late->error->code == ArtworkError::Timeout);
+    CHECK_EQ(l.http->requests().size(), 2u);
+}
+
+TEST(cancelledLists) {
+    Lists l;
+    const auto got = l.tracks();
+    l.source->cancel();
+    l.run(Millis(60000));
+    CHECK_EQ(got->calls, 0);
+}
+
 }  // namespace
