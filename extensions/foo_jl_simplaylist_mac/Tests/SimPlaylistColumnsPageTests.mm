@@ -811,6 +811,16 @@ void testSelection() {
     page.addRemove(1);
     CHECK(idsIn(documents.values[Cat]) == "custom.3", "which is what - takes");
     CHECK(page.custom().selectedRow == -1 && ![control isEnabledForSegment:1], "and nothing is selected then");
+
+    g_context = "the selected last row, in a table that got shorter";
+    documents.values[Cat] = json(@[made(@"custom.1", @"One", @"%1%"), made(@"custom.2", @"Two", @"%2%"), made(@"custom.3", @"Three", @"%3%")]);
+    [page.page viewWillAppear];
+    [page.custom() selectRowIndexes:[NSIndexSet indexSetWithIndex:2] byExtendingSelection:NO];
+    documents.values[Cat] = json(@[made(@"custom.3", @"Three", @"%3%")]);
+    [page.page viewWillAppear];
+    CHECK(page.custom().selectedRow == 0 && [control isEnabledForSegment:1], "still selected");
+    page.addRemove(1);
+    CHECK(idsIn(documents.values[Cat]).empty(), "and what - takes");
 }
 
 void testHowRowsLook() {

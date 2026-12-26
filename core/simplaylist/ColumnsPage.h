@@ -23,6 +23,7 @@
 #pragma once
 
 #include "ColumnStore.h"
+#include "PrefsLayout.h"
 #include "PrefsText.h"
 #include "common/Executor.h"
 
@@ -60,6 +61,11 @@ inline constexpr double kCustomTableHeight = 300;
 inline constexpr double kCustomTableHeightOverLists = 140;  // the same table on the Columns page
 inline constexpr double kListTableHeight = 280;
 
+inline constexpr int kCustomHintLines = 1, kListHintLines = 2;          // the room a card's hint has at least
+inline constexpr double kHintGap = prefs_layout::kRowGap - 4;           // between it and the table
+inline constexpr double kAddRemoveGap = 6;                              // between the custom columns and the +/- under them
+inline constexpr double kAddRemoveWidth = 48, kAddRemoveHeight = 24;    // both buttons, half each
+
 }  // namespace columns_page
 
 // The stored documents, as columns::Store has them. Every load reads, and a save says whether it was confirmed.
@@ -77,7 +83,9 @@ class ColumnsPage {
 public:
     struct Host {
         std::function<void(std::optional<columns::Set>)> changed;  // tell the others: that set's columns, or, with none, both sets'
-        std::function<void()> show;                    // everything, and the selection
+        // Everything, and the selection: read selected() before filling the table, and send no select() for what the table
+        // reports while it is filled and its selection set. That would lose the selection.
+        std::function<void()> show;
         std::function<void(std::size_t)> reveal;       // scroll to this row of the custom columns
         std::function<bool()> editing;                 // whether a field of this page is being edited
         std::function<void()> endEditing;              // which saves it. What is clicked doesn't do that by itself

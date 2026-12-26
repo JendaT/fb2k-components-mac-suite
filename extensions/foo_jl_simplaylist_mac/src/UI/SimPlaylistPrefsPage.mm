@@ -65,7 +65,6 @@ constexpr CGFloat kSliderHeight = 21;
 constexpr int kPatternLineLines = 2;         // a pattern's line at least: its preview or typo warning
 constexpr CGFloat kHintLineHeight = 14;      // a line of an 11 pt hint, as addHint: reserves them
 constexpr CGFloat kValueLabelReserve = 64;   // a heading's width left to the value label right of it
-constexpr CGFloat kAddRemoveGap = 6;  // between the table and the +/- under it
 constexpr CGFloat kBadgeGap = 1;            // between Try JL Shell's title and its badge: with the labels' insets, a space
 constexpr CGFloat kGateHintGap = 2;         // between the gate and its hint
 constexpr CGFloat kShellPreviewWidth = 176;  // the drawing of JL Shell's default layout (P16), 1280 x 800 scaled
@@ -1333,8 +1332,8 @@ static NSTableColumn *addTableColumn(NSTableView *table, const columns_page::Tab
     const CGFloat x = cardX + kCardPad;
     CGFloat y = top + kCardPad;
     [self addCardTitle:title x:x y:&y];
-    c.hintLabel = [_cards addHint:ns(hint) x:x y:&y width:kInnerWidth lines:2];
-    y += kRowGap - 4;
+    c.hintLabel = [_cards addHint:ns(hint) x:x y:&y width:kInnerWidth lines:columns_page::kListHintLines];
+    y += columns_page::kHintGap;
 
     NSTableView *table = newTable(kInnerWidth, columns_page::kListTableHeight, identifier);
     // The name takes what the others, of a fixed width, leave.
@@ -1368,8 +1367,8 @@ static NSTableColumn *addTableColumn(NSTableView *table, const columns_page::Tab
     const CGFloat top = kCardsTop;
     CGFloat y = top + kCardPad;
     [self addCardTitle:prefs_text::kCustomColumnsCard x:x y:&y];
-    c.hintLabel = [_cards addHint:ns(hint) x:x y:&y width:w lines:1];
-    y += kRowGap - 4;
+    c.hintLabel = [_cards addHint:ns(hint) x:x y:&y width:w lines:columns_page::kCustomHintLines];
+    y += columns_page::kHintGap;
 
     // The table as the page had it before P9-4: its columns, widths, row height and grid.
     NSTableView *table = newTable(w, tableHeight, SimPlaylistPrefsCustomColumnsTableId);
@@ -1380,15 +1379,16 @@ static NSTableColumn *addTableColumn(NSTableView *table, const columns_page::Tab
 
     c.tableScrollView = [self addTable:table inFrame:NSMakeRect(x, y, w, tableHeight)];
     c.tableView = table;
-    y += tableHeight + kAddRemoveGap;
+    y += tableHeight + columns_page::kAddRemoveGap;
 
     // +/- under the table's bottom-left corner
-    NSSegmentedControl *addRemove = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(x, y, 48, 24)];
+    NSSegmentedControl *addRemove = [[NSSegmentedControl alloc]
+        initWithFrame:NSMakeRect(x, y, columns_page::kAddRemoveWidth, columns_page::kAddRemoveHeight)];
     addRemove.segmentCount = 2;
     [addRemove setLabel:@"+" forSegment:0];
     [addRemove setLabel:@"-" forSegment:1];
-    [addRemove setWidth:24 forSegment:0];
-    [addRemove setWidth:24 forSegment:1];
+    [addRemove setWidth:columns_page::kAddRemoveWidth / 2 forSegment:0];
+    [addRemove setWidth:columns_page::kAddRemoveWidth / 2 forSegment:1];
     addRemove.segmentStyle = NSSegmentStyleSmallSquare;
     addRemove.target = _target;
     addRemove.action = @selector(addRemoveClicked:);
@@ -1397,7 +1397,7 @@ static NSTableColumn *addTableColumn(NSTableView *table, const columns_page::Tab
     addRemove.identifier = SimPlaylistPrefsCustomColumnsAddRemoveId;
     [_page addSubview:addRemove];
     c.addRemoveControl = addRemove;
-    y += 24;
+    y += columns_page::kAddRemoveHeight;
 
     return [self closeCardAtX:cardX top:top bottom:y width:cardWidth];
 }
