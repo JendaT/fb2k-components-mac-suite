@@ -14,12 +14,15 @@
 #import <Cocoa/Cocoa.h>
 #import "../src/Core/AlbumArtCache.h"
 #import "../src/Core/ArtImage.h"
+#import "../src/Core/ArtPlatform.h"
 #import "../src/Core/ArtWashImage.h"
 #import "../src/Core/SimPlaylistNotifications.h"
 #import "../src/Core/ArtStorePlatform.h"
 #include "../src/Core/ShutdownGate.h"
 #include "../src/Integration/LayoutCache.h"
 #include "fb2k/SdkServices.h"
+#include "simplaylist/PanelCovers.h"
+#include "simplaylist/fb2k/ArtHostTracks.h"
 #import "../src/UI/AlbumArtPlaceholder.h"
 #import "Bridge.h"
 #import "TestHarness.h"
@@ -35,6 +38,35 @@
 #include <vector>
 
 using namespace simplaylist::art;
+
+// What a panel asks of the cache, as these cases put it.
+struct ArtWant {
+    std::string key;
+    metadb_handle_ptr payload;
+};
+@interface AlbumArtCache (Asking)
+@property (nonatomic, readonly) uint64_t generation;
+@end
+@implementation AlbumArtCache (Asking)
+- (uint64_t)newPanel { return simplaylist::coverSource().newPanel(); }
+- (void)setWantedVisible:(std::vector<ArtWant>)visible overscan:(std::vector<ArtWant>)overscan forPanel:(uint64_t)panel {
+    const auto wants = [](const std::vector<ArtWant> &list) {
+        std::vector<CoverSource::Want> out;
+        for (const ArtWant &want : list) out.push_back({want.key, makeArtJob(want.payload, simplaylist::hostQuitGate())});
+        return out;
+    };
+    simplaylist::coverSource().setWanted(panel, wants(visible), wants(overscan));
+}
+- (BOOL)isKey:(const std::string &)key wantedByPanel:(uint64_t)panel { return simplaylist::coverSource().isWanted(panel, key); }
+- (NSImage *)cachedImageForKey:(const std::string &)key { return imageOf(simplaylist::coverSource().cached(key)); }
+- (BOOL)isKeyOutOfDate:(const std::string &)key { return simplaylist::coverSource().isOutOfDate(key); }
+- (NSImage *)standInImageForCover:(const std::string &)cover pixels:(int)pixels {
+    return imageOf(simplaylist::coverSource().standIn(cover, pixels));
+}
+- (BOOL)hasNoImageForCover:(const std::string &)cover { return simplaylist::coverSource().hasNoImage(cover); }
+- (BOOL)hasConfirmedNoArtForCover:(const std::string &)cover { return simplaylist::coverSource().hasConfirmedNoArt(cover); }
+- (uint64_t)generation { return simplaylist::coverSource().generation(); }
+@end
 
 // --- foobar2000 ---
 
@@ -618,12 +650,7 @@ void testPanels() {
     wish({want(mine, 64)});
     wish({want(theirs, 64)}, {}, other);
     CHECK([cache() isKey:keyOf(theirs, 64) wantedByPanel:other] && ![cache() isKey:keyOf(theirs, 64) wantedByPanel:g_panel], "each its own list");
-    __block bool removed = false;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
-        [AlbumArtCache removePanel:other];
-        dispatch_async(dispatch_get_main_queue(), ^{ removed = true; });
-    });
-    CHECK(waitFor(^{ return (bool)(removed); }), "closed from another thread");
+    simplaylist::coverSource().removePanel(other);
     CHECK(![cache() isKey:keyOf(theirs, 64) wantedByPanel:other], "its keys are gone");
     CHECK([cache() isKey:keyOf(mine, 64) wantedByPanel:g_panel], "and the other's are as they were");
     for (int i = 0; i < 8; i++) letGo(pathOf("busy" + std::to_string(i)));
@@ -883,7 +910,6 @@ void quitWithNothing() {
     metadb_handle_list changed;
     changed.add_item(trackAt(pathOf("x")));
     [AlbumArtCache tracksDidChange:changed];
-    [AlbumArtCache removePanel:1];
     CHECK_EQ(simplaylist::hostShutdownGate().waitForDrain(std::chrono::seconds(1)), 0, "nobody's there");
     CHECK(filesOf(g_root).empty(), "and nothing is made");
 }

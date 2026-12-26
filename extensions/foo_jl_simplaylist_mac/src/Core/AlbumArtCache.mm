@@ -38,13 +38,6 @@ void postArtChanged(const std::string *cover) {
                                                       userInfo:announced ? @{SimPlaylistArtChangedKey: announced} : nil];
 }
 
-std::vector<art::ArtCacheEngine::Want> engineWants(const std::vector<ArtWant> &wants) {
-    std::vector<art::ArtCacheEngine::Want> out;
-    out.reserve(wants.size());
-    for (const ArtWant &want : wants) out.push_back({want.key, art::makeArtJob(want.payload, simplaylist::hostQuitGate())});
-    return out;
-}
-
 // A plan's art_slots, or the build's. Main thread.
 art::ArtLoadSlots g_artSlots = art::kArtLoadSlots;
 
@@ -154,16 +147,6 @@ static AlbumArtCache *g_sharedCache = nil;
     cache->_engine->tracksChanged(art::makeArtChange(tracks, simplaylist::hostQuitGate()));
 }
 
-+ (void)removePanel:(uint64_t)panel {
-    if (!NSThread.isMainThread) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self removePanel:panel];
-        });
-        return;
-    }
-    if (AlbumArtCache *cache = g_sharedCache) cache->_engine->removePanel(panel);
-}
-
 - (instancetype)init {
     self = [super init];
     if (self) {
@@ -203,46 +186,8 @@ static AlbumArtCache *g_sharedCache = nil;
     return *_engine;
 }
 
-- (nullable NSImage *)cachedImageForKey:(const std::string &)key {
-    return simplaylist::art::imageOf(self.mainEngine.cached(key));
-}
-
-- (BOOL)isKeyOutOfDate:(const std::string &)key {
-    return self.mainEngine.isOutOfDate(key);
-}
-
-- (nullable NSImage *)standInImageForCover:(const std::string &)cover pixels:(int)pixels {
-    return simplaylist::art::imageOf(self.mainEngine.standIn(cover, pixels));
-}
-
-- (BOOL)hasNoImageForCover:(const std::string &)cover {
-    return self.mainEngine.hasNoImage(cover);
-}
-
-- (BOOL)hasConfirmedNoArtForCover:(const std::string &)cover {
-    return self.mainEngine.hasConfirmedNoArt(cover);
-}
-
-- (uint64_t)generation {
-    return _engine->generation();
-}
-
-- (uint64_t)newPanel {
-    return self.mainEngine.newPanel();
-}
-
-- (BOOL)isKey:(const std::string &)key wantedByPanel:(uint64_t)panel {
-    return self.mainEngine.isWanted(panel, key);
-}
-
 - (BOOL)isWaitingForArtInView {
     return self.mainEngine.pendingInView() > 0;
-}
-
-- (void)setWantedVisible:(std::vector<ArtWant>)visible
-                overscan:(std::vector<ArtWant>)overscan
-                forPanel:(uint64_t)panel {
-    self.mainEngine.setWanted(panel, engineWants(visible), engineWants(overscan));
 }
 
 // Called on the main thread by NSWorkspace when a volume finishes mounting.
@@ -325,3 +270,4 @@ static AlbumArtCache *g_sharedCache = nil;
 #endif  // SIMPLAYLIST_PROBE
 
 simplaylist::art::ArtCacheEngine &simplaylist::artCacheEngine() { return [AlbumArtCache sharedCache].mainEngine; }
+simplaylist::art::CoverSource &simplaylist::coverSource() { return artCacheEngine(); }

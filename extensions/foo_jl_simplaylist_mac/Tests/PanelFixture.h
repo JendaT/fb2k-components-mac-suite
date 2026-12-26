@@ -11,6 +11,7 @@
 #pragma once
 
 #import "../src/Core/AlbumArtCache.h"
+#import "../src/Core/ArtPlatform.h"
 #import "../src/Core/ConfigHelper.h"
 #import "../src/Core/SimPlaylistNotifications.h"
 #include "../src/Core/ShutdownGate.h"
@@ -34,6 +35,8 @@
 
 #import "HostFakes.h"
 #include "simplaylist/LocalGroups.h"
+#include "simplaylist/PanelCovers.h"
+#include "simplaylist/fb2k/ArtHostTracks.h"
 
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -99,30 +102,7 @@ inline Art g_art;
 }
 + (void)stopLoadsForHostShutdown { panel_fixture::note("art: stop"); }
 + (void)tracksDidChange:(metadb_handle_list_cref)tracks {}
-- (uint64_t)newPanel { return ++panel_fixture::g_art.panels; }
-- (void)setWantedVisible:(std::vector<ArtWant>)visible overscan:(std::vector<ArtWant>)overscan forPanel:(uint64_t)panel {
-    std::string line = "art " + std::to_string(panel) + ":";
-    panel_fixture::g_art.wanted.clear();
-    for (const ArtWant &want : visible) line += " " + want.key, panel_fixture::g_art.wanted.insert(want.key);
-    if (!overscan.empty()) line += " then";
-    for (const ArtWant &want : overscan) line += " " + want.key, panel_fixture::g_art.wanted.insert(want.key);
-    panel_fixture::note(line);
-}
-+ (void)removePanel:(uint64_t)panel { panel_fixture::note("art " + std::to_string(panel) + " gone"); }
-- (BOOL)isKey:(const std::string &)key wantedByPanel:(uint64_t)panel { return panel_fixture::g_art.wanted.count(key) > 0; }
 - (BOOL)isWaitingForArtInView { return NO; }
-- (NSImage *)cachedImageForKey:(const std::string &)key {
-    const auto found = panel_fixture::g_art.images.find(key);
-    return found == panel_fixture::g_art.images.end() ? nil : found->second;
-}
-- (BOOL)isKeyOutOfDate:(const std::string &)key { return panel_fixture::g_art.outOfDate.count(key) > 0; }
-- (NSImage *)standInImageForCover:(const std::string &)cover pixels:(int)pixels {
-    const auto found = panel_fixture::g_art.standIns.find(cover);
-    return found == panel_fixture::g_art.standIns.end() ? nil : found->second;
-}
-- (BOOL)hasNoImageForCover:(const std::string &)cover { return panel_fixture::g_art.none.count(cover) > 0; }
-- (BOOL)hasConfirmedNoArtForCover:(const std::string &)cover { return panel_fixture::g_art.confirmedNone.count(cover) > 0; }
-- (uint64_t)generation { return panel_fixture::g_art.generation; }
 - (void)clearCache {}
 - (void)clearArtStoreWithCompletion:(dispatch_block_t)completion {}
 - (void)artStoreBytesWithCompletion:(void (^)(uint64_t))completion {}
@@ -132,6 +112,45 @@ inline Art g_art;
     return image;
 }
 @end
+
+namespace panel_fixture {
+struct Cover final : art::ArtPicture {
+    NSImage *image;
+    explicit Cover(NSImage *i) : image(i) {}
+    size_t bytes() const override { return 1; }
+};
+struct Covers final : art::CoverSource {
+    static art::ArtPicturePtr in(const std::map<std::string, NSImage *> &images, const std::string &name) {
+        const auto found = images.find(name);
+        return found == images.end() ? nullptr : std::make_shared<Cover>(found->second);
+    }
+    uint64_t newPanel() override { return ++g_art.panels; }
+    void setWanted(uint64_t panel, std::vector<Want> visible, std::vector<Want> overscan) override {
+        std::string line = "art " + std::to_string(panel) + ":";
+        g_art.wanted.clear();
+        for (const Want &want : visible) line += " " + want.key, g_art.wanted.insert(want.key);
+        if (!overscan.empty()) line += " then";
+        for (const Want &want : overscan) line += " " + want.key, g_art.wanted.insert(want.key);
+        note(line);
+    }
+    void removePanel(uint64_t panel) override { note("art " + std::to_string(panel) + " gone"); }
+    bool isWanted(uint64_t, const std::string &key) const override { return g_art.wanted.count(key) > 0; }
+    art::ArtPicturePtr cached(const std::string &key) override { return in(g_art.images, key); }
+    bool isOutOfDate(const std::string &key) const override { return g_art.outOfDate.count(key) > 0; }
+    art::ArtPicturePtr standIn(const std::string &cover, int) override { return in(g_art.standIns, cover); }
+    bool hasNoImage(const std::string &cover) const override { return g_art.none.count(cover) > 0; }
+    bool hasConfirmedNoArt(const std::string &cover) const override { return g_art.confirmedNone.count(cover) > 0; }
+    uint64_t generation() const override { return g_art.generation; }
+};
+}  // namespace panel_fixture
+art::CoverSource &simplaylist::coverSource() {
+    static auto *const covers = new panel_fixture::Covers();
+    return *covers;
+}
+std::shared_ptr<const art::ArtJob> art::makeArtJob(const metadb_handle_ptr &, const QuitGate &) { return nullptr; }
+NSImage *simplaylist::art::imageOf(const ArtPicturePtr &picture) {
+    return picture ? static_cast<const panel_fixture::Cover &>(*picture).image : nil;
+}
 
 // --- The decorators ---
 

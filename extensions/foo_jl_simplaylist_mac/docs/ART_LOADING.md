@@ -3,7 +3,7 @@
 How a cover gets from the track to the screen. Code, in `core/simplaylist`: `ArtCacheEngine.{h,cpp}`,
 `ArtFetch.{h,cpp}`, `ArtRequestQueue.h`, `ArtBudget.h`, `ArtSize.h`, `ArtNegatives.h`, and `fb2k/ArtHostTracks.cpp`, which asks
 the host. On the Mac `Core/AlbumArtCache.mm` puts them behind the class the panels use, with the Album Art part of
-`UI/SimPlaylistRowProvider.mm`, the panel's side, which was the controller's until phase 4. The local store has
+`core/simplaylist/PanelCovers.h`, the panel's side: its plan, the hold of a new size and the redraws. `UI/SimPlaylistRowProvider.mm` hands it the Mac's view. The local store has
 `docs/ART_STORE.md`. What the Rows and Grid display styles ask for is under "Sizes per display style".
 
 ## The flow
@@ -114,7 +114,7 @@ that small and is drawn up.
   that goes for every size, and an error waits its 60 s with no second fetch. If the disk refused the row, the read misses again and
   that size is fetched, as nothing else has the pixels.
 - **What's missing goes by the cover.** A track with no art has none at any size, and a retry waits for all of
-  them. So a plan and a draw ask `-hasNoImageForCover:`, and an answer is announced by cover.
+  them. So a plan and a draw ask `CoverSource::hasNoImage`, and an answer is announced by cover.
 - **Another size stands in** while the panel's own comes, larger ones first, or if it can't come: with the
   volume away, a cover held at another size stays up rather than going blank.
 - **Every size in memory is on one list,** `_sizes` in the cache, smallest first. A stand-in and a change of a cover's bytes walk it to
