@@ -95,12 +95,12 @@ std::optional<Arrangement> ArrangementStore::find(const std::string& id) const {
 }
 
 Arrangement ArrangementStore::forPanel(const PanelKey& panel) {
+    seen_.insert(panel);
     const std::optional<Arrangement> chosen = find(choice(panel));
     return chosen ? *chosen : defaultFor(panel.slot());
 }
 
 std::string ArrangementStore::choice(const PanelKey& panel) {
-    seen_.insert(panel);
     if (!failed_.contains(panel)) {
         switch (store_->presence(kPanels + panel.text)) {
             case Presence::Present: return store_->getString(kPanels + panel.text, "");

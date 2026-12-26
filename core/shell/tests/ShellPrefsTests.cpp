@@ -103,7 +103,7 @@ TEST(rowsInPageOrder) {
     Fixture f;
     std::string ids;
     for (const PrefsRow& r : f.page().rows()) ids += (r.setting.kind == SettingRow::Kind::Heading ? "[" + r.setting.label + "]" : r.setting.id) + " ";
-    CHECK_EQ(ids, "[Layout] layout_preset controls_place sidebar_element playlist_element [Panels] show_sidebar show_inspector "
+    CHECK_EQ(ids, "[Layout] layout_preset controls_place controls_width sidebar_element playlist_element [Panels] show_sidebar show_inspector "
                   "[Drawers] sidebar_drawer.0 sidebar_drawer.1 sidebar_drawer.2 inspector_drawer.0 inspector_drawer.1 inspector_drawer.2 "
                   "[Visualisation pane] vis.spectrum vis.vectorscope [Appearance] appearance glass corner_radius titlebar ");
     for (const PrefsRow& r : f.page().rows()) {
@@ -134,6 +134,24 @@ TEST(thePlaceInEffectWritesNothing) {
     CHECK_EQ(f.pick("controls_place", 2), "");
     CHECK_EQ(f.shown("controls_place"), 2);
     CHECK_EQ(f.pick("controls_place", 0), "controls_place=bar;told");
+}
+
+TEST(theControlsWidth) {
+    Fixture f;
+    CHECK_EQ(f.shown("controls_width"), 320);
+    CHECK(f.enabled("controls_width"));
+    CHECK_EQ(settingText(f.row("controls_width").setting, f.config.store()), "320 pt");
+    CHECK_EQ(f.pick("controls_width", 320), "");
+    CHECK_EQ(f.pick("controls_width", 404), "controls_width=400;told");
+    CHECK_EQ(f.pick("controls_width", 396), "");
+    CHECK_EQ(f.shown("controls_width"), 400);
+    CHECK_EQ(f.pick("controls_width", 9999), "controls_width=640;told");
+    // Under Waveform on top nothing shares a band; the stored one is kept.
+    f.pick("layout_preset", 1);
+    CHECK(!f.enabled("controls_width"));
+    CHECK_EQ(f.shown("controls_width"), 640);
+    f.pick("layout_preset", 2);
+    CHECK(f.enabled("controls_width"));
 }
 
 TEST(theElementInEffectWritesNothing) {

@@ -49,11 +49,13 @@ NSLayoutGuide* _Nullable JLShellTopRowGuide(NSView* root);
 NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* root);
 
 @interface JLShellBandViewController : NSViewController
-/// What the band holds, and where. Together, the controls get kControlsWidth
+/// What the band holds, and where. Together, the controls get controlsWidth
 /// and the seekbar the rest; one region alone spans the band.
 - (instancetype)initWithModel:(const jl::shell::BandModel&)model style:(const jl::shell::BandStyle&)style;
 @property (nonatomic, readonly) const jl::shell::BandModel& model;
 @property (nonatomic, readonly) jl::shell::Edge edge;  // Bottom for a footer
+/// The controls' own controller, once the view is loaded; nil without one.
+@property (nonatomic, readonly, nullable) NSViewController* hostedControls;
 /// The surface, its radius and Clear flag. Setting another style replaces
 /// subview 0 only.
 @property (nonatomic) jl::shell::BandStyle style;
@@ -63,6 +65,8 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 @property (nonatomic) CGFloat compactStrip;
 /// Stop only. Keep the waveform controller loaded for the next track.
 @property (nonatomic) BOOL idleWaveform;
+/// Of the controls beside a seekbar (core/shell/ShellGeometry.h, bandSlots).
+@property (nonatomic) CGFloat controlsWidth;
 /// A mouse-down on the band's empty space (its strip and padding) drags the
 /// window (Compact).
 @property (nonatomic) BOOL dragsWindow;

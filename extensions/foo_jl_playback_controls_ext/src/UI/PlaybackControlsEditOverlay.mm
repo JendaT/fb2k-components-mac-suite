@@ -20,6 +20,8 @@ NSPasteboardType const PlaybackControlsNewItemPasteboardType = @"com.foobar2000.
 
 static const double kDragDistance = 3;   // of the mouse, before an item comes along
 static const double kOutside = 20;       // so far from the panel an item that is let go of is removed
+static const double kScrollEdge = 24;    // so near the end of what is visible a drag scrolls,
+static const double kScrollStep = 12;    // by this each time
 static const double kRadius = 4;
 static const double kLeastHandle = 9;    // the width at which a divider or a small space is picked and outlined
 
@@ -279,9 +281,14 @@ struct Target {
     return context == NSDraggingContextWithinApplication ? NSDragOperationMove : NSDragOperationNone;
 }
 
+// The panel can be wider than what shows it, as the preview can be. visibleRect alone goes beyond a view that doesn't clip.
+- (NSRect)visiblePart {
+    return NSIntersectionRect(self.visibleRect, self.bounds);
+}
+
 - (BOOL)isOutside:(NSPoint)screenPoint {
     const NSPoint inWindow = [self.window convertPointFromScreen:screenPoint];
-    return !NSPointInRect([self convertPoint:inWindow fromView:nil], NSInsetRect(self.bounds, -kOutside, -kOutside));
+    return !NSPointInRect([self convertPoint:inWindow fromView:nil], NSInsetRect(self.visiblePart, -kOutside, -kOutside));
 }
 
 - (void)draggingSession:(NSDraggingSession *)session movedToPoint:(NSPoint)screenPoint {
@@ -310,8 +317,21 @@ struct Target {
     return [self draggingUpdated:info];
 }
 
+// AppKit asks again while the mouse rests.
+- (void)scrollFor:(id<NSDraggingInfo>)info {
+    const NSRect visible = self.visiblePart;
+    const CGFloat x = [self convertPoint:info.draggingLocation fromView:nil].x;
+    const CGFloat by = x < NSMinX(visible) + kScrollEdge ? -kScrollStep : x > NSMaxX(visible) - kScrollEdge ? kScrollStep : 0;
+    const NSRect next = NSIntersectionRect(NSOffsetRect(visible, by, 0), self.bounds);
+    if (by != 0 && !NSContainsRect(visible, next)) [self scrollRectToVisible:next];
+}
+
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)info {
     _target = [self targetOf:info];
+    if (_target.onto || _target.place) {
+        [self scrollFor:info];
+        _target = [self targetOf:info];
+    }
     _newOne = !_dragged && (_target.onto || _target.place);
     self.needsDisplay = YES;
     if (!_target.onto && !_target.place) return NSDragOperationNone;

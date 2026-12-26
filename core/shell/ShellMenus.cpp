@@ -81,7 +81,10 @@ std::vector<MenuItem> shellMenu(const ShellPlan& plan, const ShellMenuState& sta
     }
     addDrawer(drawers, ShellCommand::ToggleSidebarDrawer, state.sidebar);
     addDrawer(drawers, ShellCommand::ToggleInspectorDrawer, state.inspector);
-    return joined({visualisations, drawers, {command(ShellCommand::Preferences, "JL Shell Preferences\xE2\x80\xA6")}});
+    std::vector<MenuItem> settings;
+    if (state.customizeControls) settings.push_back(command(ShellCommand::CustomizeControls, "Customize Playback Controls\xE2\x80\xA6"));
+    settings.push_back(command(ShellCommand::Preferences, "JL Shell Preferences\xE2\x80\xA6"));
+    return joined({visualisations, drawers, settings});
 }
 
 std::optional<PaneMode> paneModeOf(ShellCommand command) {

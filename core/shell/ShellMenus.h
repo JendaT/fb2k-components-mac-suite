@@ -28,6 +28,7 @@ enum class ShellCommand : int {
     ToggleSidebarDrawer,
     ToggleInspectorDrawer,
     Preferences,
+    CustomizeControls,
 };
 
 inline constexpr std::string_view kShellMenuTitle = "JL Shell";
@@ -41,6 +42,7 @@ struct ShellMenuState {
     };
     bool hasPane = false, paneOpen = false;
     Drawer sidebar, inspector;
+    bool customizeControls = false;  // the player bar's controls can be customized
 };
 
 /// Empty for no menu.

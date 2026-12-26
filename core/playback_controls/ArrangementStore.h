@@ -31,6 +31,7 @@ public:
     std::optional<Arrangement> find(const std::string& id) const;   // nothing if there is none that can be read
     Arrangement forPanel(const PanelKey& panel);               // the slot's default if the chosen one can't be shown
     std::string choice(const PanelKey& panel);                 // as stored, also if that one is gone or can't be read
+    bool shown(const PanelKey& panel) const { return seen_.contains(panel); }   // since the start, by forPanel
     Status choose(const PanelKey& panel, const std::string& id);
     // Adds one or replaces the one with that id. Never a built-in, and never one that can't be read. Success means that it
     // was read back.

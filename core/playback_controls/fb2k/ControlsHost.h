@@ -1,10 +1,7 @@
 #pragma once
 #include "common/Services.h"
 #include "playback_controls/ArrangementStore.h"
-#include "playback_controls/MenuCommands.h"
-#include "playback_controls/PlayerUpdates.h"
-#include "playback_controls/Selectors.h"
-#include "playback_controls/VolumeMemory.h"
+#include "playback_controls/PanelModel.h"
 
 JL_COMPONENT_BEGIN(playback_controls)
 
@@ -18,5 +15,7 @@ VolumeMemory& volumeMemory();
 ArrangementStore& arrangements();                              // which all panels share
 Selectors& selectors();
 CommandBoard& menuCommands();
+PanelShared panelShared();                                     // all of these
+bool shellInstalled();                                         // JL Shell is loaded
 
 JL_COMPONENT_END

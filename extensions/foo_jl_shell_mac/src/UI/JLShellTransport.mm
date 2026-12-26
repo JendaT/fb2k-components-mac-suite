@@ -72,6 +72,7 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 @interface JLShellBandContentView : NSView
 @property (nonatomic) jl::shell::Edge edge;
 @property (nonatomic) BOOL idleWaveform;
+@property (nonatomic) CGFloat controlsWidth;
 @property (nonatomic) BOOL footer;  // the controls alone in columnFooterSlot
 @property (nonatomic) BOOL dragsWindow;  // Compact: empty space drags the window
 @property (nonatomic, weak, nullable) NSView* controlsSlot;
@@ -128,7 +129,7 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
         return;
     }
     const jl::shell::BandSlots slots =
-        jl::shell::bandSlots(NSWidth(self.bounds), self.edge, self.controlsSlot != nil, self.seekbarSlot != nil);
+        jl::shell::bandSlots(NSWidth(self.bounds), self.edge, self.controlsSlot != nil, self.seekbarSlot != nil, self.controlsWidth);
     [self placeSlot:self.controlsSlot frame:slots.controls];
     [self placeSlot:self.seekbarSlot frame:slots.seekbar];
 }
@@ -182,6 +183,7 @@ API_AVAILABLE(macos(26.0))
     jl::shell::BandModel _model;
     NSView* _surfaceView;
     JLShellBandContentView* _contentView;
+    __weak JLShellSlotViewController* _controls;
     NSArray<NSLayoutConstraint*>* _placement;
     NSLayoutConstraint* _heightConstraint;  // a band's (not a footer's) height
     NSArray<NSLayoutConstraint*>* _stripAccessoryConstraints;
@@ -191,6 +193,7 @@ API_AVAILABLE(macos(26.0))
     if ((self = [super initWithNibName:nil bundle:nil])) {
         _model = model;
         _style = style;
+        _controlsWidth = jl::shell::kControlsWidth;
     }
     return self;
 }
@@ -314,7 +317,7 @@ static jl::shell::Notch JLShellBandNotch(NSSize size) {
     }
 }
 
-- (nullable NSView*)addSlotForElement:(const std::string&)element toContent:(NSView*)content {
+- (nullable JLShellSlotViewController*)addSlotForElement:(const std::string&)element toContent:(NSView*)content {
     if (element.empty()) return nil;
     JLShellSlotViewController* slot =
         [[JLShellSlotViewController alloc] initWithElementName:jl::ns(element) slot:@(jl::shell::slotFor(_model.edge))];
@@ -322,7 +325,11 @@ static jl::shell::Notch JLShellBandNotch(NSSize size) {
     NSView* view = slot.view;
     view.autoresizingMask = NSViewNotSizable;  // placed by frame in -layout
     [content addSubview:view];
-    return view;
+    return slot;
+}
+
+- (NSViewController*)hostedControls {
+    return _controls.hostedController;
 }
 
 - (void)viewDidLoad {
@@ -339,12 +346,14 @@ static jl::shell::Notch JLShellBandNotch(NSSize size) {
     content.edge = _model.edge;
     content.footer = _model.isFooter();
     content.dragsWindow = _dragsWindow;
+    content.controlsWidth = _controlsWidth;
     _contentView = content;
     content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [band addSubview:content];  // subview 1, above the surface
 
-    content.controlsSlot = [self addSlotForElement:_model.controls toContent:content];
-    content.seekbarSlot = [self addSlotForElement:_model.seekbar toContent:content];
+    _controls = [self addSlotForElement:_model.controls toContent:content];
+    content.controlsSlot = _controls.view;
+    content.seekbarSlot = [self addSlotForElement:_model.seekbar toContent:content].view;
     content.seekbarSlot.hidden = _idleWaveform;
     content.idleWaveform = _idleWaveform;
 
@@ -413,6 +422,13 @@ static jl::shell::Notch JLShellBandNotch(NSSize size) {
     if (strip == _compactStrip) return;
     _compactStrip = strip;
     _heightConstraint.constant = [self bandHeightNow];
+}
+
+- (void)setControlsWidth:(CGFloat)controlsWidth {
+    if (controlsWidth == _controlsWidth) return;
+    _controlsWidth = controlsWidth;
+    _contentView.controlsWidth = controlsWidth;
+    _contentView.needsLayout = YES;
 }
 
 - (void)setDragsWindow:(BOOL)dragsWindow {

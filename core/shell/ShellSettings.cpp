@@ -5,6 +5,8 @@
 
 #include "shell/ShellSettings.h"
 
+#include "common/Numbers.h"
+
 #include <algorithm>
 #include <cstring>
 
@@ -91,6 +93,7 @@ const std::vector<SettingKey>& settingKeys() {
         {keys::kSidebarElement, false},
         {keys::kPlaylistElement, false},
         {keys::kControlsPlace, false},
+        {keys::kControlsWidth, true},
     };
     return table;
 }
@@ -294,6 +297,12 @@ ShellSettings parseSettings(const std::map<std::string, std::string>& stored) {
         else if (text == "sidebar") settings.controlsPlace = ControlsPlace::Sidebar;
         else if (text == "middle") settings.controlsPlace = ControlsPlace::Middle;
         else if (text == "inspector") settings.controlsPlace = ControlsPlace::Inspector;
+    }
+
+    if (const std::string* value = findValue(stored, keys::kControlsWidth)) {
+        if (const auto width = num::parseInt(trimmed(*value))) {
+            settings.controlsWidth = std::clamp(static_cast<double>(*width), kControlsWidth, kControlsWidthMost);
+        }
     }
 
     settings.sidebarElement = readChoice(stored, keys::kSidebarElement, sidebarElementChoices(), settings.sidebarElement);

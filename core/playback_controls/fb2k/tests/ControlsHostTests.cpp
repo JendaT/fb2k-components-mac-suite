@@ -26,6 +26,30 @@ const Services& playback_controls::services() {
     return made;
 }
 
+namespace {
+struct Component : componentversion {
+    inline static const char* file = "";
+    void get_file_name(pfc::string_base& out) override { out = file; }
+    void get_component_name(pfc::string_base& out) override { out = "Name"; }
+    void get_component_version(pfc::string_base& out) override { out = "1.0"; }
+    void get_about_message(pfc::string_base& out) override { out = ""; }
+};
+}
+
+TEST(whetherTheShellIsThere) {
+    Host& h = host();
+    CHECK(!playback_controls::shellInstalled());
+    h.services.push_back({componentversion::class_guid, new service_impl_t<Component>()});
+    for (const char* file : {"foo_jl_shell", "foo_jl_shell.component", "/x/foo_jl_shell.component", "C:\\x\\foo_jl_shell.dll"}) {
+        Component::file = file;
+        CHECK(playback_controls::shellInstalled());
+    }
+    for (const char* file : {"foo_jl_shell_two", "/foo_jl_shell/foo_other.component", ""}) {
+        Component::file = file;
+        CHECK(!playback_controls::shellInstalled());
+    }
+}
+
 TEST(whatThePanelsShareOutlivesExit) {
     host();
     users.executor = playback_controls::services().executor;

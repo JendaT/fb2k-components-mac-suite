@@ -27,9 +27,8 @@ TEST(BandHeights) {
 }
 
 TEST(WhatFits) {
-    // Playback Controls' stacked group (foo_jl_playback_controls_ext,
-    // ShellHostParams.h / PlaybackControlsStackedView): title row 16, gap 4,
-    // controls row 32.
+    // Playback Controls' built-in arrangement Player Bar: title row 16,
+    // gap 4, controls row 32.
     const double stackedGroup = 16 + 4 + 32;
     CHECK(bandSlotHeight(Edge::Bottom) >= stackedGroup);
 
@@ -40,8 +39,8 @@ TEST(WhatFits) {
     const double rulerAtSize16 = 22 * 1.6;  // 35.2
     CHECK(bandSlotHeight(Edge::Top) >= waveformWithMargins + rulerAtSize16);
 
-    // Playback Controls' stacked fixed widths (kStackedFixedWidth): buttons
-    // 134 + gap 12 + gap 12 + volume 80; the time label gets the rest.
+    // The fixed widths of its controls row: buttons 134 + gap 12 +
+    // volume 80; the time label gets the rest.
     CHECK(kControlsWidth >= 238);
 }
 
@@ -81,6 +80,24 @@ TEST(BandSlotsEdgeCases) {
     CHECK(exact.seekbar && exact.seekbar->width == 0);
     BandSlots oneMore = bandSlots(12 + 320 + 12 + 12 + 1, Edge::Bottom, true, true);
     CHECK(oneMore.seekbar && oneMore.seekbar->width == 1);
+}
+
+TEST(BandSlotsWithWiderControls) {
+    const BandSlots wide = bandSlots(1424, Edge::Bottom, true, true, 500);
+    CHECK(isFrame(wide.controls, 12, 8, 500, 60));
+    CHECK(isFrame(wide.seekbar, 12 + 500 + 12, 8, 888, 60));
+    // The seekbar keeps 240: 24 of padding, 12 between, 640 and 240.
+    CHECK(bandSlots(916, Edge::Bottom, true, true, 640).controls->width == 640);
+    const BandSlots tight = bandSlots(915, Edge::Bottom, true, true, 640);
+    CHECK(tight.controls->width == 639 && tight.seekbar->width == 240);
+    // Where it has less than that beside 320, it keeps what it has.
+    for (double band : {0.0, 10.0, 300.0, 356.0, 400.0, 595.0, 596.0}) {
+        const BandSlots before = bandSlots(band, Edge::Bottom, true, true), now = bandSlots(band, Edge::Bottom, true, true, 640);
+        CHECK(now.controls == before.controls && now.seekbar == before.seekbar);
+    }
+    CHECK(bandSlots(597, Edge::Bottom, true, true, 640).controls->width == 321);
+    // Alone they span the band, whatever the width.
+    CHECK(bandSlots(1424, Edge::Bottom, true, false, 500).controls->width == 1400);
 }
 
 TEST(TopOffset) {

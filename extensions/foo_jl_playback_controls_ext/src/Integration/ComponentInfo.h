@@ -13,7 +13,7 @@
 // Other names match_name accepts. Never drop one: saved layouts refer to them.
 #define JL_LAYOUT_ALIASES "Playback Controls", "transport", "transport_controls", \
     "PlaybackControls"
-#define JL_LAYOUT_PARAMETERS ""
-#define JL_PREFERENCES_PATH "Display > Playback Controls" " (options: right-click the panel)"
+#define JL_LAYOUT_PARAMETERS "instance_id"
+#define JL_PREFERENCES_PATH "Display > Playback Controls"
 
 #include "../../../../shared/component_info.h"

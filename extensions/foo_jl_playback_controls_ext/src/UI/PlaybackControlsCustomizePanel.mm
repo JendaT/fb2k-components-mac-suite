@@ -44,6 +44,7 @@ static PlaybackControlsCustomizePanel *g_open = nil;
         return;
     }
     [g_open finish];
+    [PlaybackControlsPanelView.edited endEditing];  // the page then saves what is typed there, before the editor reads it
     auto editor = std::make_shared<ArrangementEditor>(model.store(), model.arrangement().id, model.key());
     [view beginEditing:editor];
     g_open = [[self alloc] initWithView:view editor:editor model:model];

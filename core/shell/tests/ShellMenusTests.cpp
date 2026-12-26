@@ -63,10 +63,16 @@ TEST(shellMenuGroups) {
     CHECK_EQ(text(shellMenu(plan({}, false), state)), "6Hide Last.fm|-|" + kPrefs);
 }
 
+TEST(customizeControlsOnlyIfTheyCan) {
+    ShellMenuState state{.hasPane = true, .customizeControls = true};
+    CHECK_EQ(text(shellMenu(plan({}, false), state)), "1Show Visualisations|-|8Customize Playback Controls\xE2\x80\xA6|" + kPrefs);
+    CHECK_EQ(text(paneMenu(plan({}, false), state)), "1Show Visualisations");
+}
+
 TEST(tabsModeHasNoMenus) {
     ShellPlan p = plan({"spectrum"}, true);
     p.tabs = true;
-    CHECK(shellMenu(p, {.hasPane = true}).empty());
+    CHECK(shellMenu(p, {.hasPane = true, .customizeControls = true}).empty());
     CHECK(paneMenu(p, {.hasPane = true}).empty());
 }
 

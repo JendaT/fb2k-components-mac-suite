@@ -21,7 +21,8 @@ static bool sameSettings(const ShellSettings& a, const ShellSettings& b) {
            a.inspector == b.inspector && a.titlebar == b.titlebar && a.vis == b.vis &&
            a.sidebarDrawer == b.sidebarDrawer && a.inspectorDrawer == b.inspectorDrawer && a.paneMode == b.paneMode &&
            a.corners == b.corners && a.glass == b.glass && a.sidebarElement == b.sidebarElement &&
-           a.playlistElement == b.playlistElement && a.controlsPlace == b.controlsPlace;
+           a.playlistElement == b.playlistElement && a.controlsPlace == b.controlsPlace &&
+           a.controlsWidth == b.controlsWidth;
 }
 
 TEST(Defaults) {
@@ -44,6 +45,7 @@ TEST(Defaults) {
     CHECK(s.playlistElement == "simplaylist");
     // Existing installs keep the full-width bar (D401).
     CHECK(s.controlsPlace == ControlsPlace::Bar);
+    CHECK(s.controlsWidth == 320);
 }
 
 TEST(KnownValues) {
@@ -142,6 +144,7 @@ TEST(RoundTrip) {
     s.sidebarElement = "playlist-picker";
     s.playlistElement = "playlist";
     s.controlsPlace = ControlsPlace::Inspector;
+    s.controlsWidth = 440;
     const Stored stored{
         {keys::kLayoutPreset, presetToStored(s.preset)},
         {keys::kAppearance, lookToStored(s.look)},
@@ -158,19 +161,20 @@ TEST(RoundTrip) {
         {keys::kSidebarElement, s.sidebarElement},
         {keys::kPlaylistElement, s.playlistElement},
         {keys::kControlsPlace, controlsPlaceToStored(s.controlsPlace)},
+        {keys::kControlsWidth, "440"},
     };
     CHECK(sameSettings(parseSettings(stored), s));
 }
 
 TEST(KeyTable) {
     const auto& table = settingKeys();
-    CHECK(table.size() == 15);
+    CHECK(table.size() == 16);
     int ints = 0;
     for (const SettingKey& key : table) {
         if (key.isInt) ++ints;
         CHECK(std::strchr(key.name, '.') == nullptr);  // the prefix is added once, by ShellConfig
     }
-    CHECK(ints == 3);
+    CHECK(ints == 4);
 }
 
 // --- titlebar (P13c, D402-D404) -------------------------------------------
@@ -625,6 +629,17 @@ TEST(ControlsPlaceRoundTrip) {
     CHECK(std::strcmp(controlsPlaceToStored(ControlsPlace::Sidebar), "sidebar") == 0);
     CHECK(std::strcmp(controlsPlaceToStored(ControlsPlace::Middle), "middle") == 0);
     CHECK(std::strcmp(controlsPlaceToStored(ControlsPlace::Inspector), "inspector") == 0);
+}
+
+TEST(ControlsWidthParse) {
+    const auto width = [](const char* stored) { return parseSettings({{keys::kControlsWidth, stored}}).controlsWidth; };
+    CHECK_EQ(width("333"), 333.0);
+    CHECK_EQ(width("640"), 640.0);
+    CHECK_EQ(width("641"), 640.0);
+    CHECK_EQ(width("9223372036854775807"), 640.0);
+    CHECK_EQ(width("0"), 320.0);
+    CHECK_EQ(width("-500"), 320.0);
+    for (const char* unknown : {"", "wide", "400.5", "400pt"}) CHECK_EQ(width(unknown), 320.0);
 }
 
 TEST(JoinedTitles) {

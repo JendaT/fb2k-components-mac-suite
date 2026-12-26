@@ -32,7 +32,8 @@ struct PanelShared {
     std::shared_ptr<SettingsStore> settings;
 };
 
-constexpr const char* kHoldToCustomize = "foo_jl_playback_controls.hold_to_customize";   // bool, on by default
+constexpr const char* kHoldToCustomize = "foo_jl_playback_controls.hold_to_customize";   // bools, on by default
+constexpr const char* kVolumeScroll = "foo_jl_playback_controls.volume_scroll";
 
 // An entry of a menu that the model makes. It has the item itself, as the arrangement may change while the menu is open.
 struct MenuChoice {
@@ -51,6 +52,8 @@ public:
     // The parameters are those of the layout or of JL Shell: instance_id, jl_host, jl_slot. The display has to outlive the
     // panel. A panel seen for the first time gets its arrangement here, from the settings of the old versions.
     PanelModel(const HostParameters& parameters, const PanelShared& shared, std::unique_ptr<Player> player, PanelDisplay& display);
+    // A preview, which is no panel: `shows` has the id of its arrangement, and is asked at each change of one. It has no menu.
+    PanelModel(std::function<std::string()> shows, const PanelShared& shared, std::unique_ptr<Player> player, PanelDisplay& display);
     ~PanelModel() override;
     PanelModel(const PanelModel&) = delete;
     PanelModel& operator=(const PanelModel&) = delete;
@@ -64,6 +67,7 @@ public:
     // For a host that asks: what today's items need in JL Shell's bar and top band. Nothing elsewhere.
     std::optional<Size> wishedSize() const;
 
+    void arrangementChanged();                                 // or another one is to be shown
     void refresh();                                            // reads the player once
     void shown();                                              // the same, and follows the player from now on
     void hidden();
@@ -81,6 +85,7 @@ public:
     void choose(const MenuChoice& choice);
     ArrangementMenu contextMenu() const;
     bool customizesByHolding() const;                          // the mouse on an empty spot
+    bool turnsByWheel() const { return settings_->getBool(kVolumeScroll, true); }   // the volume, over its control
     void useArrangement(const std::string& id);
     std::string nameForNew() const;                            // to suggest for saveAsNew
     Status saveAsNew(const std::string& name);                 // a copy of what it shows, which the panel uses from then on
@@ -99,6 +104,8 @@ public:
     std::string result(const std::string& format);             // of a title format, for the playing track
 
 private:
+    PanelModel(PanelKey key, std::function<std::string()> shows, const PanelShared& shared, std::unique_ptr<Player> player, PanelDisplay& display);
+    Arrangement currentArrangement();
     template <class F> bool display(const char* what, F show);   // false: it threw
     void takeArrangement();                                    // after a change of arrangement_
     bool readState();                                          // both false if the player failed
@@ -112,6 +119,7 @@ private:
     void addTo(ItemsMenu& menu, const Item& item);
 
     PanelKey key_;
+    std::function<std::string()> previews_;                    // empty for a panel
     ArrangementStore& store_;
     std::shared_ptr<Log> log_;
     std::unique_ptr<Player> player_;

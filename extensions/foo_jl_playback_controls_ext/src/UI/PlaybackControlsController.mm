@@ -8,9 +8,11 @@
 #include <foobar2000/SDK/foobar2000.h>
 #import "PlaybackControlsController.h"
 #import "PlaybackControlsCustomizePanel.h"
+#import "PlaybackControlsDialogs.h"
 #import "PlaybackControlsPanelView.h"
 #include "../Integration/PreferencesPage.h"
 #include "Bridge.h"
+#include "playback_controls/ControlsPreferences.h"
 #include "playback_controls/fb2k/ControlsHost.h"
 #include "playback_controls/fb2k/SdkPlayer.h"
 
@@ -24,10 +26,7 @@ namespace controls = jl::playback_controls;
 - (instancetype)initWithParameters:(nullable NSDictionary<NSString*, NSString*>*)params {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        const controls::PanelShared shared{controls::arrangements(), controls::services().log, controls::playerUpdates(),
-                                           controls::volumeMemory(), controls::selectors(), controls::menuCommands(),
-                                           controls::services().settings};
-        _model = std::make_unique<controls::PanelModel>(jl::hostParameters(params), shared, std::make_unique<controls::SdkPlayer>(), _display);
+        _model = std::make_unique<controls::PanelModel>(jl::hostParameters(params), controls::panelShared(), std::make_unique<controls::SdkPlayer>(), _display);
     }
     return self;
 }
@@ -64,44 +63,26 @@ namespace controls = jl::playback_controls;
 
 - (void)chooseMenuCommand:(int)command {
     switch (command) {
-        case controls::MenuCustomize:
-            if (_display.view) [PlaybackControlsCustomizePanel customize:_display.view model:*_model];
-            break;
+        case controls::MenuCustomize: [self playbackControlsCustomize:nil]; break;
         case controls::MenuSaveAsNew: [self saveAsNew]; break;
-        case controls::MenuSeparate: [self offerSeparateLine]; break;
+        case controls::MenuSeparate: PlaybackControlsOfferLine(*controls::services().prompts, _model->separateLine()); break;
         case controls::MenuSettings: ui_control::get()->show_preferences(kPlaybackControlsPreferencesPage); break;
     }
 }
 
-- (void)saveAsNew {
-    NSWindow *window = self.view.window;
-    if (!window) return;
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = @"Save the arrangement as";
-    alert.informativeText = @"This panel uses the new one from then on.";
-    [alert addButtonWithTitle:@"Save"];
-    [alert addButtonWithTitle:@"Cancel"];
-    NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 230, 22)];
-    field.stringValue = jl::ns(_model->nameForNew());
-    field.accessibilityLabel = @"Name";
-    alert.accessoryView = field;
-    alert.window.initialFirstResponder = field;
-    __weak PlaybackControlsController *weakSelf = self;
-    [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
-        PlaybackControlsController *controller = weakSelf;
-        if (!controller || response != NSAlertFirstButtonReturn) return;
-        if (const jl::Status saved = controller->_model->saveAsNew(jl::str(field.stringValue)); !saved) {
-            controls::services().prompts->ask({.title = "The arrangement wasn't saved", .message = saved.error().message, .warning = true}, {});
-        }
-    }];
+- (void)playbackControlsCustomize:(id)sender {
+    if (_display.view) [PlaybackControlsCustomizePanel customize:_display.view model:*_model];
 }
 
-- (void)offerSeparateLine {
-    const std::string line = _model->separateLine();
-    controls::services().prompts->ask(controls::separatePrompt(line), [line](int button) {
-        if (button != controls::kCopyLine) return;
-        [NSPasteboard.generalPasteboard clearContents];
-        [NSPasteboard.generalPasteboard setString:jl::ns(line) forType:NSPasteboardTypeString];
+- (void)saveAsNew {
+    __weak PlaybackControlsController *weakSelf = self;
+    PlaybackControlsAskName(self.view.window, @"Save the arrangement as", @"This panel uses the new one from then on.", @"Save",
+                            jl::ns(_model->nameForNew()), ^(NSString *name) {
+        PlaybackControlsController *controller = weakSelf;
+        if (!controller) return;
+        if (const jl::Status saved = controller->_model->saveAsNew(jl::str(name)); !saved) {
+            controls::services().prompts->ask(controls::failedPrompt("The arrangement wasn't saved", saved.error()), {});
+        }
     });
 }
 
