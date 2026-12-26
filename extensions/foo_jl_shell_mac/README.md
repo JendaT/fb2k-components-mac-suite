@@ -41,7 +41,7 @@ Back out: Try JL Shell › Back to My Layout, or restore your saved layout text.
 
 | Preset | What you get |
 |---|---|
-| **Player bar at the bottom** (default) | A 76 pt bar along the bottom. Playback Controls takes 320 pt, with the track name above the buttons; a compact waveform without a time ruler fills the rest. |
+| **Player bar at the bottom** (default) | A 76 pt bar along the bottom. Playback Controls takes 320 pt, or more if you set it ([Preferences](#preferences), Controls width), with the track name above the buttons; a compact waveform without a time ruler fills the rest. |
 | **Waveform on top** | A 136 pt band shows the waveform and time ruler while playing or paused. When stopped, it shrinks to 46 pt or enough to accommodate a taller Compact titlebar. Playback Controls spans the bar at the bottom, so the track name gets the window's width, or sits at the bottom of a column instead ([Preferences](#preferences), Playback controls). While playing with the bottom bar, the middle column is 144 pt shorter than in the default preset. |
 | **From the layout line** | The `jl_shell` line sets the regions (see [Parameters](#parameters)). The bar is at the bottom. |
 
@@ -69,6 +69,7 @@ Display › JL Shell. A change applies at once to every open shell (tabs mode re
 - **Layout**:
   - **Layout**: the preset.
   - **Playback controls** (Waveform on top only): Bar along the bottom (default), or the bottom of the sidebar, the middle column or the inspector. There the controls get a 76 pt footer under the column's panels, and a drawer or the visualisation pane opens above it. A side holding them is 320 pt wide (less in a window too narrow for that; the controls are then clipped) and gets its own width back when they leave. A hidden side puts them back in the bar. Disabled under the other presets, which keep the stored choice.
+  - **Controls width**: the room for the playback controls beside the seekbar, 320 (default) to 640 pt, for "Player bar at the bottom" and for a layout line that puts both in one bar. The seekbar keeps at least 240 pt, or what it has beside 320 pt if that is less. Disabled under Waveform on top, where they never share a bar.
   - **Sidebar**: Playlist Organizer (default) or Playlists (foobar2000), foobar2000's own playlist list (`playlist-picker`). A change rebuilds the sidebar at its width. Its drawer keeps its tabs (less one that is now the sidebar's component, see One of each), open state, height and selected tab, but each tab's component is created again when it next shows. The pop-up stays enabled with the sidebar off, so it can be set ahead.
   - **Playlist page**: SimPlaylist (default) or Playlist (foobar2000), foobar2000's own playlist view (`playlist`), as the first page; the page is still titled Playlist. SimPlaylist with Browser (`jl_search`, SimPlaylist 2.1 or later) keeps SimPlaylist there and adds a Browser page after it: SimPlaylist's search field over its own Browser. A change rebuilds the pages.
   - Sidebar and Playlist page count in both presets. Under "From the layout line" the line's `sidebar=` and `pages=` come first, and a choice fills in only what the line leaves out. A component that isn't installed is disabled and marked "(not installed)".
@@ -244,7 +245,7 @@ In any shell slot a component:
 - pauses while hidden, but keeps what it needs to move again at once (Spectrum, Spectrogram and, from 1.1.2, Vectorscope keep their visualisation stream while they are in a window);
 - stays as it was in a classic layout.
 
-Playback Controls stacks its rows in `bar` and `top`; Waveform Seekbar is compact in `bar` and large in `top`.
+Playback Controls stacks its rows in `bar` and `top`, until its user arranges them otherwise. It has no menu there: if its controller answers to `playbackControlsCustomize:` (0.3.0), the shell's menu has Customize Playback Controls…, which calls it. Waveform Seekbar is compact in `bar` and large in `top`.
 
 A `drawer` tab is pinned at its top and leading edges; its trailing and bottom edges are held at priority 259 across and 250.5 down, just below what holds the side and the drawer. Default hugging fills the drawer; content that resists compression above those priorities extends past the right and bottom edges and is clipped, and content that hugs above them keeps its own size at the top left. Every other slot pins all four edges at 999.
 
@@ -266,6 +267,7 @@ Stored in foobar2000's configuration under `foo_jl_shell.`. Settings, written by
 |---|---|---|
 | `layout_preset` | `bar_bottom`, `wave_top`, `layout_line` | `bar_bottom` |
 | `show_sidebar`, `show_inspector` | `0` or `1` | `1` |
+| `controls_width` | whole points, 320 to 640; outside of that the nearer end | `320` |
 | `sidebar_element` | `plorg`, `playlist-picker` | `plorg` |
 | `playlist_element` | `simplaylist`, `playlist`, `jl_search` | `simplaylist` |
 | `sidebar_drawer` | up to 3 of `queue_manager`, `albumlist`, `lastfm_scrobbler`, `tidal-browser`, `cloud_browser`, comma-separated in tab order, or `none` | `queue_manager,albumlist` |

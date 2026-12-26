@@ -2,70 +2,49 @@
 
 > Part of [foobar2000 macOS Components Suite](../../README.md)
 
-**[Changelog](CHANGELOG.md)**
+**[Changelog](CHANGELOG.md)** | **[Guide](../../docs/playback_controls.md)** | **[How it works](docs/FOUNDATION.md)**
 
 ---
 
-Compact playback control panel for foobar2000 macOS with transport buttons, volume slider, and customizable track information display.
+A panel with playback controls that you arrange yourself: buttons, volume, seek slider, times, the track's text and cover, foobar2000's lists and any menu command, in up to three rows.
 
 ## Requirements
 
 - foobar2000 for Mac 2.x
 - macOS 12.0+ (Monterey or later)
-- Xcode 15+ with Command Line Tools (for building from source)
-- Ruby (for project generation)
+- For building from source: Xcode with Command Line Tools, and Ruby
 
-## Quick Start
+## Install
 
-### Build and Install
-
-```bash
-# From this directory
-./Scripts/build.sh --install            # Build Release and install
-./Scripts/build.sh --clean --install    # Clean rebuild and install
-./Scripts/build.sh --regenerate --install  # After adding/removing source files
-
-# Restart foobar2000, then add the UI element
-```
-
-Never call `xcodebuild` directly; `build.sh` keeps output in the local `build/` directory so `install.sh` copies the binary you just built.
-
-### From Binary
-
-No release has been published yet; build from source as above.
+1. Download `foo_jl_playback_controls.fb2k-component` from [Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=playback)
+2. In foobar2000, open **Preferences** (⌘,) **→ Components**, click **+** and choose the file
+3. Restart foobar2000 when it asks
 
 ## Usage
 
-### Layout Editor Names
+Open **View → Layout → Edit Layout...**, add a line with `playback_controls` where you want the panel, and click **Apply**.
 
-Open **View → Layout → Edit Layout...**, add a line with one of these names inside a splitter where you want the panel, and click **Apply**:
+Layout names: `playback_controls` (also `Playback Controls`, `PlaybackControls`, `transport`, `transport_controls`). `playback-controls` with a hyphen is foobar2000's built-in element, not this one.
 
-| Recommended | Also Accepted |
-|-------------|---------------|
-| `playback_controls` | `Playback Controls`, `PlaybackControls`, `transport`, `transport_controls` |
+- **Arrange the controls**: right-click the panel and choose **Customize Controls...**.
+- **Choose an arrangement**: the same menu, or **Preferences > Display > Playback Controls**.
+- **A panel with its own arrangement**: give it an id in its layout line, `playback_controls instance_id=controls-2`. The panel's menu prepares that line.
+- **In JL Shell**: the player bar has no menu of the panel's own; JL Shell's right-click menu has **Customize Playback Controls…** (JL Shell newer than 0.2.2).
 
-`playback-controls` (with a hyphen) is foobar2000's built-in element, not this one.
+The [guide](../../docs/playback_controls.md) explains the rest.
 
-### Options
+Nothing is written to your music files or folders. A menu command that you add as a button does what it does in the menu.
 
-There is no preferences page. Right-click the panel for **Edit Layout** (drag the buttons to reorder them; a long press also starts it) and **Display Mode** (Full or Compact).
+## Build
 
-### In JL Shell
+```bash
+./Scripts/build.sh --install                # Run the tests, build Release and install
+./Scripts/build.sh --regenerate --install   # After adding or removing source files
+./Scripts/run_tests.sh                      # Only the tests
+```
 
-In JL Shell's player bar (and the band across the top) the panel uses a stacked layout: the track name (the top row format) on a row of its own across the full width, and below it Previous, Stop, Play/Pause, Next, the time (the bottom row format) and the volume. It draws no background, so the shell's bar shows through. Hover over the track name for the whole text; click it to jump to the playing track. Edit Layout, Display Mode and the button order belong to the classic layout and don't apply there, and the panel has no context menu of its own. Anywhere else in the shell, and in other layouts, the panel looks as before.
-
-## Build Scripts
-
-All scripts are located in the `Scripts/` directory and share `shared/scripts/lib.sh`.
-
-| Script | Purpose |
-|--------|---------|
-| `build.sh` | Build (`--debug`, `--release`, `--clean`, `--regenerate`, `--install`) |
-| `install.sh` | Install a pre-built component (`--config Debug`) |
-| `clean.sh` | Remove build artifacts |
-| `generate_xcode_project.rb` | Generate the Xcode project from `src/` |
-| `run_tests.sh` | SDK-free unit tests in `Tests/`; `build.sh` runs them first |
+Never call `xcodebuild` directly: `install.sh` copies what `build.sh` puts into the local `build/` folder.
 
 ## License
 
-MIT License - see LICENSE file
+MIT License, see [LICENSE](../../LICENSE)

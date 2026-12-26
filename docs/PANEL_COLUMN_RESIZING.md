@@ -65,7 +65,7 @@ constraints; only the panel's resistance to the outer column is relaxed.
 | SimPlaylist | `commonInit` (the view itself) | `SimPlaylistView.mm` |
 | Album Art | view's `init`/setup | `AlbumArtView.mm` |
 | Biography | content view setup | `BiographyContentView.mm` |
-| Playback Controls | view's setup | `PlaybackControlsView.mm` |
+| Playback Controls | nothing to lower: it sets frames and has no size of its own outside JL Shell's bar | `PlaybackControlsPanelView.mm` |
 | Scrobble Widget | view's setup | `ScrobbleWidgetView.mm` |
 | Tidal Browser | `loadView` (the `container` NSView) | `TidalBrowserController.mm` |
 
