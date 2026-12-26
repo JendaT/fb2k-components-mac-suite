@@ -38,10 +38,11 @@ VALIDATE_COMPONENT_FILENAME("foo_jl_playback_controls.component");
 // UI Element registration
 namespace {
 
-// UI Element GUID
-// {A1B2C3D4-E5F6-7890-ABCD-EF1234567890}
+// UI Element GUID. Up to 0.2.0 it was Playlist Organizer's, and JL Shell, which tells elements apart by it, could leave
+// one of the two out. Layouts name the element and don't hold this.
+// {BBCB8D76-D963-40A7-9976-FD9043AEFFFF}
 static const GUID g_guid_playback_controls =
-    {0xa1b2c3d4, 0xe5f6, 0x7890, {0xab, 0xcd, 0xef, 0x12, 0x34, 0x56, 0x78, 0x90}};
+    {0xbbcb8d76, 0xd963, 0x40a7, {0x99, 0x76, 0xfd, 0x90, 0x43, 0xae, 0xff, 0xff}};
 
 class playback_controls_ui_element : public ui_element_mac {
 public:

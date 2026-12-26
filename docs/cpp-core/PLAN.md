@@ -1774,7 +1774,7 @@ Where this section differs from an earlier one, this section holds.
 3. **Builds** may run in parallel, through `core/tools/build_slot.sh` (at most 4 at a time, 8 GB of disk kept free). The user allowed parallel builds and up to 32 agents for this project.
 4. **Defects** move unchanged with a test that records them, and go on one list, `docs/cpp-core/DEFECTS.md`, for the user. SoundTouch's asserts stay as they are on the Mac. The Windows versions may leave out a listed defect where it would crash.
 5. **Shell** gets a Windows version; the user asked for it. It's the last one.
-6. **GUIDs:** new ones on Windows for Queue Manager and Playback Controls. The Mac's stay.
+6. **GUIDs:** new ones on Windows for Queue Manager and Playback Controls. The Mac's stay, except the element's of Playback Controls: since 0.3.0 it is `BBCB8D76-D963-40A7-9976-FD9043AEFFFF`. The old one was Playlist Organizer's too, so JL Shell could take the two for one element.
 7. **Unused code** is left alone and not converted. Deleting it is the user's choice.
 8. **BPM Analyzer on Windows** starts without the neural network.
 9. **Requests between components** become an SDK service when Shell's Windows version is written.
