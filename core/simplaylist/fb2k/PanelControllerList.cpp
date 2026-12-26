@@ -13,6 +13,7 @@
 #include "simplaylist/GridPaintRules.h"
 #include "simplaylist/IconGlyphs.h"
 #include "simplaylist/RowsViewModel.h"
+#include "simplaylist/SearchKeys.h"
 
 #include <algorithm>
 
@@ -224,6 +225,7 @@ void PanelController::setPlaylist(const std::optional<PlaylistRef> &ref) {
     if (std::exchange(m_shownRef, ref) == ref) return;
     m_selection.anchor = -1;
     m_grid.otherPlaylist();
+    m_takesCopies.reset();   // a drag over it is over another playlist now
     m_view->commandsChanged();
 }
 
@@ -662,7 +664,7 @@ bool PanelController::shortcut(const KeyInput &k) {
         }
     }
     const bool removes = k.key == Key::Delete || k.key == Key::Backspace;
-    return removes && k.modifiers == ModPrimary && takesDelete();
+    return removes && (k.modifiers & ModPrimary) && takesDelete(k);
 }
 
 // The keys whose first meaning is the list's, so that a dialog or a menu bar around it doesn't take them.
@@ -698,11 +700,14 @@ void PanelController::playPause() {
     });
 }
 
-// What the Browser shows isn't removed by a key: the key leads back to the search.
-bool PanelController::takesDelete() {
-    if (!m_commands->showsBrowser()) return false;
-    m_view->toSearch(SearchMove::Back);
-    return true;
+// What the Browser shows isn't removed by a key. A fresh Backspace leads back to the search, the others do nothing.
+bool PanelController::takesDelete(const KeyInput &k) {
+    bool browser = false;
+    runGuarded("Delete key", [&] {
+        browser = m_commands->showsBrowser();
+        if (browser && isBackToResultsKey(k)) m_view->toSearch(SearchMove::Back);
+    });
+    return browser;
 }
 
 bool PanelController::showInBrowser() {

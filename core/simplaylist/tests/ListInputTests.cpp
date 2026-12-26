@@ -248,7 +248,14 @@ void testOtherSystemsKeys() {
     ListInput input({.backspaceRemoves = false, .showInBrowser = ModPrimary, .resizeColumn = ModShift});
     View view;
     view.selected.focus = 2;
+    view.answersNo.insert("locked");
     CHECK(!input.key(view, {.key = Key::Backspace}), "removes nothing");
+    HEARD(view, "delete?");
+    CHECK(input.key(view, {.key = Key::Delete}), "removes");
+    HEARD(view, "delete? remove");
+    view.answersNo.erase("locked");
+    CHECK(input.key(view, {.key = Key::Backspace}), "the playlist's own");
+    HEARD(view, "delete?");
     CHECK(input.key(view, {.key = Key::Return, .modifiers = ModPrimary}), "taken");
     HEARD(view, "browser?2 activate:2");
     input.key(view, {.key = Key::Return, .modifiers = ModAlt});

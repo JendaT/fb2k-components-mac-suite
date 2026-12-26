@@ -225,12 +225,15 @@ void PanelController::endTagEdit(bool focusAtOnce) {
 // The focus has gone elsewhere, or is about to: what was typed is saved, a turn later, unless the panel has been away.
 void PanelController::leaveTagField() {
     if (!m_edit.open()) return;
-    const std::shared_ptr<TagToken> token = m_tag;
-    std::string typed = m_view->tagFieldText();
+    saveLeftTag();
+    m_leftTag = LeftTag{m_tag, m_view->tagFieldText(), m_away};
     endTagEdit(false);
-    hop([this, token, typed = std::move(typed), away = m_away] {
-        if (m_away == away) saveTag(*token, typed);
-    });
+    hop([this] { saveLeftTag(); });
+}
+
+void PanelController::saveLeftTag() {
+    const std::optional<LeftTag> left = std::exchange(m_leftTag, std::nullopt);
+    if (left && left->away == m_away) saveTag(*left->token, left->typed);
 }
 
 void PanelController::tagFieldEnded(TagFieldEnd how) {

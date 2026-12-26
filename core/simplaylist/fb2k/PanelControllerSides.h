@@ -177,7 +177,7 @@ public:
     void playPause() override { c.playPause(); }
     void queueSelected() override { c.m_commands->queue(c.m_selection.selected()); }
     void removeSelected() override { c.removeSelection(); }
-    bool takesDelete() override { return c.takesDelete(); }
+    bool takesDelete(const KeyInput &key) override { return c.takesDelete(key); }
     bool showInBrowser(int64_t) override { return c.showInBrowser(); }
     bool showSource(int step) override {
         return c.m_commands->showsBrowser() && c.m_view->toSearch(step < 0 ? SearchMove::PreviousSource : SearchMove::NextSource);

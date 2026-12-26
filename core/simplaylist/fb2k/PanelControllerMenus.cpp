@@ -8,6 +8,7 @@
 
 #include "DragTracks.h"
 #include "SDKGuard.h"
+#include "TrackImport.h"
 #include "common/DragEntities.h"
 #include "simplaylist/ColumnMenu.h"
 #include "simplaylist/DragPlan.h"
@@ -518,7 +519,11 @@ bool PanelController::receive(PanelDrop &drop, int64_t index, bool copy, bool ca
             insertTracks(tracks, index);
             return true;
         }
-        return drop.resolveFiles(m_alive.guard([this, index](metadb_handle_list found) { insertTracks(found, index); }));
+        // Read later, for the playlist and the place of now: by then the panel may show another one, or be gone.
+        const std::optional<PlaylistRef> to = m_commands->gatedPlaylist();
+        if (!to || !lockAllows(m_host->lockMask(*to), LockFilter::Add)) return false;
+        const InsertionPoint at = index < 0 ? InsertionPoint() : InsertionPoint((size_t)index);
+        return drop.resolveFiles([to = *to, at](metadb_handle_list found) { landTracks(to, at, found, true); });
     }
     for (const std::string &note : plan->notes) say(note);
     if (m_settings.debugRendering) {

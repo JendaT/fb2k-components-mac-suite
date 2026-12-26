@@ -44,6 +44,7 @@ public:
     bool hostHasMenu = true, menuLater = false;
     std::vector<MenuItem> hostItems;        // the host's commands, which come in place of the slot
     std::function<void()> whileMenu;        // while it is open
+    mutable std::function<void()> asButtonsAsked;   // as buttonsDown() is asked
     bool dragEndsInside = false, canDrag = true;
     std::function<void()> whileDrag;
     bool takesTagField = true, listCanOpen = true, searchTakes = false, reachable = false;
@@ -156,7 +157,11 @@ public:
     std::optional<Point> mouse() const override { return fact(), pointer; }
     bool isAt(Point) const override { return fact(), !covered; }
     double doubleClickTime() const override { return fact(), 0.5; }
-    bool buttonsDown() const override { return fact(), buttons; }
+    bool buttonsDown() const override {
+        fact();
+        if (const auto then = asButtonsAsked) then();
+        return buttons;
+    }
     bool inputQueued() const override { return fact(), queued; }
     void watchInput(bool on) override { fact(), watching = on; }
 

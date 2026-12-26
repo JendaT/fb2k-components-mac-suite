@@ -99,13 +99,37 @@ void PanelController::configure(const HostParameters &words) {
     if (!open() || m_stopped) return;
     // The words decide what the panel is made of, so it is made anew, in the same window.
     const status::PanelId drawn = m_drawOrder;
-    m_session->persistForQuit();
+    leaveWindow();
+    Find find = std::exchange(m_find, {});
+    if (find.cancel) find.cancel->store(true);
+    find.cancel.reset();
+    find.rebuild.reset();
     end();
+    m_find = std::move(find);   // with its bar and what is typed there; the first opening looks in the playlist anew
     begin();
     m_drawOrder = drawn;
     m_view->configurationChanged();
     m_view->lookChanged();
     statusPanelsChanged();
+}
+
+// What is open in the window goes, and what is typed or half done is kept, while the window can still be asked.
+void PanelController::leaveWindow() {
+    runGuarded("Panel configured", [&] {
+        endLinks();
+        leaveTagField();
+        saveLeftTag();
+    });
+    runGuarded("Panel configured", [&] {
+        panelWentAway();
+        m_pill.hide();
+        placePill();
+    });
+    runGuarded("Panel configured", [&] {
+        m_header->cancel();
+        m_columns->storeGroupGestureForQuit();
+    });
+    runGuarded("Panel configured", [&] { m_session->persistForQuit(); });
 }
 
 void PanelController::opened() {
@@ -292,6 +316,7 @@ void PanelController::end() {
     endLinks();
     m_links = {};
     m_edit = {};
+    m_leftTag.reset();
     releaseTags();
     m_away++;
     if (m_find.cancel) m_find.cancel->store(true);

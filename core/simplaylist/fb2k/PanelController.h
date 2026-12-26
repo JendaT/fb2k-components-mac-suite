@@ -226,6 +226,7 @@ private:
     bool closing() const { return m_parts->closing->isShuttingDown(); }
     void begin();
     void end();
+    void leaveWindow();
     void observe();
     void saveState();
     void stopState();
@@ -317,7 +318,7 @@ private:
     // Keys and what they do
     void activate(int64_t index);
     void playPause();
-    bool takesDelete();
+    bool takesDelete(const KeyInput &k);
     bool showInBrowser();
     void undo();
 
@@ -365,6 +366,7 @@ private:
     void placeTagField();
     void endTagEdit(bool focusAtOnce);
     void leaveTagField();
+    void saveLeftTag();
     bool tagIsAt(int64_t index) const;
     bool saveTag(TagToken &token, const std::string &typed);
     void releaseTags();
@@ -484,6 +486,12 @@ private:
     TimerToken m_linkTimer;
     std::shared_ptr<TagRequest> m_tagRequest;
     std::shared_ptr<TagToken> m_tag;
+    struct LeftTag {
+        std::shared_ptr<TagToken> token;
+        std::string typed;
+        uint64_t away = 0;           // m_away then
+    };
+    std::optional<LeftTag> m_leftTag;   // of a field the focus has left, until it is saved
     Rect m_field;                    // where the tag field is
     uint64_t m_tagSerial = 0, m_away = 0;
 

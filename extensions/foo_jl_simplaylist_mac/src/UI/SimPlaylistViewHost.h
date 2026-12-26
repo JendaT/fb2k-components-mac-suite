@@ -65,7 +65,7 @@ public:
     void playPause() override { [view_.delegate playlistViewRequestsPlayPause:view_]; }
     void queueSelected() override { [view_.delegate playlistView:view_ queueIndices:[view_.selectedIndices copy]]; }
     void removeSelected() override { [view_.delegate playlistView:view_ removeIndices:view_.selectedIndices]; }
-    bool takesDelete() override { return [view_.delegate playlistView:view_ handlesDeleteKey:event_]; }
+    bool takesDelete(const jl::KeyInput &) override { return [view_.delegate playlistView:view_ handlesDeleteKey:event_]; }
     bool showInBrowser(int64_t focus) override {
         return [view_.delegate playlistView:view_
                   handleReturnWithModifiers:event_.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask

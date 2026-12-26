@@ -243,6 +243,68 @@ TEST(configured_anew_the_panel_is_made_anew_in_its_window) {
     CHECK_EQ(window.count("configuration"), 1);               // the same words
 }
 
+TEST(configured_anew_it_keeps_what_is_typed_in_find) {
+    reset();
+    addAlbums("A", 9);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    window.input->run(PanelCommand::Find);
+    window.input->findEdited("7");
+    rig.settle();
+    window.did.clear();
+    window.input->configure({{"jl_style", "rows"}});
+    rig.settle();
+    CHECK(window.frames.findBarShown);
+    CHECK_EQ(window.input->findBar().text, std::string("7"));
+    CHECK_EQ(window.input->findBar().status, std::string("1 of 1"));
+    CHECK(window.input->can(PanelCommand::FindNext));
+    CHECK_EQ(window.count("focus 0") + window.count("focus 3"), 0);   // it stays where it is
+    window.input->findClosed(false);
+    window.input->configure({});
+    rig.settle();
+    CHECK(!window.frames.findBarShown);
+    CHECK_EQ(window.input->findBar().text, std::string("7"));   // for the next time
+}
+
+TEST(configured_anew_it_stores_a_width_that_is_being_dragged) {
+    reset();
+    addAlbums("A", 9);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    const auto cell = [&](size_t i) { return window.input->headerPlan({600, 24}, {0, 0, 2000, 100}).cells.at(i).box; };
+    const double group = window.paint().columnFills.at(0).w;
+    window.input->pressed(PanelPart::Header, pointer({group, 5}));
+    window.input->dragged(PanelPart::Header, pointer({group + 30, 5}));
+    window.input->configure({{"jl_slot", "2"}});
+    rig.settle();
+    CHECK_NEAR(window.paint().columnFills.at(0).w, group + 30, 0.01);
+    const Rect was = cell(3);
+    window.input->pressed(PanelPart::Header, pointer({was.right(), 8}));
+    window.input->dragged(PanelPart::Header, pointer({was.right() + 33, 8}));
+    window.input->configure({});
+    rig.settle();
+    CHECK_NEAR(cell(3).w, was.w + 33, 0.01);
+    window.input->wheel({.dy = -1, .modifiers = ModMacControl}, WheelPhase::None);   // its end is still waited for
+    window.input->configure({{"jl_slot", "2"}});
+    rig.settle();
+    CHECK_NEAR(window.paint().columnFills.at(0).w, group + 40, 0.01);
+}
+
+TEST(configured_anew_it_goes_on_where_nothing_can_be_stored) {
+    reset();
+    addAlbums("A", 9);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    const double group = window.paint().columnFills.at(0).w;
+    window.input->pressed(PanelPart::Header, pointer({group, 5}));
+    window.input->dragged(PanelPart::Header, pointer({group + 30, 5}));
+    rig.settings->broken = true;
+    window.input->configure({{"jl_style", "rows"}});
+    rig.settings->broken = false;
+    rig.settle();
+    CHECK(window.paint().style == kDisplayStyleRows);
+}
+
 // MARK: - Frames and sizes
 
 TEST(sizes_settle_and_the_pill_keeps_clear_of_an_overlay_bar) {
@@ -905,7 +967,50 @@ TEST(what_only_the_host_can_read_is_asked_of_it) {
     window.end();
     window.input.reset();
     late.later(found);
-    CHECK_EQ(playlists()[0].items.size(), size_t(11));
+    CHECK_EQ(playlists()[0].items.size(), size_t(12));        // without the panel too
+}
+
+TEST(files_read_later_go_where_they_were_dropped) {
+    for (const bool told : {true, false}) {
+        reset();
+        addAlbums("A", 9);
+        addAlbums("B", 5);
+        addAlbums("C", 1);
+        Rig rig;
+        FakeWindow &window = rig.open();
+        metadb_handle_list found;
+        found.add_item(playlists()[2].items[0]);
+        FakeDrop files;
+        files.filesIn = files.resolves = true;
+        const Point on = at(window, 3);
+        CHECK(window.input->dropped(files, {on.x, on.y - 6}, false));
+        active() = 1;
+        if (told) rig.tell();                                 // or the panel hasn't heard of the switch yet
+        files.later(found);
+        CHECK_EQ(order(0), std::string("0 1 2 0 3 4 5 6 7 8"));
+        CHECK_EQ(playlists()[1].items.size(), size_t(5));
+        CHECK_EQ(playlists()[0].focus, size_t(3));
+        rig.tell();
+    }
+}
+
+TEST(files_for_a_playlist_that_takes_none_are_not_read) {
+    reset();
+    addAlbums("A", 9);
+    playlists()[0].lock = playlist_lock::filter_add;
+    Rig rig;
+    FakeWindow &window = rig.open();
+    FakeDrop files;
+    files.filesIn = files.resolves = true;
+    CHECK(!window.input->dropped(files, {300, 390}, false));
+    CHECK(!files.later);
+    playlists()[0].lock = 0;
+    CHECK(window.input->dropped(files, {300, 390}, false));
+    playlists()[0].lock = playlist_lock::filter_add;          // meanwhile
+    metadb_handle_list found;
+    found.add_item(playlists()[0].items[0]);
+    files.later(found);
+    CHECK_EQ(playlists()[0].items.size(), size_t(9));
 }
 
 TEST(copy_cut_and_paste) {
@@ -1121,6 +1226,29 @@ TEST(a_link_leads_to_the_search) {
     CHECK(window.cursor == Cursor::Arrow);
 }
 
+TEST(a_link_on_a_track_that_has_just_gone_leads_nowhere) {
+    reset();
+    browserLists();
+    Rig rig;
+    withBrowser(rig);
+    FakeWindow &window = rig.open();
+    window.reachable = window.searchTakes = true;
+    const Point where = at(window, 2, kArtist);
+    window.pointer = where;
+    window.input->hovered(PanelPart::List, where);
+    click(rig, window, where);
+    CHECK(window.watching);
+    window.asButtonsAsked = [&] {                             // the last look before the link is followed
+        window.asButtonsAsked = nullptr;
+        playlists()[0].items.erase(playlists()[0].items.begin());
+        playlists()[0].selected.erase(playlists()[0].selected.begin());
+        rig.announce();                                       // which reaches the panel a turn later
+    };
+    rig.wait(1000);
+    CHECK_EQ(playlists()[0].items.size(), size_t(8));
+    CHECK(window.ways.empty());
+}
+
 TEST(with_no_search_in_reach_there_is_no_link) {
     reset();
     browserLists();
@@ -1178,9 +1306,41 @@ TEST(a_browser_panel_shows_the_browsers_list) {
     type(rig, window, pressed(Key::Return));
     CHECK((rig.router.asked == Lines{"fork 9 at 3"}));
     CHECK(!window.input->can(PanelCommand::Remove));
-    CHECK(type(rig, window, pressed(Key::Delete)));           // leads back to the search
+    CHECK(type(rig, window, pressed(Key::Backspace)));        // leads back to the search
     CHECK(window.moves == std::vector<SearchMove>{SearchMove::Back});
     CHECK_EQ(playlists()[1].items.size(), size_t(9));
+}
+
+TEST(only_a_fresh_backspace_leads_back_from_the_browser) {
+    for (const bool removes : {true, false}) {                // the Mac's keys, and Windows'
+        reset();
+        browserLists();
+        Rig rig;
+        rig.parts->keys.backspaceRemoves = removes;
+        withBrowser(rig);
+        FakeWindow &window = rig.open({{"jl_bind", "role:browser"}});
+        click(rig, window, at(window, 3));
+        KeyInput held = pressed(Key::Backspace);
+        held.repeat = true;
+        CHECK(type(rig, window, pressed(Key::Delete)));       // taken, and that is all
+        CHECK(type(rig, window, held));
+        CHECK(window.input->shortcut(pressed(Key::Delete, ModPrimary)));
+        CHECK(window.moves.empty());
+        CHECK(type(rig, window, pressed(Key::Backspace)));
+        CHECK_EQ(window.moves.size(), size_t(1));
+        CHECK(window.input->shortcut(pressed(Key::Backspace, ModPrimary)));
+        CHECK(window.input->shortcut(pressed(Key::Backspace, ModPrimary | ModAlt)));
+        CHECK_EQ(window.moves.size(), size_t(3));
+        CHECK(!window.input->shortcut(pressed(Key::Backspace, ModShift)));
+        CHECK_EQ(playlists()[1].items.size(), size_t(9));
+
+        FakeWindow &plain = rig.open();
+        click(rig, plain, at(plain, 3));
+        CHECK(!plain.input->shortcut(pressed(Key::Backspace, ModPrimary)));
+        CHECK_EQ(type(rig, plain, pressed(Key::Backspace)), removes);
+        CHECK_EQ(playlists()[0].items.size(), size_t(removes ? 8 : 9));
+        CHECK(plain.moves.empty());
+    }
 }
 
 TEST(the_band_offers_what_is_missing) {
@@ -1261,6 +1421,68 @@ TEST(the_list_with_the_focus_has_the_hosts_selection) {
     bound.focusTo(PanelPart::FindBar);
     window.focusTo(PanelPart::List);
     CHECK_EQ(holders("tracks"), 1);                           // the active playlist's
+}
+
+TEST(its_own_focus_that_comes_back_late_moves_nothing) {
+    reset();
+    addAlbums("A", 9);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    click(rig, window, at(window, 1));
+    CHECK_EQ(playlists()[0].focus, size_t(1));
+    const auto focus = [&] { const auto ring = window.paint().focus; return ring ? ring->line.y : -1; };
+    const auto comes = [](size_t to) {
+        eachSingle(playlist_callback_single::flag_on_item_focus_change, [to](playlist_callback_single &c) { c.on_item_focus_change(0, to); });
+    };
+    comes(1);                                                 // its own, on its way as the next key comes
+    window.input->key(pressed(Key::Down));
+    const double ahead = focus();
+    rig.tell();
+    CHECK_EQ(playlists()[0].focus, size_t(2));
+    CHECK_EQ(focus(), ahead);
+    comes(6);                                                 // from elsewhere
+    rig.settle();
+    CHECK(focus() != ahead);
+}
+
+TEST(a_shifted_click_does_not_reach_back_to_another_playlist) {
+    reset();
+    addAlbums("A", 9);
+    addAlbums("B", 9);
+    playlists()[1].focus = 3;
+    Rig rig;
+    FakeWindow &window = rig.open();
+    click(rig, window, at(window, 7));
+    active() = 1;
+    rig.tell();
+    click(rig, window, at(window, 4), ModShift);
+    CHECK_EQ(selected(1), std::string("000010000"));
+}
+
+TEST(the_quit_lets_go_of_every_track) {
+    for (const int with : {0, 1, 2, 3}) {
+        reset();
+        addAlbums("A", 9);
+        Rig rig;
+        if (with == 2) rig.set(simplaylist_config::kDisplayStyle, kDisplayStyleGrid);
+        const metadb_handle_ptr track = playlists()[0].items[4];
+        const long before = holdersOf(track);
+        FakeWindow &window = rig.open();
+        const Point where = with == 2 ? Point{} : at(window, 4);
+        if (with == 1) window.input->pressed(PanelPart::List, pointer(where));
+        if (with == 2) {                                      // the album is open
+            const Rect tile = window.paint().tiles.at(1).cover;
+            click(rig, window, {tile.x + tile.w / 2, tile.y + tile.h / 2});
+        }
+        if (with == 3) {
+            window.input->pressed(PanelPart::List, pointer(where));
+            window.input->dragged(PanelPart::List, pointer({where.x + 20, where.y + 20}));
+            window.dragged.reset();
+        }
+        CHECK(holdersOf(track) > before);
+        window.input->quitting();
+        CHECK_EQ(holdersOf(track), before);
+    }
 }
 
 TEST(the_holder_follows_the_focus) {
@@ -1425,6 +1647,68 @@ TEST(a_file_that_cannot_be_written_opens_no_field) {
     CHECK(asked.find("1.flac") != std::string::npos);
 }
 
+TEST(configured_anew_it_saves_what_is_typed_in_a_tag) {
+    for (const bool left : {false, true}) {
+        reset();
+        addAlbums("A", 9);
+        Editing rig;
+        FakeWindow &window = rig.opened();
+        window.typed = "Better";
+        if (left) window.endField(TagFieldEnd::Left);         // its save is still to come
+        window.input->configure({{"jl_style", "rows"}});
+        CHECK(!window.field.has_value());
+        CHECK_EQ(writes(), size_t(1));
+        rig.settle();
+        CHECK_EQ(writes(), size_t(1));
+        if (writes() == 1) CHECK(written("TITLE") == std::vector<std::string>{"Better"});
+    }
+}
+
+TEST(a_field_left_as_the_panel_hides_saves_nothing) {
+    reset();
+    addAlbums("A", 9);
+    Editing rig;
+    FakeWindow &window = rig.opened();
+    window.typed = "Better";
+    window.endField(TagFieldEnd::Left);
+    window.seen.hidden = true;
+    window.input->sceneChanged();
+    rig.settle();
+    CHECK_EQ(writes(), size_t(0));
+}
+
+TEST(a_tag_read_too_late_opens_no_field) {
+    for (const int change : {0, 1, 2}) {                      // none, one before the read's answer, one that the answer finds waiting
+        reset();
+        addAlbums("A", 9);
+        Editing rig;
+        FakeWindow &window = rig.open();
+        const Point where = at(window, 1);
+        window.pointer = where;
+        const auto press = [&] {
+            const PanelPointer p = pointer(where, 0, 1, std::chrono::duration<double>(rig.clock->awake()).count());
+            window.input->pressed(PanelPart::List, p);
+            window.input->released(PanelPart::List, p);
+            rig.tell();
+        };
+        press();
+        rig.wait(2000);
+        press();
+        rig.executor->advance(Millis(2000));                  // the read is asked for and stays out
+        CHECK(!window.field.has_value());
+        const auto edit = [&] {
+            playlists()[0].items.erase(playlists()[0].items.begin());
+            playlists()[0].selected.erase(playlists()[0].selected.begin());
+            rig.announce();
+        };
+        if (change == 1) edit();
+        rig.executor->runWorkers();
+        if (change == 2) edit();
+        rig.settle();
+        CHECK_EQ(window.field.has_value(), change == 0);
+    }
+}
+
 TEST(the_quit_lets_go_of_the_field_and_saves_no_tag) {
     reset();
     addAlbums("A", 9);
@@ -1469,6 +1753,31 @@ TEST(the_line_goes_to_one_panel_and_its_press_opens_the_list) {
     CHECK(!shown.listOpen);
     shown.input->pressed(PanelPart::StatusPill, pointer({5, 5}, 0, 1, 8));
     CHECK(shown.listOpen);
+}
+
+TEST(configured_anew_the_panel_closes_its_list_and_has_its_pill_again) {
+    reset();
+    addAlbums("A", 9);
+    WithStatus rig;
+    FakeWindow &window = rig.open();
+    rig.drawn(window);
+    CHECK(window.pill.has_value());
+    window.input->pressed(PanelPart::StatusPill, pointer({5, 5}, 0, 1, 7));
+    CHECK(window.listOpen);
+    window.input->configure({{"jl_style", "rows"}});
+    CHECK(!window.listOpen);
+    CHECK(!window.pill.has_value());
+    rig.wait(1000);
+    CHECK(window.pill.has_value());
+    CHECK(!window.listOpen);
+    window.input->pressed(PanelPart::StatusPill, pointer({5, 5}, 0, 1, 9));
+    CHECK(window.listOpen);
+    rig.statuses.now.reset();
+    rig.statuses.all.clear();
+    window.closeList(std::nullopt);
+    rig.statuses.changed();
+    rig.wait(5000);
+    CHECK(!window.pill.has_value());
 }
 
 TEST(a_screen_reader_opens_and_closes_the_list) {
@@ -1719,6 +2028,27 @@ TEST(the_browser_gives_up_no_track_to_a_move) {
     rig.tell();
     CHECK_EQ(playlists()[0].items.size(), size_t(10));
     CHECK_EQ(playlists()[1].items.size(), size_t(9));
+}
+
+TEST(what_a_move_does_is_asked_anew_for_another_playlist_and_drag) {
+    reset();
+    browserLists();
+    Rig rig;
+    withBrowser(rig);
+    FakeWindow &window = rig.open(), &source = rig.open({{"jl_bind", "role:nowplaying"}});
+    FakeDrop drop;
+    drop.own = drop.entitiesIn = true;
+    const Point from = at(source, 1), to = at(window, 7);
+    source.input->pressed(PanelPart::List, pointer(from));
+    source.input->dragged(PanelPart::List, pointer({from.x + 20, from.y + 20}));
+    CHECK(window.input->dragOver(drop, to, false) == DropEffect::Move);
+    active() = 1;                                             // the Browser comes under it
+    rig.tell();
+    CHECK(window.input->dragOver(drop, to, false) == DropEffect::Copy);
+    window.input->dragLeft();
+    rig.router.browser = 0;                                   // and is another playlist as it comes back
+    CHECK(window.input->dragOver(drop, to, false) == DropEffect::Move);
+    source.input->dragEnded(DropEffect::None);
 }
 
 TEST(a_copy_is_not_a_drag_that_is_on) {

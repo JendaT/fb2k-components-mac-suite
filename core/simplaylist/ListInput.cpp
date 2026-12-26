@@ -189,10 +189,10 @@ bool ListInput::key(ListHost &host, const KeyInput &input) const {
             if (focus >= 0 && host.rows().rowForPlaylistIndex(focus) >= 0) host.activate(focus);
             return true;
         case Key::Backspace:
-            if (!m_keys.backspaceRemoves) return false;
-            [[fallthrough]];
         case Key::Delete:
-            if (!host.takesDelete()) host.removeSelected();
+            if (host.takesDelete(input)) return true;
+            if (input.key == Key::Backspace && !m_keys.backspaceRemoves) return false;
+            host.removeSelected();
             return true;
         default: break;
     }

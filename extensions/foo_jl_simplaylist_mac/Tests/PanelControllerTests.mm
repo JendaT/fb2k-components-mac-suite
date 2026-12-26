@@ -60,6 +60,7 @@ inline size_t &active() { return fake_host::state().active; }
 inline Lines &log() { return fake_host::state().log; }
 inline std::function<void()> &changed() { return fake_host::state().changed; }
 inline std::string pathOf(const metadb_handle_ptr &track) { return track->track.path.substr(7); }
+inline long holdersOf(const metadb_handle_ptr &track) { return track.use_count(); }
 inline void setTitle(const metadb_handle_ptr &track, const std::string &pattern, const std::string &title) {
     const_cast<fake_host::Track &>(track->track).texts[pattern] = title;
 }
