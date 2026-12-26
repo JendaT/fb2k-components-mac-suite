@@ -12,6 +12,7 @@
 #include "tidal/JsonValues.h"
 #include "tidal/TextRules.h"
 #include "tidal/TidalLog.h"
+#include "tidal/URLUtils.h"
 #include <algorithm>
 
 JL_COMPONENT_BEGIN(tidal)
@@ -217,7 +218,7 @@ static void parseSegmentTemplate(std::string_view xml, Manifest &result) {
         result.dashTotalDuration = sumDuration(xml);
         logInfo(("DASH SegmentTemplate: " + std::to_string(segments) + " segments (incl. init at $Number$=0)").c_str());
     } else {
-        logDebug("DASH SegmentTemplate parse incomplete: media=" + media.value_or("(nil)") +
+        logDebug("DASH SegmentTemplate parse incomplete: media=" + (media ? loggedHost(*media) : "(nil)") +
                  " count=" + std::to_string(segments));
     }
 }
@@ -236,7 +237,7 @@ static void parseDashManifest(std::string data, Manifest &result) {
     // A direct playable URL (oldest Tidal format)
     if (const auto address = baseUrl(xml)) {
         result.streamUrl = url::cleanLikeNSURL(*address);
-        logDebug("DASH BaseURL: " + std::string(*address));
+        logDebug("DASH BaseURL on " + loggedHost(*address));  // the address is signed
     }
 
     if (!result.streamUrl && !result.drmProtected) {

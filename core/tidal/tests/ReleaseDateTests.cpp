@@ -65,3 +65,14 @@ TEST(years) {
     CHECK_EQ(calendarYear(*parseReleaseDate("0001-01-01")), 1);
     CHECK_EQ(calendarYear(*parseReleaseDate("12024-01-15")), 2024);  // as Foundation reads it
 }
+
+TEST(asText) {
+    const auto shown = [](std::string_view text) { return dateText(parseReleaseDate(text).value_or(WallTime{})); };
+    CHECK_EQ(shown("2024-02-29"), "2024-02-29");
+    CHECK_EQ(shown("1582-10-15"), "1582-10-15");
+    CHECK_EQ(shown("1582-10-04"), "1582-10-04");
+    CHECK_EQ(shown("1500-02-29"), "1500-02-29");
+    CHECK_EQ(shown("0001-01-01"), "0001-01-01");
+    CHECK_EQ(shown("11999-12-31"), "11999-12-31");
+    CHECK_EQ(dateText(WallTime(std::chrono::seconds(-1))), "1969-12-31");
+}

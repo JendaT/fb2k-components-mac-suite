@@ -3,9 +3,8 @@
 //
 //  Decisions of the browser panel: which result list is active for a given
 //  (browseMode, searchType, librarySection), pagination gating and
-//  offset/hasMore math, back-button routing, mode-change no-op rules, and
-//  recognising a TIDAL link pasted into the search field. The panel owns the
-//  state.
+//  offset/hasMore math, mode-change no-op rules, and recognising a TIDAL link
+//  pasted into the search field. The state is BrowserModel's.
 //
 
 #pragma once
@@ -50,6 +49,23 @@ bool isDrillDown(BrowseMode mode);
 /// The mode a drill-down collapses back to.
 BrowseMode rootMode(PanelMode mode);
 
+// MARK: Rows and the search field
+
+/// The rows a context-menu command acts on: the selection when the
+/// right-clicked row is in it or no row was clicked (-1), otherwise the
+/// clicked row alone. A right-click does not select a row.
+std::vector<std::int64_t> contextMenuRows(std::int64_t clickedRow, std::span<const std::int64_t> selection);
+
+/// The row of a command that takes one: the clicked one, otherwise the
+/// selected one, or -1.
+std::int64_t contextMenuRow(std::int64_t clickedRow, std::int64_t selectedRow);
+
+/// Whether the end of editing in the search field searches. Enter does, at
+/// once. Every other end, such as a click into the results, only runs a search
+/// still waiting for its debounce: running the last one again would empty the
+/// list under that click.
+bool searchesAtEndOfEditing(bool isEnter, bool isSearchWaiting);
+
 // MARK: Pagination
 
 struct ScrollState {
@@ -66,13 +82,6 @@ std::int64_t offsetAfterSearchPage(std::int64_t requestOffset, std::int64_t retu
 
 /// A full page implies more may exist; a short page ends pagination.
 bool hasMorePages(std::int64_t returnedCount, std::int64_t pageSize);
-
-// MARK: Navigation
-
-/// Back steps one level: a drill-down entered from an artist returns to that
-/// artist's album list, not all the way out to the search results. Only when
-/// there is no artist context does back collapse to the root.
-bool backReturnsToArtistAlbums(BrowseMode mode, bool hasArtist);
 
 // MARK: Quality badge
 

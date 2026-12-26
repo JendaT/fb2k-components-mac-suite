@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "common/Base.h"
+#include "tidal/SaveTarget.h"
 
 JL_COMPONENT_BEGIN(tidal)
 
@@ -22,5 +22,14 @@ std::string_view syncTitle(SyncDirection direction);
 std::string shareLinkCommandName(std::size_t count);
 inline constexpr char kShareLinkDescription[] =
     "Copies https://tidal.com links of the selected TIDAL tracks, which open in a web browser or the TIDAL app.";
+
+/// The commands that save tracks, for `count` of them.
+std::string saveCommandName(SaveTarget target, std::size_t count);
+const char *saveCommandDescription(SaveTarget target);
+
+/// The panel that picks a folder, and its box.
+std::string pickFolderMessage(std::size_t count, bool isFlat);
+inline constexpr char kPickFolderButton[] = "Save Here";
+inline constexpr char kPickFolderFlat[] = "Put all tracks directly in this folder (no album folders)";
 
 JL_COMPONENT_END

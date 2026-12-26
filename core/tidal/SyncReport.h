@@ -67,6 +67,8 @@ struct SyncReport {
     std::int64_t count(SyncChangeType type) const;
     /// "1 new, 2 moved, 1 unchanged"
     std::string summary() const;
+    /// The preview: the summary and a line for each change.
+    std::string details() const;
     /// What to say when there is nothing to apply: `message`, and what was
     /// skipped or could not be read.
     std::string messageForNoChanges(std::string_view message) const;

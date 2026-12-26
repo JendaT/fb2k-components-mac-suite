@@ -1,0 +1,2721 @@
+# What saving tracks does, scenario by scenario. See ../../fb2k/tests/SaveScenarios.h.
+# Recorded, never edited.
+== an album into a folder
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/picked/Ada [2021] Lamps/.02 - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/02 - Song 2.flac
+  log done — 2 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1.1 Track 2
+  #1.1 Ada - Song 2
+  #1.1 saved: Ada - Song 2
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== every tag
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Béla | +bpm=124 | +copyright=(P) Invented | +date=2021-03-05 | +disc=2 | +isrc=QZAB12400001 | +title=First Light (Long Mix) | +track=3/9 | ROOT/picked/Ada [2021] Lamps/.2-03 - First Light (Long Mix).part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/2-03 - First Light (Long Mix).flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Béla - First Light (Long Mix)
+  #1.0 saved: Béla - First Light (Long Mix)
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/2-03 - First Light (Long Mix).flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== tags that are missing
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +date=2019-07-08 | +title=First Light | ROOT/picked/Ada [0000] Lamps/.First Light.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [0000] Lamps/First Light.flac
+  log done — 1 saved, 0 skipped, 0 failed
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/2
+  get /v1/albums/70
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +track=5/9 | ROOT/picked/Ada [0000] Lamps/.05 - Unknown.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): Ada [0000] Lamps/05 - Unknown.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 ? - First Light
+  #1.0 saved: ? - First Light
+  #1 ends, 0 never started, cancelled
+  #2 queued, 1
+  #2 starts into ROOT/picked
+  #2.0 Track 2
+  #2.0 Ada - 
+  #2.0 saved: Ada - 
+  #2 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [0000] Lamps/05 - Unknown.flac: remuxed <2/a.flac>
+  ROOT/picked/Ada [0000] Lamps/First Light.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [0000] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== names that no disk takes
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=A/B: C? | +album_artist=../Up | +artist=x/y | +date=2021-03-05 | +disc=1 | +title=.. | +track=1/9 | ROOT/picked/..-Up [2021] A-B- C-/.01 - Unknown.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): ..-Up [2021] A-B- C-/01 - Unknown.flac
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=A/B: C? | +album_artist=../Up | +artist=a/b | +date=2021-03-05 | +disc=1 | +title=What? "When" <now>|*. | +track=1/9 | ROOT/picked/..-Up [2021] A-B- C-/.01 - What- 'When' -now---.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): ..-Up [2021] A-B- C-/01 - What- 'When' -now---.flac
+  log done — 2 saved, 0 skipped, 0 failed
+> flat
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/albums/70
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=A/B: C? | +album_artist=../Up | +artist=x/y | +date=2021-03-05 | +disc=1 | +title=.. | +track=1/9 | ROOT/picked/.01 - x-y - Unknown.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): 01 - x-y - Unknown.flac
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=A/B: C? | +album_artist=../Up | +artist=a/b | +date=2021-03-05 | +disc=1 | +title=What? "When" <now>|*. | +track=1/9 | ROOT/picked/.02 - a-b - What- 'When' -now---.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): 02 - a-b - What- 'When' -now---.flac
+  log done — 2 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 x/y - ..
+  #1.0 saved: x/y - ..
+  #1.1 Track 2
+  #1.1 a/b - What? "When" <now>|*.
+  #1.1 saved: a/b - What? "When" <now>|*.
+  #1 ends, 0 never started, cancelled
+> flat
+  #2 queued, 2
+  #2 starts into ROOT/picked
+  #2.0 Track 1
+  #2.0 x/y - ..
+  #2.0 saved: x/y - ..
+  #2.1 Track 2
+  #2.1 a/b - What? "When" <now>|*.
+  #2.1 saved: a/b - What? "When" <now>|*.
+  #2 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/..-Up [2021] A-B- C-/01 - Unknown.flac: remuxed <1/a.flac>
+  ROOT/picked/..-Up [2021] A-B- C-/01 - What- 'When' -now---.flac: remuxed <2/a.flac>
+  ROOT/picked/..-Up [2021] A-B- C-/cover.jpg: <images/c0/70/1280x1280.jpg>
+  ROOT/picked/01 - x-y - Unknown.flac: remuxed <1/a.flac>
+  ROOT/picked/02 - a-b - What- 'When' -now---.flac: remuxed <2/a.flac>
+== straight into the folder
+worker:
+  log starting batch of 3 track(s) -> ROOT/picked
+  get /v1/tracks/2
+  get /v1/albums/70
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/picked/.01 - Ada - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): 01 - Ada - Song 2.flac
+  get /v1/tracks/1
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/.02 - Ada - Song 1.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): 02 - Ada - Song 1.flac
+  get /v1/tracks/3
+  get /v1/albums/71
+  get /v1/tracks/3 as HI_RES_LOSSLESS
+  get https://cdn.example/3/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=71 | +TIDAL_TRACK_ID=3 | +album=Other | +album_artist=Various Artists | +date=2021-03-05 | +disc=1 | +title=Song | +track=1/9 | ROOT/picked/.03 - Unknown - Song.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): 03 - Unknown - Song.flac
+  log done — 3 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 3
+  #1 starts into ROOT/picked
+  #1.0 Track 2
+  #1.0 Ada - Song 2
+  #1.0 saved: Ada - Song 2
+  #1.1 Track 1
+  #1.1 Ada - Song 1
+  #1.1 saved: Ada - Song 1
+  #1.2 Track 3
+  #1.2 ? - Song
+  #1.2 saved: ? - Song
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/01 - Ada - Song 2.flac: remuxed <2/a.flac>
+  ROOT/picked/02 - Ada - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/03 - Unknown - Song.flac: remuxed <3/a.flac>
+== a compilation into a folder
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Various Artists | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/VA [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): VA [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/VA [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/VA [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== the library, an artist with a folder in a collection
+worker:
+  log starting batch of 2 track(s) -> ROOT/library
+  get /v1/tracks/1
+  get /v1/albums/70
+  log Ada pinned to [Rock] by existing artist folder
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/library/[Rock]/ADA/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [Rock]/ADA/Ada [2021] Lamps/01 - Song 1.flac
+  get /v1/tracks/2
+  log Ada pinned to [Rock] by existing artist folder
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/library/[Rock]/ADA/Ada [2021] Lamps/.02 - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): [Rock]/ADA/Ada [2021] Lamps/02 - Song 2.flac
+  log done — 2 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/library
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1.1 Track 2
+  #1.1 Ada - Song 2
+  #1.1 saved: Ada - Song 2
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/library/Other/Ada: empty
+  ROOT/library/[Ambient]: empty
+  ROOT/library/[Rock]/ADA/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/library/[Rock]/ADA/Ada [2021] Lamps/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/library/[Rock]/ADA/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== the library, a remembered collection
+worker:
+  log starting batch of 1 track(s) -> ROOT/library
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/library/[Techno]/[Releases]/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [Techno]/[Releases]/Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+  log starting batch of 4 track(s) -> ROOT/library
+  get /v1/tracks/71
+  get /v1/albums/71
+  get /v1/tracks/71 as HI_RES_LOSSLESS
+  get https://cdn.example/71/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=71 | +TIDAL_TRACK_ID=71 | +album=Lamps | +album_artist=Bob | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/library/[plain]/[Releases]/Bob [2021] Lamps/.01 - First Light.part.flac
+  get images/c0/71/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [plain]/[Releases]/Bob [2021] Lamps/01 - First Light.flac
+  get /v1/tracks/72
+  get /v1/albums/72
+  get /v1/tracks/72 as HI_RES_LOSSLESS
+  get https://cdn.example/72/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=72 | +TIDAL_TRACK_ID=72 | +album=Lamps | +album_artist=Eve | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/library/[..-..-Up]/[Releases]/Eve [2021] Lamps/.01 - First Light.part.flac
+  get images/c0/72/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [..-..-Up]/[Releases]/Eve [2021] Lamps/01 - First Light.flac
+  get /v1/tracks/73
+  get /v1/albums/73
+  get /v1/tracks/73 as HI_RES_LOSSLESS
+  get https://cdn.example/73/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=73 | +TIDAL_TRACK_ID=73 | +album=Lamps | +album_artist=Num | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/library/[..-..-Up]/[Releases]/Num [2021] Lamps/.01 - First Light.part.flac
+  get images/c0/73/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [..-..-Up]/[Releases]/Num [2021] Lamps/01 - First Light.flac
+  get /v1/tracks/74
+  get /v1/albums/74
+  get /v1/tracks/74 as HI_RES_LOSSLESS
+  get https://cdn.example/74/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=74 | +TIDAL_TRACK_ID=74 | +album=Lamps | +album_artist=Empty | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/library/[Unknown]/[Releases]/Empty [2021] Lamps/.01 - First Light.part.flac
+  get images/c0/74/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [Unknown]/[Releases]/Empty [2021] Lamps/01 - First Light.flac
+  log done — 4 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/library
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1 ends, 0 never started, cancelled
+  #2 queued, 4
+  #2 starts into ROOT/library
+  #2.0 Track 71
+  #2.0 Ada - First Light
+  #2.0 saved: Ada - First Light
+  #2.1 Track 72
+  #2.1 Ada - First Light
+  #2.1 saved: Ada - First Light
+  #2.2 Track 73
+  #2.2 Ada - First Light
+  asks "Genre collection for Num" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining | [..-..-Up], [plain], [Techno] | "[..-..-Up]"
+  answered Save
+  #2.2 saved: Ada - First Light
+  #2.3 Track 74
+  #2.3 Ada - First Light
+  #2.3 saved: Ada - First Light
+  #2 ends, 0 never started, cancelled
+disk:
+  ROOT/library/[..-..-Up]/[Releases]/Eve [2021] Lamps/01 - First Light.flac: remuxed <72/a.flac>
+  ROOT/library/[..-..-Up]/[Releases]/Eve [2021] Lamps/cover.jpg: <images/c0/72/1280x1280.jpg>
+  ROOT/library/[..-..-Up]/[Releases]/Num [2021] Lamps/01 - First Light.flac: remuxed <73/a.flac>
+  ROOT/library/[..-..-Up]/[Releases]/Num [2021] Lamps/cover.jpg: <images/c0/73/1280x1280.jpg>
+  ROOT/library/[Techno]/[Releases]/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/library/[Techno]/[Releases]/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+  ROOT/library/[Unknown]/[Releases]/Empty [2021] Lamps/01 - First Light.flac: remuxed <74/a.flac>
+  ROOT/library/[Unknown]/[Releases]/Empty [2021] Lamps/cover.jpg: <images/c0/74/1280x1280.jpg>
+  ROOT/library/[plain]/[Releases]/Bob [2021] Lamps/01 - First Light.flac: remuxed <71/a.flac>
+  ROOT/library/[plain]/[Releases]/Bob [2021] Lamps/cover.jpg: <images/c0/71/1280x1280.jpg>
+genres: {"ada":"[Techno]","bob":"[plain]","empty":"[Unknown]","eve":"[..-..-Up]","num":"[..-..-Up]"}
+== the library, a setting that is no map
+worker:
+  log starting batch of 1 track(s) -> ROOT/library
+  get /v1/tracks/1
+  get /v1/albums/70
+  log skipped (no collection chosen): Ada - Song 1
+  log done — 0 saved, 1 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/library
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  asks "Genre collection for Ada" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining |  | ""
+  answered Save
+  #1.0 skipped (no genre collection chosen): Ada - Song 1
+  #1 ends, 0 never started, cancelled
+disk:
+== the library asks once for an artist
+worker:
+  log starting batch of 2 track(s) -> ROOT/library
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/library/[ambient]/[Releases]/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [ambient]/[Releases]/Ada [2021] Lamps/01 - Song 1.flac
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/library/[ambient]/[Releases]/Ada [2021] Lamps/.02 - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): [ambient]/[Releases]/Ada [2021] Lamps/02 - Song 2.flac
+  log done — 2 saved, 0 skipped, 0 failed
+> again, with a file gone
+  log starting batch of 1 track(s) -> ROOT/library
+  get /v1/albums/70
+  log exists, skipping: [ambient]/[Releases]/Ada [2021] Lamps/02 - Song 2.flac
+  log done — 0 saved, 1 skipped, 0 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/library
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  asks "Genre collection for Ada" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining | [ambient], [Techno] | "[ambient]"
+  answered Save
+  #1.0 saved: Ada - Song 1
+  #1.1 Track 2
+  #1.1 Ada - Song 2
+  #1.1 saved: Ada - Song 2
+  #1 ends, 0 never started, cancelled
+> again, with a file gone
+  #2 queued, 1
+  #2 starts into ROOT/library
+  #2.0 Track 2
+  #2.0 Ada - Song 2
+  #2.0 skipped (exists): Ada - Song 2
+  #2 ends, 0 never started, cancelled
+disk:
+  ROOT/library/[Releases]: empty
+  ROOT/library/[Techno]: empty
+  ROOT/library/[ambient]/[Releases]/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/library/[ambient]/[Releases]/Ada [2021] Lamps/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/library/[ambient]/[Releases]/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+genres: {"ada":"[ambient]"}
+== the library, answers that are typed
+worker:
+  log starting batch of 1 track(s) -> ROOT/library
+  get /v1/tracks/81
+  get /v1/albums/81
+  get /v1/tracks/81 as HI_RES_LOSSLESS
+  get https://cdn.example/81/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=81 | +TIDAL_TRACK_ID=81 | +album=Lamps | +album_artist=Artist 81 | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/library/[Drum & Bass]/[Releases]/Artist 81 [2021] Lamps/.01 - First Light.part.flac
+  get images/c0/81/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [Drum & Bass]/[Releases]/Artist 81 [2021] Lamps/01 - First Light.flac
+  log done — 1 saved, 0 skipped, 0 failed
+  log starting batch of 1 track(s) -> ROOT/library
+  get /v1/tracks/82
+  get /v1/albums/82
+  get /v1/tracks/82 as HI_RES_LOSSLESS
+  get https://cdn.example/82/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=82 | +TIDAL_TRACK_ID=82 | +album=Lamps | +album_artist=Artist 82 | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/library/[House]/[Releases]/Artist 82 [2021] Lamps/.01 - First Light.part.flac
+  get images/c0/82/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [House]/[Releases]/Artist 82 [2021] Lamps/01 - First Light.flac
+  log done — 1 saved, 0 skipped, 0 failed
+  log starting batch of 1 track(s) -> ROOT/library
+  get /v1/tracks/83
+  get /v1/albums/83
+  get /v1/tracks/83 as HI_RES_LOSSLESS
+  get https://cdn.example/83/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=83 | +TIDAL_TRACK_ID=83 | +album=Lamps | +album_artist=Artist 83 | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/library/[a-..-b]/[Releases]/Artist 83 [2021] Lamps/.01 - First Light.part.flac
+  get images/c0/83/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [a-..-b]/[Releases]/Artist 83 [2021] Lamps/01 - First Light.flac
+  log done — 1 saved, 0 skipped, 0 failed
+  log starting batch of 1 track(s) -> ROOT/library
+  get /v1/tracks/84
+  get /v1/albums/84
+  log skipped (no collection chosen): Ada - First Light
+  log done — 0 saved, 1 skipped, 0 failed
+  log starting batch of 1 track(s) -> ROOT/library
+  get /v1/tracks/85
+  get /v1/albums/85
+  log skipped (no collection chosen): Ada - First Light
+  log done — 0 saved, 1 skipped, 0 failed
+  log starting batch of 1 track(s) -> ROOT/library
+  get /v1/tracks/86
+  get /v1/albums/86
+  get /v1/tracks/86 as HI_RES_LOSSLESS
+  get https://cdn.example/86/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=86 | +TIDAL_TRACK_ID=86 | +album=Lamps | +album_artist=Artist 86 | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/library/[Unknown]/[Releases]/Artist 86 [2021] Lamps/.01 - First Light.part.flac
+  get images/c0/86/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [Unknown]/[Releases]/Artist 86 [2021] Lamps/01 - First Light.flac
+  log done — 1 saved, 0 skipped, 0 failed
+  log starting batch of 1 track(s) -> ROOT/library
+  get /v1/tracks/87
+  get /v1/albums/87
+  get /v1/tracks/87 as HI_RES_LOSSLESS
+  get https://cdn.example/87/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=87 | +TIDAL_TRACK_ID=87 | +album=Lamps | +album_artist=Artist 87 | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/library/[Deep]/[Releases]/Artist 87 [2021] Lamps/.01 - First Light.part.flac
+  get images/c0/87/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [Deep]/[Releases]/Artist 87 [2021] Lamps/01 - First Light.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/library
+  #1.0 Track 81
+  #1.0 Ada - First Light
+  asks "Genre collection for Artist 81" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining |  | ""
+  answered Save "  Drum & Bass "
+  #1.0 saved: Ada - First Light
+  #1 ends, 0 never started, cancelled
+  #2 queued, 1
+  #2 starts into ROOT/library
+  #2.0 Track 82
+  #2.0 Ada - First Light
+  asks "Genre collection for Artist 82" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining | [Drum & Bass] | "[Drum & Bass]"
+  answered Save "[House]"
+  #2.0 saved: Ada - First Light
+  #2 ends, 0 never started, cancelled
+  #3 queued, 1
+  #3 starts into ROOT/library
+  #3.0 Track 83
+  #3.0 Ada - First Light
+  asks "Genre collection for Artist 83" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining | [Drum & Bass], [House] | "[Drum & Bass]"
+  answered Save "a/../b"
+  #3.0 saved: Ada - First Light
+  #3 ends, 0 never started, cancelled
+  #4 queued, 1
+  #4 starts into ROOT/library
+  #4.0 Track 84
+  #4.0 Ada - First Light
+  asks "Genre collection for Artist 84" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining | [a-..-b], [Drum & Bass], [House] | "[a-..-b]"
+  answered Save "   "
+  #4.0 skipped (no genre collection chosen): Ada - First Light
+  #4 ends, 0 never started, cancelled
+  #5 queued, 1
+  #5 starts into ROOT/library
+  #5.0 Track 85
+  #5.0 Ada - First Light
+  asks "Genre collection for Artist 85" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining | [a-..-b], [Drum & Bass], [House] | "[a-..-b]"
+  answered Save ""
+  #5.0 skipped (no genre collection chosen): Ada - First Light
+  #5 ends, 0 never started, cancelled
+  #6 queued, 1
+  #6 starts into ROOT/library
+  #6.0 Track 86
+  #6.0 Ada - First Light
+  asks "Genre collection for Artist 86" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining | [a-..-b], [Drum & Bass], [House] | "[a-..-b]"
+  answered Save "[]"
+  #6.0 saved: Ada - First Light
+  #6 ends, 0 never started, cancelled
+  #7 queued, 1
+  #7 starts into ROOT/library
+  #7.0 Track 87
+  #7.0 Ada - First Light
+  asks "Genre collection for Artist 87" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining | [a-..-b], [Drum & Bass], [House], [Unknown] | "[a-..-b]"
+  answered Save "[[Deep]]"
+  #7.0 saved: Ada - First Light
+  #7 ends, 0 never started, cancelled
+disk:
+  ROOT/library/[Deep]/[Releases]/Artist 87 [2021] Lamps/01 - First Light.flac: remuxed <87/a.flac>
+  ROOT/library/[Deep]/[Releases]/Artist 87 [2021] Lamps/cover.jpg: <images/c0/87/1280x1280.jpg>
+  ROOT/library/[Drum & Bass]/[Releases]/Artist 81 [2021] Lamps/01 - First Light.flac: remuxed <81/a.flac>
+  ROOT/library/[Drum & Bass]/[Releases]/Artist 81 [2021] Lamps/cover.jpg: <images/c0/81/1280x1280.jpg>
+  ROOT/library/[House]/[Releases]/Artist 82 [2021] Lamps/01 - First Light.flac: remuxed <82/a.flac>
+  ROOT/library/[House]/[Releases]/Artist 82 [2021] Lamps/cover.jpg: <images/c0/82/1280x1280.jpg>
+  ROOT/library/[Unknown]/[Releases]/Artist 86 [2021] Lamps/01 - First Light.flac: remuxed <86/a.flac>
+  ROOT/library/[Unknown]/[Releases]/Artist 86 [2021] Lamps/cover.jpg: <images/c0/86/1280x1280.jpg>
+  ROOT/library/[a-..-b]/[Releases]/Artist 83 [2021] Lamps/01 - First Light.flac: remuxed <83/a.flac>
+  ROOT/library/[a-..-b]/[Releases]/Artist 83 [2021] Lamps/cover.jpg: <images/c0/83/1280x1280.jpg>
+genres: {"artist 81":"[Drum & Bass]","artist 82":"[House]","artist 83":"[a-..-b]","artist 86":"[Unknown]","artist 87":"[Deep]"}
+== the library, a compilation
+worker:
+  log starting batch of 2 track(s) -> ROOT/library
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Night "Two" | +album_artist=VA | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/library/[Ambient]/[Compilations]/VA [2021] Night 'Two'/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [Ambient]/[Compilations]/VA [2021] Night 'Two'/01 - Song 1.flac
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Night "Two" | +album_artist=VA | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/library/[Ambient]/[Compilations]/VA [2021] Night 'Two'/.02 - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): [Ambient]/[Compilations]/VA [2021] Night 'Two'/02 - Song 2.flac
+  log done — 2 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/library
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  asks "Genre collection for VA album "Night "Two""" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining | [Ambient] | "[Ambient]"
+  answered Save
+  #1.0 saved: Ada - Song 1
+  #1.1 Track 2
+  #1.1 Ada - Song 2
+  #1.1 saved: Ada - Song 2
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/library/[Ambient]/Various Artists: empty
+  ROOT/library/[Ambient]/[Compilations]/VA [2021] Night 'Two'/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/library/[Ambient]/[Compilations]/VA [2021] Night 'Two'/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/library/[Ambient]/[Compilations]/VA [2021] Night 'Two'/cover.jpg: <images/c0/70/1280x1280.jpg>
+genres: {"va-album:night /"two/"":"[Ambient]"}
+== the library, Skip
+worker:
+  log starting batch of 2 track(s) -> ROOT/library
+  get /v1/tracks/1
+  get /v1/albums/70
+  log skipped (no collection chosen): Ada - Song 1
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/library/[Rock]/[Releases]/Ada [2021] Lamps/.02 - Song 2.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [Rock]/[Releases]/Ada [2021] Lamps/02 - Song 2.flac
+  log done — 1 saved, 1 skipped, 0 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/library
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  asks "Genre collection for Ada" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining |  | ""
+  answered Skip
+  #1.0 skipped (no genre collection chosen): Ada - Song 1
+  #1.1 Track 2
+  #1.1 Ada - Song 2
+  asks "Genre collection for Ada" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining |  | ""
+  answered Save "Rock"
+  #1.1 saved: Ada - Song 2
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/library/[Rock]/[Releases]/Ada [2021] Lamps/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/library/[Rock]/[Releases]/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+genres: {"ada":"[Rock]"}
+== the library, Cancel Remaining
+worker:
+  log starting batch of 2 track(s) -> ROOT/library
+  get /v1/tracks/1
+  get /v1/albums/70
+  log cancelled; abandoning remaining tracks
+  log done — 0 saved, 0 skipped, 0 failed, 2 cancelled
+  log batch of 1 track(s) dropped (cancelled)
+> after it
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/3
+  get /v1/albums/70
+  get /v1/tracks/3 as HI_RES_LOSSLESS
+  get https://cdn.example/3/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=3 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 3 | +track=3/9 | ROOT/picked/Ada [2021] Lamps/.03 - Song 3.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/03 - Song 3.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #2 queued, 1
+  #1 starts into ROOT/library
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  asks "Genre collection for Ada" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining |  | ""
+  answered Cancel Remaining
+  #1.0 cancelled (cancelled): Ada - Song 1
+  #1 ends, 1 never started, cancelled
+  #2 ends, 1 never started, cancelled
+> after it
+  #3 queued, 1
+  #3 starts into ROOT/picked
+  #3.0 Track 3
+  #3.0 Ada - Song 3
+  #3.0 saved: Ada - Song 3
+  #3 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/03 - Song 3.flac: remuxed <3/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== the library, cancelled while it asks
+worker:
+  log starting batch of 2 track(s) -> ROOT/library
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/library/[Rock]/[Releases]/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [Rock]/[Releases]/Ada [2021] Lamps/01 - Song 1.flac
+  log cancelled; abandoning remaining tracks
+  log done — 1 saved, 0 skipped, 0 failed, 1 cancelled
+main:
+  #1 queued, 2
+  #1 starts into ROOT/library
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  asks "Genre collection for Ada" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining |  | ""
+  > cancel
+  answered Save "Rock"
+  #1.0 saved: Ada - Song 1
+  #1 ends, 1 never started, cancelled
+disk:
+  ROOT/library/[Rock]/[Releases]/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/library/[Rock]/[Releases]/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+genres: {"ada":"[Rock]"}
+== a pinned quality
+worker:
+  log starting batch of 3 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HIGH
+  get https://cdn.example/1/a.mp4
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.mp4 | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.m4a
+  get images/c0/70/1280x1280.jpg
+  log saved (High (320kbps)): Ada [2021] Lamps/01 - Song 1.m4a
+  get /v1/tracks/2
+  get /v1/tracks/2 as LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/picked/Ada [2021] Lamps/.02 - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/02 - Song 2.flac
+  get /v1/tracks/3
+  get /v1/tracks/3 as HI_RES_LOSSLESS
+  get https://cdn.example/3/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=3 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 3 | +track=3/9 | ROOT/picked/Ada [2021] Lamps/.03 - Song 3.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/03 - Song 3.flac
+  log done — 3 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 3
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  tags of file://ROOT/picked/Ada [2021] Lamps/01 - Song 1.m4a, flags 7
+    now TIDAL_TRACK_ID=1, ALBUM ARTIST=Ada, TIDAL_ALBUM_ID=70, INTAKE_SOURCE=tidal
+  #1.0 saved: Ada - Song 1
+  #1.1 Track 2
+  #1.1 Ada - Song 2
+  #1.1 saved: Ada - Song 2
+  #1.2 Track 3
+  #1.2 Ada - Song 3
+  #1.2 saved: Ada - Song 3
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.m4a: remuxed <1/a.mp4>
+  ROOT/picked/Ada [2021] Lamps/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/picked/Ada [2021] Lamps/03 - Song 3.flac: remuxed <3/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== albums with one name, and a pin that lands on the same file
+worker:
+  log starting batch of 3 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - First Light.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - First Light.flac
+  get /v1/tracks/2
+  get /v1/albums/71
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  log exists, skipping: Ada [2021] Lamps/01 - First Light.flac
+  get /v1/tracks/1 as LOSSLESS
+  log exists, skipping: Ada [2021] Lamps/01 - First Light.flac
+  log done — 1 saved, 2 skipped, 0 failed
+main:
+  #1 queued, 3
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - First Light
+  #1.0 saved: Ada - First Light
+  #1.1 Track 2
+  #1.1 Ada - First Light
+  #1.1 skipped (exists): Ada - First Light
+  #1.2 Track 1
+  #1.2 Ada - First Light
+  #1.2 skipped (exists): Ada - First Light
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - First Light.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== a file that exists
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  log exists, skipping: Ada [2021] Lamps/01 - Song 1.flac
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/picked/Ada [2021] Lamps/.02 - Song 2.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/02 - Song 2.flac
+  log done — 1 saved, 1 skipped, 0 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 skipped (exists): Ada - Song 1
+  #1.1 Track 2
+  #1.1 Ada - Song 2
+  #1.1 saved: Ada - Song 2
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: the user's
+  ROOT/picked/Ada [2021] Lamps/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== a folder in place of the file
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  log exists, skipping: Ada [2021] Lamps/01 - Song 1.flac
+  log done — 0 saved, 1 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 skipped (exists): Ada - Song 1
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: empty
+== a part that an earlier run left
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+> without ffmpeg
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/2
+  get /v1/albums/70
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  log ffmpeg not found — saved raw container without tags
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/02 - Song 2.flac
+  log done — 1 saved, 0 skipped, 0 failed
+  log 1 file(s) have no TIDAL_TRACK_ID tag (the tag write failed, or saved without ffmpeg); a Pull that updates their playlist replaces them with the tidal:// entries again
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1 ends, 0 never started, cancelled
+> without ffmpeg
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 2
+  #1.0 Ada - Song 2
+  #1.0 saved: Ada - Song 2
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/02 - Song 2.flac: <2/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== a file that appears meanwhile
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  log E could not rename the finished file to ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac WHY
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/picked/Ada [2021] Lamps/.02 - Song 2.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/02 - Song 2.flac
+  log done — 1 saved, 0 skipped, 1 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 failed (could not rename the finished file): Ada - Song 1
+  #1.1 Track 2
+  #1.1 Ada - Song 2
+  #1.1 saved: Ada - Song 2
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: the user's
+  ROOT/picked/Ada [2021] Lamps/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== AAC, with ffmpeg
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.mp4
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.mp4 | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +isrc=QZAB12400001 | +title=First Light | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - First Light.part.m4a
+  get images/c0/70/1280x1280.jpg
+  log saved (High (320kbps)): Ada [2021] Lamps/01 - First Light.m4a
+  log done — 1 saved, 0 skipped, 0 failed
+> again
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  log exists, skipping: Ada [2021] Lamps/01 - First Light.m4a
+  log tag already present: ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a
+  log done — 0 saved, 1 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - First Light
+  tags of file://ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a, flags 7
+    now TIDAL_TRACK_ID=1, ISRC=QZAB12400001, ALBUM ARTIST=Ada, TIDAL_ALBUM_ID=70, INTAKE_SOURCE=tidal
+  #1.0 saved: Ada - First Light
+  #1 ends, 0 never started, cancelled
+> again
+  #2 queued, 1
+  #2 starts into ROOT/picked
+  #2.0 Track 1
+  #2.0 Ada - First Light
+  tags of file://ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a, flags 7
+    nothing to change
+  #2.0 skipped (exists): Ada - First Light
+  #2 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a: remuxed <1/a.mp4>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== segments, with ffmpeg
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/0.mp4
+  get https://cdn.example/1/1.mp4
+  get https://cdn.example/1/2.mp4
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.mp4 | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - First Light.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (HiFi Plus (16-bit/44.1kHz)): Ada [2021] Lamps/01 - First Light.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - First Light
+  #1.0 saved: Ada - First Light
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - First Light.flac: remuxed <1/0.mp4><1/1.mp4><1/2.mp4>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== no ffmpeg
+worker:
+  log starting batch of 3 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  log ffmpeg not found — saved raw container without tags
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.mp4
+  log ffmpeg not found — saved raw container without tags
+  log saved (High (320kbps)): Ada [2021] Lamps/02 - Two.m4a
+  get /v1/tracks/3
+  get /v1/tracks/3 as HI_RES_LOSSLESS
+  get https://cdn.example/3/0.mp4
+  get https://cdn.example/3/1.mp4
+  get https://cdn.example/3/2.mp4
+  log ffmpeg not found — saved raw container without tags
+  log saved (HiFi Plus (16-bit/44.1kHz)): Ada [2021] Lamps/03 - Three.m4a
+  log done — 3 saved, 0 skipped, 0 failed
+  log 1 file(s) have no TIDAL_TRACK_ID tag (the tag write failed, or saved without ffmpeg); a Pull that updates their playlist replaces them with the tidal:// entries again
+> again
+  log starting batch of 3 track(s) -> ROOT/picked
+  get /v1/albums/70
+  log exists, skipping: Ada [2021] Lamps/01 - Song 1.flac
+  log exists, skipping: Ada [2021] Lamps/02 - Two.m4a
+  log tag already present: ROOT/picked/Ada [2021] Lamps/02 - Two.m4a
+  log exists, skipping: Ada [2021] Lamps/03 - Three.m4a
+  log tag already present: ROOT/picked/Ada [2021] Lamps/03 - Three.m4a
+  log done — 0 saved, 3 skipped, 0 failed
+main:
+  #1 queued, 3
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1.1 Track 2
+  #1.1 Ada - Two
+  tags of file://ROOT/picked/Ada [2021] Lamps/02 - Two.m4a, flags 7
+    now TIDAL_TRACK_ID=2, ALBUM ARTIST=Ada, TIDAL_ALBUM_ID=70, INTAKE_SOURCE=tidal
+  #1.1 saved: Ada - Two
+  #1.2 Track 3
+  #1.2 Ada - Three
+  tags of file://ROOT/picked/Ada [2021] Lamps/03 - Three.m4a, flags 7
+    now TIDAL_TRACK_ID=3, ALBUM ARTIST=Ada, TIDAL_ALBUM_ID=70, INTAKE_SOURCE=tidal
+  #1.2 saved: Ada - Three
+  #1 ends, 0 never started, cancelled
+> again
+  #2 queued, 3
+  #2 starts into ROOT/picked
+  #2.0 Track 1
+  #2.0 Ada - Song 1
+  #2.0 skipped (exists): Ada - Song 1
+  #2.1 Track 2
+  #2.1 Ada - Two
+  tags of file://ROOT/picked/Ada [2021] Lamps/02 - Two.m4a, flags 7
+    nothing to change
+  #2.1 skipped (exists): Ada - Two
+  #2.2 Track 3
+  #2.2 Ada - Three
+  tags of file://ROOT/picked/Ada [2021] Lamps/03 - Three.m4a, flags 7
+    nothing to change
+  #2.2 skipped (exists): Ada - Three
+  #2 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/02 - Two.m4a: <2/a.mp4>
+  ROOT/picked/Ada [2021] Lamps/03 - Three.m4a: <3/0.mp4><3/1.mp4><3/2.mp4>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== ffmpeg in another place, looked for once
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /usr/local/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/2
+  get /v1/albums/70
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /usr/local/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/picked/Ada [2021] Lamps/.02 - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/02 - Song 2.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1 ends, 0 never started, cancelled
+  #2 queued, 1
+  #2 starts into ROOT/picked
+  #2.0 Track 2
+  #2.0 Ada - Song 2
+  #2.0 saved: Ada - Song 2
+  #2 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== ffmpeg fails
+worker:
+  log starting batch of 3 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  log E ffmpeg exit 187: Invalid data
+second line
+  log E ffmpeg remux failed, saved raw container instead: Ada [2021] Lamps/01 - Song 1.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.mp4
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.mp4 | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Two | +track=2/9 | ROOT/picked/Ada [2021] Lamps/.02 - Two.part.m4a
+  log E ffmpeg exit 187: Invalid data
+second line
+  log E ffmpeg remux failed, saved raw container instead: Ada [2021] Lamps/02 - Two.m4a
+  log saved (High (320kbps)): Ada [2021] Lamps/02 - Two.m4a
+  get /v1/tracks/3
+  get /v1/tracks/3 as HI_RES_LOSSLESS
+  get https://cdn.example/3/0.mp4
+  get https://cdn.example/3/1.mp4
+  get https://cdn.example/3/2.mp4
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.mp4 | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=3 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Three | +track=3/9 | ROOT/picked/Ada [2021] Lamps/.03 - Three.part.flac
+  log E ffmpeg exit 187: Invalid data
+second line
+  log E ffmpeg remux failed, saved raw container instead: Ada [2021] Lamps/03 - Three.m4a
+  log saved (HiFi Plus (16-bit/44.1kHz)): Ada [2021] Lamps/03 - Three.m4a
+  log done — 3 saved, 0 skipped, 0 failed
+  log 1 file(s) have no TIDAL_TRACK_ID tag (the tag write failed, or saved without ffmpeg); a Pull that updates their playlist replaces them with the tidal:// entries again
+main:
+  #1 queued, 3
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1.1 Track 2
+  #1.1 Ada - Two
+  tags of file://ROOT/picked/Ada [2021] Lamps/02 - Two.m4a, flags 7
+    now TIDAL_TRACK_ID=2, ALBUM ARTIST=Ada, TIDAL_ALBUM_ID=70, INTAKE_SOURCE=tidal
+  #1.1 saved: Ada - Two
+  #1.2 Track 3
+  #1.2 Ada - Three
+  tags of file://ROOT/picked/Ada [2021] Lamps/03 - Three.m4a, flags 7
+    now TIDAL_TRACK_ID=3, ALBUM ARTIST=Ada, TIDAL_ALBUM_ID=70, INTAKE_SOURCE=tidal
+  #1.2 saved: Ada - Three
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/02 - Two.m4a: <2/a.mp4>
+  ROOT/picked/Ada [2021] Lamps/03 - Three.m4a: <3/0.mp4><3/1.mp4><3/2.mp4>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== ffmpeg fails, and says much
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  log E ffmpeg exit 1: příliš 30 příliš 31 příliš 32 příliš 33 příliš 34 příliš 35 příliš 36 příliš 37 příliš 38 příliš 39 příliš 40 příliš 41 příliš 42 příliš 43 příliš 44 příliš 45 příliš 46 příliš 47 příliš 48 příliš 49 příliš 50 příliš 51 příliš 52 příliš 53 příliš 54 příliš 55 příliš 56 příliš 57 příliš 58 příliš 59 příliš 60 příliš 61 příliš 62 příliš 63 příliš 64 příliš 65 příliš 66 příliš 67 příliš 68 příliš 69 příliš 70 příliš 71 příliš 72 příliš 73 příliš 74 příliš 75 příliš 76 příliš 77 příliš 78 příliš 79 
+  log E ffmpeg remux failed, saved raw container instead: Ada [2021] Lamps/01 - Song 1.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+  log 1 file(s) have no TIDAL_TRACK_ID tag (the tag write failed, or saved without ffmpeg); a Pull that updates their playlist replaces them with the tidal:// entries again
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== ffmpeg fails, and the raw file exists
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/0.mp4
+  get https://cdn.example/1/1.mp4
+  get https://cdn.example/1/2.mp4
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.mp4 | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - First Light.part.flac
+  log E ffmpeg exit 1: 
+  log exists, skipping: Ada [2021] Lamps/01 - First Light.m4a
+  log done — 0 saved, 1 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - First Light
+  tags of file://ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a, flags 7
+    now TIDAL_TRACK_ID=1, ALBUM ARTIST=Ada, TIDAL_ALBUM_ID=70, INTAKE_SOURCE=tidal
+  #1.0 skipped (exists): Ada - First Light
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a: the user's
+== ffmpeg doesn't start
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  log E ffmpeg launch failed WHY
+  log E ffmpeg remux failed, saved raw container instead: Ada [2021] Lamps/01 - Song 1.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+  log 1 file(s) have no TIDAL_TRACK_ID tag (the tag write failed, or saved without ffmpeg); a Pull that updates their playlist replaces them with the tidal:// entries again
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== no temporary folder
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  log E ffmpeg remux failed, saved raw container instead: Ada [2021] Lamps/01 - Song 1.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+  log 1 file(s) have no TIDAL_TRACK_ID tag (the tag write failed, or saved without ffmpeg); a Pull that updates their playlist replaces them with the tidal:// entries again
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== the album's folder can't be made
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  log E cannot create ROOT/picked/Ada [2021] Lamps WHY
+  log done — 0 saved, 0 skipped, 1 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 failed (cannot create the album folder): Ada - Song 1
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps: a file
+== the album's folder can't be written
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  log E write failed: ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac WHY
+  log done — 0 saved, 0 skipped, 1 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 failed (write failed): Ada - Song 1
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps: empty
+== covers
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  get images/c0/70/640x640.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+> neither
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/2
+  get /v1/albums/71
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=71 | +TIDAL_TRACK_ID=2 | +album=Other | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/picked/Ada [2021] Other/.01 - First Light.part.flac
+  get images/c0/71/1280x1280.jpg
+  get images/c0/71/640x640.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Other/01 - First Light.flac
+  log done — 1 saved, 0 skipped, 0 failed
+> one that is there
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/3
+  get /v1/albums/72
+  get /v1/tracks/3 as HI_RES_LOSSLESS
+  get https://cdn.example/3/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=72 | +TIDAL_TRACK_ID=3 | +album=Third | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/picked/Ada [2021] Third/.01 - First Light.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Third/01 - First Light.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1 ends, 0 never started, cancelled
+> neither
+  #2 queued, 1
+  #2 starts into ROOT/picked
+  #2.0 Track 2
+  #2.0 Ada - First Light
+  #2.0 saved: Ada - First Light
+  #2 ends, 0 never started, cancelled
+> one that is there
+  #3 queued, 1
+  #3 starts into ROOT/picked
+  #3.0 Track 3
+  #3.0 Ada - First Light
+  #3.0 saved: Ada - First Light
+  #3 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/640x640.jpg>
+  ROOT/picked/Ada [2021] Other/01 - First Light.flac: remuxed <2/a.flac>
+  ROOT/picked/Ada [2021] Third/01 - First Light.flac: remuxed <3/a.flac>
+  ROOT/picked/Ada [2021] Third/cover.jpg: the user's
+== no cover in the track
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +title=T | ROOT/picked/Ada [2021] Lamps/.T.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/T.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - T
+  #1.0 saved: Ada - T
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/T.flac: remuxed <1/a.flac>
+== tracks that TIDAL doesn't give
+worker:
+  log starting batch of 5 track(s) -> ROOT/picked
+  get /v1/tracks/9
+  log E metadata fetch failed for track 9
+  get /v1/tracks/2
+  get /v1/albums/70
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  log E stream resolution failed: Ada - First Light
+  get /v1/tracks/3
+  get /v1/tracks/3 as HI_RES_LOSSLESS
+  get https://cdn.example/3/a.flac
+  log E download failed: Ada - Song 3
+  get /v1/tracks/4
+  get /v1/tracks/4 as HI_RES_LOSSLESS
+  get https://cdn.example/4/a.flac
+  log E download failed: Ada - Song 4
+  get /v1/tracks/1
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 4 failed
+main:
+  #1 queued, 5
+  #1 starts into ROOT/picked
+  #1.0 Track 9
+  #1.0 failed (metadata fetch failed): Track 9
+  #1.1 Track 2
+  #1.1 Ada - First Light
+  #1.1 failed (stream unavailable): Ada - First Light
+  #1.2 Track 3
+  #1.2 Ada - Song 3
+  #1.2 failed (download failed): Ada - Song 3
+  #1.3 Track 4
+  #1.3 Ada - Song 4
+  #1.3 failed (download failed): Ada - Song 4
+  #1.4 Track 1
+  #1.4 Ada - Song 1
+  #1.4 saved: Ada - Song 1
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== an empty download
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  log E download failed: Ada - Song 1
+  log done — 0 saved, 0 skipped, 1 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 failed (download failed): Ada - Song 1
+  #1 ends, 0 never started, cancelled
+disk:
+== segments that fail
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/0.mp4
+  get https://cdn.example/1/1.mp4
+  get https://cdn.example/1/2.mp4
+  cancelled https://cdn.example/1/2.mp4
+  log E download failed: Ada - First Light
+  log done — 0 saved, 0 skipped, 1 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - First Light
+  #1.0 failed (download failed): Ada - First Light
+  #1 ends, 0 never started, cancelled
+disk:
+== an album that isn't found, asked for once
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  log E album 70 lookup failed: Track not found
+  log E album lookup failed (album 70 could not be looked up): Ada - Song 1
+  get /v1/tracks/2
+  log E album lookup failed (album 70 could not be looked up): Ada - Song 2
+  log done — 0 saved, 0 skipped, 2 failed
+> the next batch asks again
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 failed (album lookup failed): Ada - Song 1
+  #1.1 Track 2
+  #1.1 Ada - Song 2
+  #1.1 failed (album lookup failed): Ada - Song 2
+  #1 ends, 0 never started, cancelled
+> the next batch asks again
+  #2 queued, 1
+  #2 starts into ROOT/picked
+  #2.0 Track 1
+  #2.0 Ada - Song 1
+  #2.0 saved: Ada - Song 1
+  #2 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== an album without an artist, a track without an album
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  log E album lookup failed (album 70 has no artist): Ada - Song 1
+  get /v1/tracks/2
+  log E album lookup failed (the track has no album ID): Ada - First Light
+  log done — 0 saved, 0 skipped, 2 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 failed (album lookup failed): Ada - Song 1
+  #1.1 Track 2
+  #1.1 Ada - First Light
+  #1.1 failed (album lookup failed): Ada - First Light
+  #1 ends, 0 never started, cancelled
+disk:
+== an album without a title
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Album in the track | +album_artist=Ada | +artist=Ada | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [0000] Album in the track/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [0000] Album in the track/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [0000] Album in the track/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [0000] Album in the track/cover.jpg: <images/c0/70/1280x1280.jpg>
+== an answer that is no track
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  log E metadata fetch failed for track 1
+  log done — 0 saved, 0 skipped, 1 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 failed (metadata fetch failed): Track 1
+  #1 ends, 0 never started, cancelled
+disk:
+== TIDAL doesn't answer: the track
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  log E metadata fetch failed for track 1
+  log done — 0 saved, 0 skipped, 1 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 failed (metadata fetch failed): Track 1
+  #1 ends, 0 never started, cancelled
+  after 30 s
+disk:
+== TIDAL doesn't answer: the album
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  log E album 70 lookup did not finish within 60 s
+  log E album lookup failed (album 70 could not be looked up): Ada - Song 1
+  get /v1/tracks/2
+  log E album lookup failed (album 70 could not be looked up): Ada - Song 2
+  log done — 0 saved, 0 skipped, 2 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 failed (album lookup failed): Ada - Song 1
+  #1.1 Track 2
+  #1.1 Ada - Song 2
+  #1.1 failed (album lookup failed): Ada - Song 2
+  #1 ends, 0 never started, cancelled
+  after 60 s
+disk:
+== TIDAL doesn't answer: the stream
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  log E stream resolution failed: Ada - Song 1
+  log done — 0 saved, 0 skipped, 1 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 failed (stream unavailable): Ada - Song 1
+  #1 ends, 0 never started, cancelled
+  after 60 s
+disk:
+== downloads are off
+worker:
+  log E library download is disabled (tidal.TI_download_on is not set)
+  log E library download is disabled (tidal.TI_download_on is not set)
+main:
+  #1 queued, 2
+  #1 ends, 2 never started, failed (downloads are turned off)
+  #2 queued, 1
+  #2 ends, 1 never started, failed (downloads are turned off)
+disk:
+== no library folder
+worker:
+  log E no library root configured (Preferences > Tidal > Library)
+main:
+  #1 queued, 1
+  #1 ends, 1 never started, failed (no library folder set)
+disk:
+== folders that aren't there
+worker:
+  log E library root not reachable: ROOT/gone
+  log E folder not reachable: ROOT/file
+  log E folder not reachable: ROOT/gone too
+main:
+  #1 queued, 1
+  #1 ends, 1 never started, failed (folder not reachable: ROOT/gone)
+  #2 queued, 2
+  #2 ends, 2 never started, failed (folder not reachable: ROOT/file)
+  #3 queued, 1
+  #3 ends, 1 never started, failed (folder not reachable: ROOT/gone too)
+disk:
+  ROOT/file: a file
+== nothing to save
+worker:
+main:
+disk:
+== cancelled before it starts
+worker:
+  log batch of 2 track(s) dropped (cancelled)
+  log batch of 1 track(s) dropped (cancelled)
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/3
+  get /v1/albums/70
+  get /v1/tracks/3 as HI_RES_LOSSLESS
+  get https://cdn.example/3/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=3 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 3 | +track=3/9 | ROOT/picked/Ada [2021] Lamps/.03 - Song 3.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/03 - Song 3.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  > cancel
+  #1 queued, 2
+  #2 queued, 1
+  #3 queued, 1
+  #1 ends, 2 never started, cancelled
+  #2 ends, 1 never started, cancelled
+  #3 starts into ROOT/picked
+  #3.0 Track 3
+  #3.0 Ada - Song 3
+  #3.0 saved: Ada - Song 3
+  #3 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/03 - Song 3.flac: remuxed <3/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== cancelled while it asks for the track
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  > cancel
+  log cancelled; abandoning remaining tracks
+  log done — 0 saved, 0 skipped, 0 failed, 2 cancelled
+  log batch of 1 track(s) dropped (cancelled)
+> later
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #2 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 cancelled (cancelled): Ada - Song 1
+  #1 ends, 1 never started, cancelled
+  #2 ends, 1 never started, cancelled
+> later
+  #3 queued, 1
+  #3 starts into ROOT/picked
+  #3.0 Track 1
+  #3.0 Ada - Song 1
+  #3.0 saved: Ada - Song 1
+  #3 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== cancelled while a track that isn't found is asked for
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  > cancel
+  log cancelled; abandoning remaining tracks
+  log done — 0 saved, 0 skipped, 0 failed, 2 cancelled
+  log batch of 1 track(s) dropped (cancelled)
+> later
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  log E metadata fetch failed for track 1
+  log done — 0 saved, 0 skipped, 1 failed
+main:
+  #1 queued, 2
+  #2 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 cancelled (cancelled): Track 1
+  #1 ends, 1 never started, cancelled
+  #2 ends, 1 never started, cancelled
+> later
+  #3 queued, 1
+  #3 starts into ROOT/picked
+  #3.0 Track 1
+  #3.0 failed (metadata fetch failed): Track 1
+  #3 ends, 0 never started, cancelled
+disk:
+== cancelled while it asks for the album
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  > cancel
+  log cancelled; abandoning remaining tracks
+  log done — 0 saved, 0 skipped, 0 failed, 2 cancelled
+  log batch of 1 track(s) dropped (cancelled)
+> later
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #2 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 cancelled (cancelled): Ada - Song 1
+  #1 ends, 1 never started, cancelled
+  #2 ends, 1 never started, cancelled
+> later
+  #3 queued, 1
+  #3 starts into ROOT/picked
+  #3.0 Track 1
+  #3.0 Ada - Song 1
+  #3.0 saved: Ada - Song 1
+  #3 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== cancelled while it asks for the stream
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  > cancel
+  get https://cdn.example/1/a.flac
+  cancelled https://cdn.example/1/a.flac
+  log cancelled; abandoning remaining tracks
+  log done — 0 saved, 0 skipped, 0 failed, 2 cancelled
+  log batch of 1 track(s) dropped (cancelled)
+> later
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #2 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 cancelled (cancelled): Ada - Song 1
+  #1 ends, 1 never started, cancelled
+  #2 ends, 1 never started, cancelled
+> later
+  #3 queued, 1
+  #3 starts into ROOT/picked
+  #3.0 Track 1
+  #3.0 Ada - Song 1
+  #3.0 saved: Ada - Song 1
+  #3 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== cancelled while the stream is refused
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  > cancel
+  log cancelled; abandoning remaining tracks
+  log done — 0 saved, 0 skipped, 0 failed, 2 cancelled
+  log batch of 1 track(s) dropped (cancelled)
+> later
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  log E stream resolution failed: Ada - First Light
+  log done — 0 saved, 0 skipped, 1 failed
+main:
+  #1 queued, 2
+  #2 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - First Light
+  #1.0 cancelled (cancelled): Ada - First Light
+  #1 ends, 1 never started, cancelled
+  #2 ends, 1 never started, cancelled
+> later
+  #3 queued, 1
+  #3 starts into ROOT/picked
+  #3.0 Track 1
+  #3.0 Ada - First Light
+  #3.0 failed (stream unavailable): Ada - First Light
+  #3 ends, 0 never started, cancelled
+disk:
+== cancelled while it downloads
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  > cancel
+  cancelled https://cdn.example/1/a.flac
+  log cancelled; abandoning remaining tracks
+  log done — 0 saved, 0 skipped, 0 failed, 2 cancelled
+  log batch of 1 track(s) dropped (cancelled)
+> later
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #2 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 cancelled (cancelled): Ada - Song 1
+  #1 ends, 1 never started, cancelled
+  #2 ends, 1 never started, cancelled
+> later
+  #3 queued, 1
+  #3 starts into ROOT/picked
+  #3.0 Track 1
+  #3.0 Ada - Song 1
+  #3.0 saved: Ada - Song 1
+  #3 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== cancelled while segments come
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/0.mp4
+  get https://cdn.example/1/1.mp4
+  > cancel
+  get https://cdn.example/1/2.mp4
+  cancelled https://cdn.example/1/1.mp4
+  cancelled https://cdn.example/1/2.mp4
+  log cancelled; abandoning remaining tracks
+  log done — 0 saved, 0 skipped, 0 failed, 2 cancelled
+  log batch of 1 track(s) dropped (cancelled)
+> later
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  get https://cdn.example/1/0.mp4
+  get https://cdn.example/1/1.mp4
+  get https://cdn.example/1/2.mp4
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.mp4 | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - First Light.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (HiFi Plus (16-bit/44.1kHz)): Ada [2021] Lamps/01 - First Light.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #2 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - First Light
+  #1.0 cancelled (cancelled): Ada - First Light
+  #1 ends, 1 never started, cancelled
+  #2 ends, 1 never started, cancelled
+> later
+  #3 queued, 1
+  #3 starts into ROOT/picked
+  #3.0 Track 1
+  #3.0 Ada - First Light
+  #3.0 saved: Ada - First Light
+  #3 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - First Light.flac: remuxed <1/0.mp4><1/1.mp4><1/2.mp4>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== cancelled while ffmpeg runs
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  > cancel
+  ffmpeg is stopped
+  log ffmpeg stopped (cancelled)
+  log cancelled; abandoning remaining tracks
+  log done — 0 saved, 0 skipped, 0 failed, 2 cancelled
+  log batch of 1 track(s) dropped (cancelled)
+> later
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #2 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 cancelled (cancelled): Ada - Song 1
+  #1 ends, 1 never started, cancelled
+  #2 ends, 1 never started, cancelled
+> later
+  #3 queued, 1
+  #3 starts into ROOT/picked
+  #3.0 Track 1
+  #3.0 Ada - Song 1
+  #3.0 saved: Ada - Song 1
+  #3 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== cancelled while ffmpeg runs, which doesn't care
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  > cancel
+  ffmpeg is killed after 5 s
+  log ffmpeg stopped (cancelled)
+  log cancelled; abandoning remaining tracks
+  log done — 0 saved, 0 skipped, 0 failed, 2 cancelled
+  log batch of 1 track(s) dropped (cancelled)
+> later
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #2 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 cancelled (cancelled): Ada - Song 1
+  #1 ends, 1 never started, cancelled
+  #2 ends, 1 never started, cancelled
+> later
+  #3 queued, 1
+  #3 starts into ROOT/picked
+  #3.0 Track 1
+  #3.0 Ada - Song 1
+  #3.0 saved: Ada - Song 1
+  #3 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== cancelled while the cover comes
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  > cancel
+  cancelled images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log cancelled; abandoning remaining tracks
+  log done — 1 saved, 0 skipped, 0 failed, 1 cancelled
+  log batch of 1 track(s) dropped (cancelled)
+> later
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  log exists, skipping: Ada [2021] Lamps/01 - Song 1.flac
+  log done — 0 saved, 1 skipped, 0 failed
+main:
+  #1 queued, 2
+  #2 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1 ends, 1 never started, cancelled
+  #2 ends, 1 never started, cancelled
+> later
+  #3 queued, 1
+  #3 starts into ROOT/picked
+  #3.0 Track 1
+  #3.0 Ada - Song 1
+  #3.0 skipped (exists): Ada - Song 1
+  #3 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+== cancelled while tags are written
+worker:
+  log starting batch of 2 track(s) -> ROOT/intake
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.mp4
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.mp4 | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/intake/Ada [2021] Lamps/.01 - First Light.part.m4a
+  get images/c0/70/1280x1280.jpg
+  log saved (High (320kbps)): Ada [2021] Lamps/01 - First Light.m4a
+  log cancelled; abandoning remaining tracks
+  log done — 1 saved, 0 skipped, 0 failed, 1 cancelled
+main:
+  #1 queued, 2
+  #1 starts into ROOT/intake
+  #1.0 Track 1
+  #1.0 Ada - First Light
+  tags of file://ROOT/intake/Ada [2021] Lamps/01 - First Light.m4a, flags 7
+  > cancel
+    now TIDAL_TRACK_ID=1, ALBUM ARTIST=Ada, TIDAL_ALBUM_ID=70, INTAKE_SOURCE=tidal
+  #1.0 saved: Ada - First Light
+  undo point of "Mine"
+  replace row 0 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/01 - First Light.m4a
+  log swapped 1 row(s) to ROOT/intake/Ada [2021] Lamps/01 - First Light.m4a
+  #1 ends, 1 never started, cancelled
+playlist "Mine": file://ROOT/intake/Ada [2021] Lamps/01 - First Light.m4a
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - First Light.m4a: remuxed <1/a.mp4>
+  ROOT/intake/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== quit while it downloads
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  > quit
+  cancelled https://cdn.example/1/a.flac
+  log cancelled; abandoning remaining tracks
+  log done — 0 saved, 0 skipped, 0 failed, 2 cancelled
+  log batch of 1 track(s) dropped (cancelled)
+> later
+main:
+  #1 queued, 2
+  #2 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+> later
+disk:
+== quit while ffmpeg runs
+worker:
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  > quit
+  ffmpeg is stopped
+  log ffmpeg stopped (cancelled)
+  log cancelled; abandoning remaining tracks
+  log done — 0 saved, 0 skipped, 0 failed, 2 cancelled
+  log batch of 1 track(s) dropped (cancelled)
+> later
+main:
+  #1 queued, 2
+  #2 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+> later
+disk:
+  ROOT/picked/Ada [2021] Lamps: empty
+== quit while tags are written
+worker:
+  log starting batch of 1 track(s) -> ROOT/intake
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.mp4
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.mp4 | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/intake/Ada [2021] Lamps/.01 - First Light.part.m4a
+  get images/c0/70/1280x1280.jpg
+  log saved (High (320kbps)): Ada [2021] Lamps/01 - First Light.m4a
+  log done — 1 saved, 0 skipped, 0 failed
+  log 1 file(s) have no TIDAL_TRACK_ID tag (the tag write failed, or saved without ffmpeg); a Pull that updates their playlist replaces them with the tidal:// entries again
+main:
+  #1 queued, 1
+  #1 starts into ROOT/intake
+  #1.0 Track 1
+  #1.0 Ada - First Light
+  tags of file://ROOT/intake/Ada [2021] Lamps/01 - First Light.m4a, flags 7
+  > quit
+playlist "Mine": tidal://track/1
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - First Light.m4a: remuxed <1/a.mp4>
+  ROOT/intake/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== quit while it asks
+worker:
+  log starting batch of 2 track(s) -> ROOT/library
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/library/[Rock]/[Releases]/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): [Rock]/[Releases]/Ada [2021] Lamps/01 - Song 1.flac
+  log cancelled; abandoning remaining tracks
+  log done — 1 saved, 0 skipped, 0 failed, 1 cancelled
+main:
+  #1 queued, 2
+  #1 starts into ROOT/library
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  asks "Genre collection for Ada" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining |  | ""
+  > quit
+  answered Save "Rock"
+disk:
+  ROOT/library/[Rock]/[Releases]/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/library/[Rock]/[Releases]/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+genres: {"ada":"[Rock]"}
+== nobody listens
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== batches one after another
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/2
+  get /v1/albums/70
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/picked/.01 - Ada - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): 01 - Ada - Song 2.flac
+  log done — 1 saved, 0 skipped, 0 failed
+  log starting batch of 2 track(s) -> ROOT/intake
+  get /v1/tracks/3
+  get /v1/albums/70
+  get /v1/tracks/3 as HI_RES_LOSSLESS
+  get https://cdn.example/3/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=3 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 3 | +track=3/9 | ROOT/intake/Ada [2021] Lamps/.03 - Song 3.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/03 - Song 3.flac
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/intake/Ada [2021] Lamps/.01 - Song 1.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 2 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #2 queued, 1
+  #3 queued, 2
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1 ends, 0 never started, cancelled
+  #2 starts into ROOT/picked
+  #2.0 Track 2
+  #2.0 Ada - Song 2
+  #2.0 saved: Ada - Song 2
+  #2 ends, 0 never started, cancelled
+  #3 starts into ROOT/intake
+  #3.0 Track 3
+  #3.0 Ada - Song 3
+  #3.0 saved: Ada - Song 3
+  #3.1 Track 1
+  #3.1 Ada - Song 1
+  #3.1 saved: Ada - Song 1
+  #3 ends, 0 never started, cancelled
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/intake/Ada [2021] Lamps/03 - Song 3.flac: remuxed <3/a.flac>
+  ROOT/intake/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+  ROOT/picked/01 - Ada - Song 2.flac: remuxed <2/a.flac>
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== rows change to the files
+worker:
+  log starting batch of 2 track(s) -> ROOT/intake
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/intake/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/intake/Ada [2021] Lamps/.02 - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/02 - Song 2.flac
+  log done — 2 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/intake
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  undo point of "Mine"
+  replace row 1 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  replace row 4 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  reads the info of file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac, type 0 flags 7
+  log swapped 2 row(s) to ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  #1.1 Track 2
+  #1.1 Ada - Song 2
+  #1.1 saved: Ada - Song 2
+  undo point of "Mine"
+  replace row 2 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac
+  reads the info of file://ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac, type 0 flags 7
+  log swapped 1 row(s) to ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac
+  #1 ends, 0 never started, cancelled
+playlist "Mine": /music/a.flac, file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac, file://ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac, tidal://track/1?q=HIGH, file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/intake/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== rows of two spellings, and of a file that is there
+worker:
+  log starting batch of 1 track(s) -> ROOT/intake
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  log exists, skipping: Ada [2021] Lamps/01 - Song 1.flac
+  log done — 0 saved, 1 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/intake
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 skipped (exists): Ada - Song 1
+  undo point of "Mine"
+  replace row 0 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  replace row 1 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  replace row 2 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  log swapped 3 row(s) to ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  #1 ends, 0 never started, cancelled
+playlist "Mine": file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac, file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac, file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac: the user's
+== rows of a playlist that has changed
+worker:
+  log starting batch of 2 track(s) -> ROOT/intake
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/intake/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/intake/Ada [2021] Lamps/.02 - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/02 - Song 2.flac
+  log done — 2 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/intake
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  log swap found no rows left for ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  #1.1 Track 2
+  #1.1 Ada - Song 2
+  #1.1 saved: Ada - Song 2
+  undo point of "Mine"
+  replace row 1 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac
+  reads the info of file://ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac, type 0 flags 7
+  log swapped 1 row(s) to ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac
+  #1 ends, 0 never started, cancelled
+playlist "Mine": /music/new.flac, file://ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/intake/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== rows of a playlist that is gone
+worker:
+  log starting batch of 1 track(s) -> ROOT/intake
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/intake/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/intake
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  log swap skipped, the playlist is gone: ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  #1 ends, 0 never started, cancelled
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/intake/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== rows that a lock keeps
+worker:
+  log starting batch of 1 track(s) -> ROOT/intake
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/intake/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/intake
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  undo point of "Mine"
+  replace row 0 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac: locked
+  log E the playlist refused to replace row 0 with ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  #1 ends, 0 never started, cancelled
+playlist "Mine": tidal://track/1
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/intake/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== rows, but no address for the file
+worker:
+  log starting batch of 2 track(s) -> ROOT/intake
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/intake/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.mp4
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.mp4 | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Two | +track=2/9 | ROOT/intake/Ada [2021] Lamps/.02 - Two.part.m4a
+  log saved (High (320kbps)): Ada [2021] Lamps/02 - Two.m4a
+  log E could not write the TIDAL_TRACK_ID tag, not protected from Pull: Ada [2021] Lamps/02 - Two.m4a
+  log done — 2 saved, 0 skipped, 0 failed
+  log 1 file(s) have no TIDAL_TRACK_ID tag (the tag write failed, or saved without ffmpeg); a Pull that updates their playlist replaces them with the tidal:// entries again
+main:
+  #1 queued, 2
+  #1 starts into ROOT/intake
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  log E swap could not convert the path, entries left as they are: ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  #1.1 Track 2
+  #1.1 Ada - Two
+  log E tag write could not convert the path: ROOT/intake/Ada [2021] Lamps/02 - Two.m4a
+  #1.1 saved: Ada - Two
+  log E swap could not convert the path, entries left as they are: ROOT/intake/Ada [2021] Lamps/02 - Two.m4a
+  #1 ends, 0 never started, cancelled
+playlist "Mine": tidal://track/1, tidal://track/2
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/intake/Ada [2021] Lamps/02 - Two.m4a: remuxed <2/a.mp4>
+  ROOT/intake/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== rows in an old foobar2000
+worker:
+  log starting batch of 1 track(s) -> ROOT/intake
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/intake/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/intake
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  log E swap needs foobar2000 2.0 (playlist_manager_v5); entries left as they are
+  #1 ends, 0 never started, cancelled
+playlist "Mine": tidal://track/1
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/intake/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== rows of tracks that fail stay
+worker:
+  log starting batch of 2 track(s) -> ROOT/intake
+  get /v1/tracks/1
+  log E metadata fetch failed for track 1
+  get /v1/tracks/3
+  get /v1/albums/70
+  get /v1/tracks/3 as HI_RES_LOSSLESS
+  get https://cdn.example/3/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=3 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 3 | +track=1/9 | ROOT/intake/Ada [2021] Lamps/.01 - Song 3.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 3.flac
+  log done — 1 saved, 0 skipped, 1 failed
+main:
+  #1 queued, 2
+  #1 starts into ROOT/intake
+  #1.0 Track 1
+  #1.0 failed (metadata fetch failed): Track 1
+  #1.1 Track 3
+  #1.1 Ada - Song 3
+  #1.1 saved: Ada - Song 3
+  #1 ends, 0 never started, cancelled
+playlist "Mine": tidal://track/1, tidal://track/3
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - Song 3.flac: remuxed <3/a.flac>
+  ROOT/intake/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== tags of an AAC file, before its row changes
+worker:
+  log starting batch of 1 track(s) -> ROOT/intake
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.mp4
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.mp4 | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +isrc=QZAB12400001 | +title=First Light | +track=1/9 | ROOT/intake/Ada [2021] Lamps/.01 - First Light.part.m4a
+  get images/c0/70/1280x1280.jpg
+  log saved (High (320kbps)): Ada [2021] Lamps/01 - First Light.m4a
+  log done — 1 saved, 0 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/intake
+  #1.0 Track 1
+  #1.0 Ada - First Light
+  tags of file://ROOT/intake/Ada [2021] Lamps/01 - First Light.m4a, flags 7
+    now TIDAL_TRACK_ID=1, ISRC=QZAB12400001, ALBUM ARTIST=Ada, TIDAL_ALBUM_ID=70, INTAKE_SOURCE=tidal
+  #1.0 saved: Ada - First Light
+  undo point of "Mine"
+  replace row 0 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/01 - First Light.m4a
+  log swapped 1 row(s) to ROOT/intake/Ada [2021] Lamps/01 - First Light.m4a
+  #1 ends, 0 never started, cancelled
+playlist "Mine": file://ROOT/intake/Ada [2021] Lamps/01 - First Light.m4a
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - First Light.m4a: remuxed <1/a.mp4>
+  ROOT/intake/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== tags that are there already
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.mp4
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.mp4 | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - First Light.part.m4a
+  get images/c0/70/1280x1280.jpg
+  log saved (High (320kbps)): Ada [2021] Lamps/01 - First Light.m4a
+  log done — 1 saved, 0 skipped, 0 failed
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  log exists, skipping: Ada [2021] Lamps/01 - First Light.m4a
+  log tag already present: ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a
+  log done — 0 saved, 1 skipped, 0 failed
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - First Light
+  tags of file://ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a, flags 7
+    now TIDAL_TRACK_ID=1, ALBUM ARTIST=Ada, TIDAL_ALBUM_ID=70, INTAKE_SOURCE=tidal
+  #1.0 saved: Ada - First Light
+  #1 ends, 0 never started, cancelled
+  #2 queued, 1
+  #2 starts into ROOT/picked
+  #2.0 Track 1
+  #2.0 Ada - First Light
+  tags of file://ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a, flags 7
+    nothing to change
+  #2.0 skipped (exists): Ada - First Light
+  #2 ends, 0 never started, cancelled
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a: remuxed <1/a.mp4>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== tags that can't be written
+worker:
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.mp4
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.mp4 | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=First Light | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - First Light.part.m4a
+  get images/c0/70/1280x1280.jpg
+  log saved (High (320kbps)): Ada [2021] Lamps/01 - First Light.m4a
+  log E could not write the TIDAL_TRACK_ID tag, not protected from Pull: Ada [2021] Lamps/01 - First Light.m4a
+  log done — 1 saved, 0 skipped, 0 failed
+  log 1 file(s) have no TIDAL_TRACK_ID tag (the tag write failed, or saved without ffmpeg); a Pull that updates their playlist replaces them with the tidal:// entries again
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  log exists, skipping: Ada [2021] Lamps/01 - First Light.m4a
+  log E could not write the TIDAL_TRACK_ID tag, not protected from Pull: Ada [2021] Lamps/01 - First Light.m4a
+  log done — 0 saved, 1 skipped, 0 failed
+  log 1 file(s) have no TIDAL_TRACK_ID tag (the tag write failed, or saved without ffmpeg); a Pull that updates their playlist replaces them with the tidal:// entries again
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/albums/70
+  log exists, skipping: Ada [2021] Lamps/01 - First Light.m4a
+  log E tag write did not finish within 30 s: ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a
+  log E could not write the TIDAL_TRACK_ID tag, not protected from Pull: Ada [2021] Lamps/01 - First Light.m4a
+  log done — 0 saved, 1 skipped, 0 failed
+  log 1 file(s) have no TIDAL_TRACK_ID tag (the tag write failed, or saved without ffmpeg); a Pull that updates their playlist replaces them with the tidal:// entries again
+main:
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - First Light
+  tags of file://ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a, flags 7
+  #1.0 saved: Ada - First Light
+  #1 ends, 0 never started, cancelled
+  after 0 s
+  #2 queued, 1
+  #2 starts into ROOT/picked
+  #2.0 Track 1
+  #2.0 Ada - First Light
+  tags of file://ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a, flags 7
+  log E tag write did not start: no writer
+  #2.0 skipped (exists): Ada - First Light
+  #2 ends, 0 never started, cancelled
+  after 0 s
+  #3 queued, 1
+  #3 starts into ROOT/picked
+  #3.0 Track 1
+  #3.0 Ada - First Light
+  tags of file://ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a, flags 7
+  #3.0 skipped (exists): Ada - First Light
+  #3 ends, 0 never started, cancelled
+  after 30 s
+disk:
+  ROOT/picked/Ada [2021] Lamps/01 - First Light.m4a: remuxed <1/a.mp4>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== menu: what it shows
+worker:
+> menu over 
+> menu over /music/a.flac, tidal://album/7
+> menu over /music/a.flac, tidal://track/1
+> menu over tidal://track/1, tidal://track/1, https://tidal.com/browse/track/1
+> menu over tidal://track/1, tidal://track/2, tidal://track/1?q=HIGH
+> menu over tidal://track/1
+> menu over tidal://track/1, tidal://track/2
+> menu over tidal://track/1
+main:
+> menu over 
+> menu over /music/a.flac, tidal://album/7
+> menu over /music/a.flac, tidal://track/1
+  0 Save to library (music.hq)
+  1 Save to folder...
+  2 Save to intake folder
+> menu over tidal://track/1, tidal://track/1, https://tidal.com/browse/track/1
+  0 Save to library (music.hq)
+  1 Save to folder...
+  2 Save to intake folder
+> menu over tidal://track/1, tidal://track/2, tidal://track/1?q=HIGH
+  0 Save 3 tracks to library (music.hq)
+  1 Save 3 tracks to folder...
+  2 Save 3 tracks to intake folder
+> menu over tidal://track/1
+  1 Save to folder...
+  2 Save to intake folder
+> menu over tidal://track/1, tidal://track/2
+  1 Save 2 tracks to folder...
+> menu over tidal://track/1
+disk:
+== menu: names, ids and descriptions
+worker:
+main:
+  D4B7A1C2-9E35-4F6B-8A21-3C5D7E90F412 Save to library (music.hq) | Downloads the selected TIDAL tracks into the configured library folder using the music.hq genre/artist/release layout.
+  6E2F9B14-7C3A-4D85-B1E0-5A8C2F4D9E37 Save to folder... | Downloads the selected TIDAL tracks into a folder you choose, one "Artist [YYYY] Album" folder per album.
+  4B497995-B558-450C-8013-94AA7F70F6B1 Save to intake folder | Downloads the selected TIDAL tracks into the intake folder set in preferences, one "Artist [YYYY] Album" folder per album, and points their playlist entries at the saved files.
+  at the root
+disk:
+== menu: into the library
+worker:
+> command 0 on /music/a.flac
+> command 0 on tidal://track/2, /music/a.flac, tidal://track/1, tidal://track/2
+  log starting batch of 2 track(s) -> ROOT/library
+  get /v1/tracks/2
+  get /v1/albums/70
+  log skipped (no collection chosen): Ada - Song 2
+  get /v1/tracks/1
+  log skipped (no collection chosen): Ada - Song 1
+  log done — 0 saved, 2 skipped, 0 failed
+main:
+> command 0 on /music/a.flac
+> command 0 on tidal://track/2, /music/a.flac, tidal://track/1, tidal://track/2
+  #1 queued, 2
+  #1 starts into ROOT/library
+  #1.0 Track 2
+  #1.0 Ada - Song 2
+  asks "Genre collection for Ada" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining |  | ""
+  answered Save
+  #1.0 skipped (no genre collection chosen): Ada - Song 2
+  #1.1 Track 1
+  #1.1 Ada - Song 1
+  asks "Genre collection for Ada" | Pick the music.hq genre collection this belongs to. The choice is remembered for future saves. | Save, Skip, Cancel Remaining |  | ""
+  answered Save
+  #1.1 skipped (no genre collection chosen): Ada - Song 1
+  #1 ends, 0 never started, cancelled
+disk:
+== menu: into a folder
+worker:
+> command 1 on tidal://track/1
+  log starting batch of 1 track(s) -> ROOT/picked
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/picked/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+> command 1 on tidal://track/1, tidal://track/2
+  log starting batch of 2 track(s) -> ROOT/picked
+  get /v1/albums/70
+  log exists, skipping: Ada [2021] Lamps/01 - Song 1.flac
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/picked/Ada [2021] Lamps/.02 - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/02 - Song 2.flac
+  log done — 1 saved, 1 skipped, 0 failed
+> command 1 on tidal://track/1, tidal://track/2
+  log starting batch of 2 track(s) -> ROOT/intake
+  get /v1/albums/70
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/intake/.01 - Ada - Song 1.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): 01 - Ada - Song 1.flac
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/intake/.02 - Ada - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): 02 - Ada - Song 2.flac
+  log done — 2 saved, 0 skipped, 0 failed
+> command 1 on tidal://track/1
+> command 1 on tidal://track/1
+> command 1 on tidal://track/1
+main:
+> command 1 on tidal://track/1
+  panel "Choose the folder to save the track's album folder into" | Save Here | [ ] Put all tracks directly in this folder (no album folders) | in "ROOT/library"
+  picked ROOT/picked
+  #1 queued, 1
+  #1 starts into ROOT/picked
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1 ends, 0 never started, cancelled
+> command 1 on tidal://track/1, tidal://track/2
+  panel "Choose the folder to save the album folders of 2 tracks into" | Save Here | [ ] Put all tracks directly in this folder (no album folders) | in "ROOT/picked"
+  picked ROOT/picked
+  #2 queued, 2
+  #2 starts into ROOT/picked
+  #2.0 Track 1
+  #2.0 Ada - Song 1
+  #2.0 skipped (exists): Ada - Song 1
+  #2.1 Track 2
+  #2.1 Ada - Song 2
+  #2.1 saved: Ada - Song 2
+  #2 ends, 0 never started, cancelled
+> command 1 on tidal://track/1, tidal://track/2
+  panel "Choose the folder to save the album folders of 2 tracks into" | Save Here | [ ] Put all tracks directly in this folder (no album folders) | in "ROOT/picked"
+  click: "Choose the folder to save 2 tracks into, without album folders"
+  picked ROOT/intake
+  #3 queued, 2
+  #3 starts into ROOT/intake
+  #3.0 Track 1
+  #3.0 Ada - Song 1
+  #3.0 saved: Ada - Song 1
+  #3.1 Track 2
+  #3.1 Ada - Song 2
+  #3.1 saved: Ada - Song 2
+  #3 ends, 0 never started, cancelled
+> command 1 on tidal://track/1
+  panel "Choose the folder to save the track into" | Save Here | [x] Put all tracks directly in this folder (no album folders) | in "ROOT/intake"
+  click: "Choose the folder to save the track's album folder into"
+  click: "Choose the folder to save the track into"
+  cancelled
+> command 1 on tidal://track/1
+  panel "Choose the folder to save the track into" | Save Here | [x] Put all tracks directly in this folder (no album folders) | in "ROOT/intake"
+  click: "Choose the folder to save the track's album folder into"
+  cancelled
+  then not flat, ROOT/intake
+> command 1 on tidal://track/1
+  panel "Choose the folder to save the track's album folder into" | Save Here | [ ] Put all tracks directly in this folder (no album folders) | in ""
+  cancelled
+disk:
+  ROOT/intake/01 - Ada - Song 1.flac: remuxed <1/a.flac>
+  ROOT/intake/02 - Ada - Song 2.flac: remuxed <2/a.flac>
+  ROOT/picked/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/picked/Ada [2021] Lamps/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/picked/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== menu: into the intake folder
+worker:
+> command 2 on tidal://track/1, https://tidal.com/browse/track/1, tidal://track/2, tidal://track/9
+  log starting batch of 3 track(s) -> ROOT/intake
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/intake/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  get /v1/tracks/2
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/intake/Ada [2021] Lamps/.02 - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/02 - Song 2.flac
+  get /v1/tracks/9
+  log E metadata fetch failed for track 9
+  log done — 2 saved, 0 skipped, 1 failed
+> command 2 on tidal://track/3
+main:
+> command 2 on tidal://track/1, https://tidal.com/browse/track/1, tidal://track/2, tidal://track/9
+  #1 queued, 3
+  #1 starts into ROOT/intake
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  undo point of "Mine"
+  replace row 0 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  replace row 3 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  replace row 5 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  reads the info of file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac, type 0 flags 7
+  log swapped 3 row(s) to ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+  #1.1 Track 2
+  #1.1 Ada - Song 2
+  #1.1 saved: Ada - Song 2
+  undo point of "Mine"
+  replace row 2 of "Mine" with file://ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac
+  reads the info of file://ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac, type 0 flags 7
+  log swapped 1 row(s) to ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac
+  #1.2 Track 9
+  #1.2 failed (metadata fetch failed): Track 9
+  #1 ends, 0 never started, cancelled
+> command 2 on tidal://track/3
+playlist "Mine": file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac, tidal://track/3, file://ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac, file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac, tidal://track/1?q=LOSSLESS, file://ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/intake/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>
+== menu: into the intake folder, no rows to change
+worker:
+> command 2 on tidal://track/1
+  log starting batch of 1 track(s) -> ROOT/intake
+  get /v1/tracks/1
+  get /v1/albums/70
+  get /v1/tracks/1 as HI_RES_LOSSLESS
+  get https://cdn.example/1/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=1 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 1 | +track=1/9 | ROOT/intake/Ada [2021] Lamps/.01 - Song 1.part.flac
+  get images/c0/70/1280x1280.jpg
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/01 - Song 1.flac
+  log done — 1 saved, 0 skipped, 0 failed
+> command 2 on tidal://track/2
+  log starting batch of 1 track(s) -> ROOT/intake
+  get /v1/tracks/2
+  get /v1/albums/70
+  get /v1/tracks/2 as HI_RES_LOSSLESS
+  get https://cdn.example/2/a.flac
+  runs /opt/homebrew/bin/ffmpeg | -y | -i | TEMP/jl-tidal-save-.flac | (copy) | +INTAKE_SOURCE=tidal | +TIDAL_ALBUM_ID=70 | +TIDAL_TRACK_ID=2 | +album=Lamps | +album_artist=Ada | +artist=Ada | +date=2021-03-05 | +disc=1 | +title=Song 2 | +track=2/9 | ROOT/intake/Ada [2021] Lamps/.02 - Song 2.part.flac
+  log saved (Lossless (16-bit/44.1kHz)): Ada [2021] Lamps/02 - Song 2.flac
+  log done — 1 saved, 0 skipped, 0 failed
+> command 2 on tidal://track/1
+  log starting batch of 1 track(s) -> ROOT/intake
+  get /v1/albums/70
+  log exists, skipping: Ada [2021] Lamps/01 - Song 1.flac
+  log done — 0 saved, 1 skipped, 0 failed
+main:
+> command 2 on tidal://track/1
+  #1 queued, 1
+  #1 starts into ROOT/intake
+  #1.0 Track 1
+  #1.0 Ada - Song 1
+  #1.0 saved: Ada - Song 1
+  #1 ends, 0 never started, cancelled
+> command 2 on tidal://track/2
+  #2 queued, 1
+  #2 starts into ROOT/intake
+  #2.0 Track 2
+  #2.0 Ada - Song 2
+  #2.0 saved: Ada - Song 2
+  #2 ends, 0 never started, cancelled
+> command 2 on tidal://track/1
+  #3 queued, 1
+  #3 starts into ROOT/intake
+  #3.0 Track 1
+  #3.0 Ada - Song 1
+  #3.0 skipped (exists): Ada - Song 1
+  #3 ends, 0 never started, cancelled
+playlist "Mine": tidal://track/1
+disk:
+  ROOT/intake/Ada [2021] Lamps/01 - Song 1.flac: remuxed <1/a.flac>
+  ROOT/intake/Ada [2021] Lamps/02 - Song 2.flac: remuxed <2/a.flac>
+  ROOT/intake/Ada [2021] Lamps/cover.jpg: <images/c0/70/1280x1280.jpg>

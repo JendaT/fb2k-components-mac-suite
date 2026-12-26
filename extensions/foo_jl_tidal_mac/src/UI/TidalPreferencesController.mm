@@ -9,38 +9,64 @@
 #import "../Services/TidalAuthService.h"
 #include "../fb2k_sdk.h"
 #include "../Core/TidalNamespace.h"
+#include "tidal/AccountPanel.h"
+#include "tidal/PreferencesText.h"
 #include "tidal/fb2k/TidalConfig.h"
+#include "tidal/fb2k/TidalPreferences.h"
 #import "../Core/SharedStreamCache.h"
-#import "../Integration/TidalInputDecoder.h"
-#import "../API/TidalConstants.h"
 #import "../../../../shared/PreferencesCommon.h"
+#import "../../../../shared/mac/Services.h"
 #include "../Integration/ComponentInfo.h"
 
-// Single source of truth for the quality popup: index in this array ==
-// popup item index. Used by both loadSettings and qualityChanged: so the
-// two directions of the mapping cannot drift apart.
-// HI_RES (MQA) is deliberately absent: TIDAL retired MQA on 2024-07-24 and the
-// official SDK marks the value deprecated. A profile that still stores it is
-// migrated to LOSSLESS by TidalConfig::getPreferredQuality.
-static const JLTidalQuality kQualityPopupOrder[] = {
-    JLTidalQualityHiResLossless,
-    JLTidalQualityLossless,
-    JLTidalQualityHigh,
-    JLTidalQualityLow,
-};
-static const NSInteger kQualityPopupCount =
-    (NSInteger)(sizeof(kQualityPopupOrder) / sizeof(kQualityPopupOrder[0]));
+using jl::ns;
+using jl::str;
+using tidal::AccountView;
+namespace prefs = tidal::prefs;
 
-static NSInteger popupIndexForQuality(JLTidalQuality quality) {
-    for (NSInteger i = 0; i < kQualityPopupCount; i++) {
-        if (kQualityPopupOrder[i] == quality) return i;
+static NSColor *colorOf(AccountView::Tone tone) {
+    switch (tone) {
+        case AccountView::Tone::Normal: return [NSColor secondaryLabelColor];
+        case AccountView::Tone::Faint: return [NSColor tertiaryLabelColor];
+        case AccountView::Tone::Bad: return [NSColor systemRedColor];
+        case AccountView::Tone::Warning: return [NSColor systemYellowColor];
+        case AccountView::Tone::Alarm: return [NSColor systemOrangeColor];
     }
-    return 0;
 }
 
-static JLTidalQuality qualityForPopupIndex(NSInteger index) {
-    if (index < 0 || index >= kQualityPopupCount) return JLTidalQualityHiResLossless;
-    return kQualityPopupOrder[index];
+/// Hidden, with its last text, when there is none.
+static void showText(NSTextField *label, const std::optional<std::string> &text) {
+    label.hidden = !text;
+    if (text) label.stringValue = ns(*text);
+}
+
+static void showButton(NSButton *button, const std::optional<AccountView::Button> &look) {
+    button.hidden = !look;
+    if (!look) return;
+    button.title = ns(look->title);
+    button.enabled = look->isEnabled;
+}
+
+static void showSpinner(NSProgressIndicator *spinner, bool isBusy) {
+    spinner.hidden = !isBusy;
+    if (isBusy) [spinner startAnimation:nil];
+    else [spinner stopAnimation:nil];
+}
+
+static void showFolder(NSTextField *field, const std::string &folder) {
+    field.stringValue = folder.empty() ? @(prefs::kNoFolder) : ns(folder);
+    field.textColor = folder.empty() ? [NSColor secondaryLabelColor] : [NSColor labelColor];
+}
+
+/// Nil when cancelled.
+static NSString *pickFolder(const char *message, const std::string &start) {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseFiles = NO;
+    panel.canChooseDirectories = YES;
+    panel.canCreateDirectories = YES;
+    panel.allowsMultipleSelection = NO;
+    panel.message = @(message);
+    if (!start.empty()) panel.directoryURL = [NSURL fileURLWithPath:ns(start) isDirectory:YES];
+    return [panel runModal] == NSModalResponseOK && panel.URL.path.length > 0 ? panel.URL.path : nil;
 }
 
 @interface JLTidalPreferencesController ()
@@ -74,37 +100,23 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
 @property (nonatomic, strong) NSTextField *libraryPathField;
 @property (nonatomic, strong) NSTextField *incomePathField;
 
-// Cached user info
-@property (nonatomic, strong) NSImage *cachedProfileImage;
-
 // Token countdown timer
 @property (nonatomic, strong) NSTimer *tokenStatusTimer;
 @end
 
-@implementation JLTidalPreferencesController
-
-- (instancetype)init {
-    self = [super initWithNibName:nil bundle:nil];
-    if (self) {
-        [[NSNotificationCenter defaultCenter] addObserver:self
-                                                 selector:@selector(authStateChanged:)
-                                                     name:JLTidalAuthStateDidChangeNotification
-                                                   object:nil];
-    }
-    return self;
+@implementation JLTidalPreferencesController {
+    std::unique_ptr<tidal::AccountPanel> _account;
 }
 
 - (void)dealloc {
     [_tokenStatusTimer invalidate];
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 - (void)viewWillAppear {
     [super viewWillAppear];
-    // Update token status every 15 seconds while view is visible
     [self.tokenStatusTimer invalidate];
     __weak typeof(self) weakSelf = self;
-    self.tokenStatusTimer = [NSTimer scheduledTimerWithTimeInterval:15.0
+    self.tokenStatusTimer = [NSTimer scheduledTimerWithTimeInterval:std::chrono::duration<double>(tidal::kAccountUpdateInterval).count()
                                                            repeats:YES
                                                              block:^(NSTimer *t) {
         [weakSelf updateAuthUI];
@@ -153,12 +165,12 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     };
 
     // ===== Title =====
-    NSTextField *title = JLCreatePreferencesTitle(@"Tidal Integration");
+    NSTextField *title = JLCreatePreferencesTitle(@(prefs::kTitle));
     addRow(title, 30);
     JLAddPreferencesInfoButton(container, title, self, @selector(showComponentInfo:));
 
     // ===== Account Section =====
-    NSTextField *accountLabel = [NSTextField labelWithString:@"Account"];
+    NSTextField *accountLabel = [NSTextField labelWithString:@(prefs::kAccount)];
     accountLabel.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
     accountLabel.textColor = [NSColor secondaryLabelColor];
     addRow(accountLabel, rowHeight);
@@ -182,7 +194,6 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
         [self.profileImageView.widthAnchor constraintEqualToConstant:48],
         [self.profileImageView.heightAnchor constraintEqualToConstant:48]
     ]];
-    // Default placeholder icon
     if (@available(macOS 11.0, *)) {
         self.profileImageView.image = [NSImage imageWithSystemSymbolName:@"person.circle.fill"
                                                 accessibilityDescription:@"Profile"];
@@ -201,7 +212,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     self.usernameLabel.textColor = [NSColor labelColor];
     [infoStack addArrangedSubview:self.usernameLabel];
 
-    self.authStatusLabel = [NSTextField labelWithString:@"Not signed in"];
+    self.authStatusLabel = [NSTextField labelWithString:@""];
     self.authStatusLabel.font = [NSFont systemFontOfSize:11];
     self.authStatusLabel.textColor = [NSColor secondaryLabelColor];
     [infoStack addArrangedSubview:self.authStatusLabel];
@@ -251,18 +262,18 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     authButtonRow.spacing = 8;
     self.authButtonRow = authButtonRow;
 
-    self.reconnectButton = [NSButton buttonWithTitle:@"Reconnect"
+    self.reconnectButton = [NSButton buttonWithTitle:@(prefs::kReconnect)
                                               target:self
                                               action:@selector(reconnectButtonClicked:)];
     self.reconnectButton.hidden = YES;
     [authButtonRow addArrangedSubview:self.reconnectButton];
 
-    self.browserButton = [NSButton buttonWithTitle:@"Sign in with browser (FLAC)"
+    self.browserButton = [NSButton buttonWithTitle:@""
                                             target:self
                                             action:@selector(browserButtonClicked:)];
     [authButtonRow addArrangedSubview:self.browserButton];
 
-    self.authButton = [NSButton buttonWithTitle:@"Sign in with device code (AAC only)"
+    self.authButton = [NSButton buttonWithTitle:@""
                                          target:self
                                          action:@selector(authButtonClicked:)];
     [authButtonRow addArrangedSubview:self.authButton];
@@ -276,9 +287,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     self.browserPanel.spacing = 6;
     self.browserPanel.hidden = YES;
 
-    NSTextField *browserInstruction = [NSTextField wrappingLabelWithString:
-        @"Sign in in the browser. When TIDAL shows a page that says it can't be found or "
-        @"similar, copy that page's address and paste it here."];
+    NSTextField *browserInstruction = [NSTextField wrappingLabelWithString:@(prefs::kBrowserHelp)];
     browserInstruction.font = [NSFont systemFontOfSize:11];
     browserInstruction.textColor = [NSColor labelColor];
     browserInstruction.preferredMaxLayoutWidth = 380;
@@ -286,7 +295,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     [self.browserPanel addArrangedSubview:browserInstruction];
 
     self.browserPasteField = [NSTextField textFieldWithString:@""];
-    self.browserPasteField.placeholderString = @"https://tidal.com/android/login/auth?code=...";
+    self.browserPasteField.placeholderString = @(prefs::kPastePlaceholder);
     self.browserPasteField.font = [NSFont systemFontOfSize:11];
     self.browserPasteField.usesSingleLineMode = YES;
     self.browserPasteField.cell.scrollable = YES;
@@ -301,11 +310,11 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     NSStackView *browserButtonRow = [[NSStackView alloc] init];
     browserButtonRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     browserButtonRow.spacing = 8;
-    self.browserFinishButton = [NSButton buttonWithTitle:@"Finish sign-in"
+    self.browserFinishButton = [NSButton buttonWithTitle:@(prefs::kFinishBrowser)
                                                   target:self
                                                   action:@selector(browserFinishClicked:)];
     [browserButtonRow addArrangedSubview:self.browserFinishButton];
-    self.browserCancelButton = [NSButton buttonWithTitle:@"Cancel"
+    self.browserCancelButton = [NSButton buttonWithTitle:@(prefs::kCancelBrowser)
                                                   target:self
                                                   action:@selector(browserCancelClicked:)];
     [browserButtonRow addArrangedSubview:self.browserCancelButton];
@@ -333,67 +342,57 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     currentY = sectionGap;
 
     // ===== Audio Quality Section =====
-    NSTextField *qualityLabel = [NSTextField labelWithString:@"Audio Quality"];
+    NSTextField *qualityLabel = [NSTextField labelWithString:@(prefs::kQuality)];
     qualityLabel.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
     qualityLabel.textColor = [NSColor secondaryLabelColor];
     addRow(qualityLabel, rowHeight);
 
     self.qualityPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    [self.qualityPopup addItemWithTitle:@"HiFi Plus (up to 24-bit/192kHz)"];
-    [self.qualityPopup addItemWithTitle:@"Lossless (16-bit/44.1kHz FLAC)"];
-    [self.qualityPopup addItemWithTitle:@"High (320kbps AAC)"];
-    [self.qualityPopup addItemWithTitle:@"Normal (96kbps AAC)"];
+    for (const prefs::QualityChoice &choice : prefs::kQualities) [self.qualityPopup addItemWithTitle:@(choice.title)];
     [self.qualityPopup setTarget:self];
     [self.qualityPopup setAction:@selector(qualityChanged:)];
     addIndentedRow(self.qualityPopup, rowHeight + 4);
 
-    NSTextField *qualityNote = [NSTextField wrappingLabelWithString:
-        @"Actual quality depends on your Tidal subscription. "
-        @"DRM-protected HiFi content falls back to lower quality."];
+    NSTextField *qualityNote = [NSTextField wrappingLabelWithString:@(prefs::kQualityNote)];
     qualityNote.textColor = [NSColor tertiaryLabelColor];
     qualityNote.font = [NSFont systemFontOfSize:10];
     [qualityNote.widthAnchor constraintLessThanOrEqualToConstant:380].active = YES;
     addIndentedRow(qualityNote, 36);
 
-    self.replayGainCheckbox = [NSButton checkboxWithTitle:@"Use TIDAL ReplayGain"
+    self.replayGainCheckbox = [NSButton checkboxWithTitle:@(prefs::kReplayGain)
                                                    target:self
                                                    action:@selector(replayGainChanged:)];
     addIndentedRow(self.replayGainCheckbox, rowHeight);
 
-    NSTextField *replayGainNote = [NSTextField wrappingLabelWithString:
-        @"Turn off if your local files have no ReplayGain tags: with foobar2000's "
-        @"ReplayGain processing on, Tidal tracks would otherwise play quieter."];
+    NSTextField *replayGainNote = [NSTextField wrappingLabelWithString:@(prefs::kReplayGainNote)];
     replayGainNote.textColor = [NSColor tertiaryLabelColor];
     replayGainNote.font = [NSFont systemFontOfSize:10];
     [replayGainNote.widthAnchor constraintLessThanOrEqualToConstant:380].active = YES;
     addIndentedRow(replayGainNote, 36 + sectionGap);
 
     // ===== Debug Section =====
-    NSTextField *debugLabel = [NSTextField labelWithString:@"Advanced"];
+    NSTextField *debugLabel = [NSTextField labelWithString:@(prefs::kAdvanced)];
     debugLabel.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
     debugLabel.textColor = [NSColor secondaryLabelColor];
     addRow(debugLabel, rowHeight);
 
-    self.debugCheckbox = [NSButton checkboxWithTitle:@"Enable debug logging"
+    self.debugCheckbox = [NSButton checkboxWithTitle:@(prefs::kDebugLog)
                                               target:self
                                               action:@selector(debugChanged:)];
     addIndentedRow(self.debugCheckbox, rowHeight);
 
-    self.dashCheckbox = [NSButton checkboxWithTitle:@"Download LOSSLESS via DASH segments"
+    self.dashCheckbox = [NSButton checkboxWithTitle:@(prefs::kDash)
                                              target:self
                                              action:@selector(dashChanged:)];
     addIndentedRow(self.dashCheckbox, rowHeight + 4);
 
-    NSTextField *signInDisplayLabel = [NSTextField labelWithString:@"Browser status line:"];
+    NSTextField *signInDisplayLabel = [NSTextField labelWithString:@(prefs::kStatusLine)];
     signInDisplayLabel.font = [NSFont systemFontOfSize:11];
     signInDisplayLabel.textColor = [NSColor labelColor];
     addIndentedRow(signInDisplayLabel, rowHeight - 4);
 
     self.signInDisplayPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    // Order must match tidal::SignInDisplay (Hidden, Email, Username)
-    [self.signInDisplayPopup addItemWithTitle:@"Show nothing"];
-    [self.signInDisplayPopup addItemWithTitle:@"Show email"];
-    [self.signInDisplayPopup addItemWithTitle:@"Show username"];
+    for (const char *choice : prefs::kStatusLines) [self.signInDisplayPopup addItemWithTitle:@(choice)];
     [self.signInDisplayPopup setTarget:self];
     [self.signInDisplayPopup setAction:@selector(signInDisplayChanged:)];
     addIndentedRow(self.signInDisplayPopup, rowHeight + sectionGap);
@@ -403,7 +402,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     // docs/hidden-options.md. Built only when enabled, so the rows below simply
     // do not advance the layout when the feature is off.
     if (tidal::TidalConfig::isDownloadFeatureEnabled()) {
-    NSTextField *libraryLabel = [NSTextField labelWithString:@"Library"];
+    NSTextField *libraryLabel = [NSTextField labelWithString:@(prefs::kLibrary)];
     libraryLabel.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
     libraryLabel.textColor = [NSColor secondaryLabelColor];
     addRow(libraryLabel, rowHeight);
@@ -412,20 +411,20 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     libraryRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     libraryRow.spacing = 8;
 
-    self.libraryPathField = [NSTextField labelWithString:@"Not configured"];
+    self.libraryPathField = [NSTextField labelWithString:@(prefs::kNoFolder)];
     self.libraryPathField.font = [NSFont systemFontOfSize:11];
     self.libraryPathField.textColor = [NSColor secondaryLabelColor];
     self.libraryPathField.lineBreakMode = NSLineBreakByTruncatingMiddle;
     [self.libraryPathField.widthAnchor constraintLessThanOrEqualToConstant:250].active = YES;
     [libraryRow addArrangedSubview:self.libraryPathField];
 
-    NSButton *chooseButton = [NSButton buttonWithTitle:@"Choose…"
+    NSButton *chooseButton = [NSButton buttonWithTitle:@(prefs::kChoose)
                                                 target:self
                                                 action:@selector(chooseLibraryRoot:)];
     chooseButton.controlSize = NSControlSizeSmall;
     [libraryRow addArrangedSubview:chooseButton];
 
-    NSButton *clearButton = [NSButton buttonWithTitle:@"Clear"
+    NSButton *clearButton = [NSButton buttonWithTitle:@(prefs::kClear)
                                                target:self
                                                action:@selector(clearLibraryRoot:)];
     clearButton.controlSize = NSControlSizeSmall;
@@ -433,16 +432,13 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
 
     addIndentedRow(libraryRow, rowHeight);
 
-    NSTextField *libraryNote = [NSTextField wrappingLabelWithString:
-        @"Enables \"Save to library\" in the playlist context menu: selected tracks "
-        @"are downloaded into this folder using the music.hq layout. Leave unset to "
-        @"disable the feature."];
+    NSTextField *libraryNote = [NSTextField wrappingLabelWithString:@(prefs::kLibraryNote)];
     libraryNote.textColor = [NSColor tertiaryLabelColor];
     libraryNote.font = [NSFont systemFontOfSize:10];
     [libraryNote.widthAnchor constraintLessThanOrEqualToConstant:380].active = YES;
     addIndentedRow(libraryNote, 40);
 
-    NSTextField *incomeLabel = [NSTextField labelWithString:@"Intake folder:"];
+    NSTextField *incomeLabel = [NSTextField labelWithString:@(prefs::kIntake)];
     incomeLabel.font = [NSFont systemFontOfSize:11];
     incomeLabel.textColor = [NSColor labelColor];
     addIndentedRow(incomeLabel, rowHeight - 4);
@@ -451,20 +447,20 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     incomeRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     incomeRow.spacing = 8;
 
-    self.incomePathField = [NSTextField labelWithString:@"Not configured"];
+    self.incomePathField = [NSTextField labelWithString:@(prefs::kNoFolder)];
     self.incomePathField.font = [NSFont systemFontOfSize:11];
     self.incomePathField.textColor = [NSColor secondaryLabelColor];
     self.incomePathField.lineBreakMode = NSLineBreakByTruncatingMiddle;
     [self.incomePathField.widthAnchor constraintLessThanOrEqualToConstant:250].active = YES;
     [incomeRow addArrangedSubview:self.incomePathField];
 
-    NSButton *chooseIncomeButton = [NSButton buttonWithTitle:@"Choose…"
+    NSButton *chooseIncomeButton = [NSButton buttonWithTitle:@(prefs::kChoose)
                                                       target:self
                                                       action:@selector(chooseIncomeFolder:)];
     chooseIncomeButton.controlSize = NSControlSizeSmall;
     [incomeRow addArrangedSubview:chooseIncomeButton];
 
-    NSButton *clearIncomeButton = [NSButton buttonWithTitle:@"Clear"
+    NSButton *clearIncomeButton = [NSButton buttonWithTitle:@(prefs::kClear)
                                                      target:self
                                                      action:@selector(clearIncomeFolder:)];
     clearIncomeButton.controlSize = NSControlSizeSmall;
@@ -472,9 +468,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
 
     addIndentedRow(incomeRow, rowHeight);
 
-    NSTextField *incomeNote = [NSTextField wrappingLabelWithString:
-        @"Enables \"Save to intake folder\": tracks are saved here in album folders and "
-        @"their playlist entries switch to the saved files. Run intake scan to file them."];
+    NSTextField *incomeNote = [NSTextField wrappingLabelWithString:@(prefs::kIntakeNote)];
     incomeNote.textColor = [NSColor tertiaryLabelColor];
     incomeNote.font = [NSFont systemFontOfSize:10];
     [incomeNote.widthAnchor constraintLessThanOrEqualToConstant:380].active = YES;
@@ -487,425 +481,85 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self loadSettings];
-    [self updateAuthUI];
+    __weak typeof(self) weakSelf = self;
+    _account = std::make_unique<tidal::AccountPanel>(
+        [JLTidalAuthService shared].flow, jl::makeExecutor(), jl::makeClock(),
+        tidal::AccountPanel::Host{.show = [weakSelf] { [weakSelf showAccount]; },
+                                  .clearPasted = [weakSelf] { weakSelf.browserPasteField.stringValue = @""; }});
+    [self showAccount];
 }
 
 - (void)loadSettings {
-    // Quality
-    JLTidalQuality quality = JLTidalQualityFromCore(tidal::TidalConfig::getPreferredQuality());
-    [self.qualityPopup selectItemAtIndex:popupIndexForQuality(quality)];
-
-    // Debug
-    self.debugCheckbox.state = tidal::TidalConfig::isDebugLoggingEnabled() ? NSControlStateValueOn : NSControlStateValueOff;
-
-    // DASH experimental toggle
-    self.dashCheckbox.state = tidal::TidalConfig::isDASHEnabled() ? NSControlStateValueOn : NSControlStateValueOff;
-
-    self.replayGainCheckbox.state = tidal::TidalConfig::isReplayGainEnabled()
-        ? NSControlStateValueOn : NSControlStateValueOff;
-
-    // Browser status line (index order matches tidal::SignInDisplay)
+    const auto box = [](bool isOn) { return isOn ? NSControlStateValueOn : NSControlStateValueOff; };
+    [self.qualityPopup selectItemAtIndex:(NSInteger)prefs::qualityIndex(tidal::TidalConfig::getPreferredQuality())];
+    self.debugCheckbox.state = box(tidal::TidalConfig::isDebugLoggingEnabled());
+    self.dashCheckbox.state = box(tidal::TidalConfig::isDASHEnabled());
+    self.replayGainCheckbox.state = box(tidal::TidalConfig::isReplayGainEnabled());
     [self.signInDisplayPopup selectItemAtIndex:tidal::TidalConfig::getSignInDisplay()];
-
-    [self updateLibraryPathField];
-    [self updateIncomePathField];
+    [self showFolders];
 }
 
-- (void)updateLibraryPathField {
-    // Not built when the download feature is gated off
-    if (!self.libraryPathField) return;
-
-    std::string root = tidal::TidalConfig::getLibraryRoot();
-    if (root.empty()) {
-        self.libraryPathField.stringValue = @"Not configured";
-        self.libraryPathField.textColor = [NSColor secondaryLabelColor];
-    } else {
-        self.libraryPathField.stringValue = [NSString stringWithUTF8String:root.c_str()];
-        self.libraryPathField.textColor = [NSColor labelColor];
-    }
+/// The fields are nil while downloads are off.
+- (void)showFolders {
+    showFolder(self.libraryPathField, tidal::TidalConfig::getLibraryRoot());
+    showFolder(self.incomePathField, tidal::TidalConfig::getIncomeFolder());
 }
 
-- (void)updateIncomePathField {
-    // Not built when the download feature is gated off
-    if (!self.incomePathField) return;
-
-    std::string folder = tidal::TidalConfig::getIncomeFolder();
-    if (folder.empty()) {
-        self.incomePathField.stringValue = @"Not configured";
-        self.incomePathField.textColor = [NSColor secondaryLabelColor];
-    } else {
-        self.incomePathField.stringValue = [NSString stringWithUTF8String:folder.c_str()];
-        self.incomePathField.textColor = [NSColor labelColor];
-    }
-}
+#pragma mark - Account
 
 - (void)updateAuthUI {
-    JLTidalAuthState state = [[JLTidalAuthService shared] state];
-    JLTidalSession *session = [[JLTidalAuthService shared] session];
-
-    // Update profile image
-    if (self.cachedProfileImage) {
-        self.profileImageView.image = self.cachedProfileImage;
-        self.profileImageView.contentTintColor = nil;
-    } else {
-        if (@available(macOS 11.0, *)) {
-            self.profileImageView.image = [NSImage imageWithSystemSymbolName:@"person.circle.fill"
-                                                    accessibilityDescription:@"Profile"];
-            self.profileImageView.contentTintColor = [NSColor tertiaryLabelColor];
-        }
-    }
-
-    // Hide token detail label in non-authenticated states; will be re-shown if needed below
-    self.tokenStatusLabel.hidden = YES;
-    self.signInTypeLabel.hidden = YES;
-
-    // Browser sign-in panel: independent of `state`, so it shows over a
-    // signed-in account too (switching from the device code).
-    JLTidalAuthService *auth = [JLTidalAuthService shared];
-    BOOL browserPending = auth.browserSignInPending;
-    BOOL browserExchanging = auth.browserExchangeInFlight;
-    NSString *browserMessage = auth.browserSignInMessage;
-    self.browserPanel.hidden = !browserPending;
-    self.browserPasteField.enabled = !browserExchanging;
-    self.browserFinishButton.enabled = !browserExchanging;
-    self.browserSpinner.hidden = !browserExchanging;
-    if (browserExchanging) {
-        [self.browserSpinner startAnimation:nil];
-    } else {
-        [self.browserSpinner stopAnimation:nil];
-    }
-    self.browserMessageLabel.stringValue = browserMessage ?: @"";
-    self.browserMessageLabel.hidden = browserMessage.length == 0;
-    // Shown again below for the states that offer it.
-    self.browserButton.hidden = YES;
-    self.authButton.hidden = NO;
-    self.authButtonRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    self.authButtonRow.alignment = NSLayoutAttributeCenterY;
-
-    switch (state) {
-        case JLTidalAuthStateIdle:
-            self.usernameLabel.stringValue = @"Not signed in";
-            self.authStatusLabel.stringValue = @"Sign in to play Tidal music";
-            self.authStatusLabel.textColor = [NSColor secondaryLabelColor];
-            [self showSignedOutButtonsWhileBrowserPending:browserPending];
-            self.userCodeLabel.hidden = YES;
-            self.reconnectButton.hidden = YES;
-            [self.authSpinner setHidden:YES];
-            [self.authSpinner stopAnimation:nil];
-            break;
-
-        case JLTidalAuthStateRequestingDeviceCode:
-            self.usernameLabel.stringValue = @"Connecting...";
-            self.authStatusLabel.stringValue = @"";
-            [self.authButton setTitle:@"Sign in with device code (AAC only)"];
-            self.authButton.enabled = NO;
-            self.userCodeLabel.hidden = YES;
-            self.reconnectButton.hidden = YES;
-            [self.authSpinner setHidden:NO];
-            [self.authSpinner startAnimation:nil];
-            break;
-
-        case JLTidalAuthStateWaitingForApproval: {
-            NSString *userCode = [[JLTidalAuthService shared] userCode];
-            self.usernameLabel.stringValue = @"Enter code at link.tidal.com:";
-            self.authStatusLabel.stringValue = @"";
-            self.userCodeLabel.stringValue = userCode ?: @"";
-            self.userCodeLabel.hidden = NO;
-            self.reconnectButton.hidden = YES;
-            [self.authButton setTitle:@"Cancel"];
-            self.authButton.enabled = YES;
-            [self.authSpinner setHidden:NO];
-            [self.authSpinner startAnimation:nil];
-            break;
-        }
-
-        case JLTidalAuthStateExchangingToken:
-            self.usernameLabel.stringValue = @"Completing...";
-            self.authStatusLabel.stringValue = @"";
-            [self.authButton setTitle:@"Sign in with device code (AAC only)"];
-            self.authButton.enabled = NO;
-            self.userCodeLabel.hidden = YES;
-            self.reconnectButton.hidden = YES;
-            [self.authSpinner setHidden:NO];
-            [self.authSpinner startAnimation:nil];
-            break;
-
-        case JLTidalAuthStateAuthenticated: {
-            // Show user info
-            NSString *displayName = session.username;
-            if (!displayName.length && session.userId.length) {
-                displayName = [NSString stringWithFormat:@"User %@", session.userId];
-            }
-            if (!displayName.length) {
-                displayName = @"Tidal User";
-            }
-            self.usernameLabel.stringValue = displayName;
-
-            // Show status with country code
-            NSMutableString *status = [NSMutableString stringWithString:@"Signed in"];
-            if (session.countryCode.length > 0) {
-                [status appendFormat:@" [%@]", session.countryCode];
-            }
-            if (session.isExpired) {
-                [status appendString:@" — Token expired"];
-                self.authStatusLabel.textColor = [NSColor systemOrangeColor];
-                self.reconnectButton.hidden = NO;
-                self.reconnectButton.enabled = YES;
-            } else {
-                self.authStatusLabel.textColor = [NSColor secondaryLabelColor];
-                self.reconnectButton.hidden = YES;
-            }
-            self.authStatusLabel.stringValue = status;
-
-            // Token detail line: expiry countdown + warning state
-            self.tokenStatusLabel.hidden = NO;
-            self.tokenStatusLabel.stringValue = [self formatTokenStatus:session];
-            if (session.isExpired) {
-                self.tokenStatusLabel.textColor = [NSColor systemOrangeColor];
-            } else if (session.needsRefresh) {
-                self.tokenStatusLabel.textColor = [NSColor systemYellowColor];
-            } else {
-                self.tokenStatusLabel.textColor = [NSColor tertiaryLabelColor];
-            }
-
-            BOOL viaBrowser = session.clientKind == JLTidalClientKindPKCE;
-            self.signInTypeLabel.stringValue = viaBrowser
-                ? @"Sign-in type: Browser (FLAC)"
-                : @"Sign-in type: Device code (AAC only)";
-            self.signInTypeLabel.hidden = NO;
-            // The device-code session stays until the browser one is stored.
-            if (!viaBrowser && !browserPending) {
-                [self.browserButton setTitle:@"Switch to browser sign-in"];
-                self.browserButton.enabled = YES;
-                self.browserButton.hidden = NO;
-            }
-
-            [self.authButton setTitle:@"Disconnect"];
-            self.authButton.enabled = YES;
-            self.userCodeLabel.hidden = YES;
-            [self.authSpinner setHidden:YES];
-            [self.authSpinner stopAnimation:nil];
-            break;
-        }
-
-        case JLTidalAuthStateCancelled:
-            self.usernameLabel.stringValue = @"Cancelled";
-            self.authStatusLabel.stringValue = @"Authentication cancelled";
-            self.authStatusLabel.textColor = [NSColor secondaryLabelColor];
-            [self showSignedOutButtonsWhileBrowserPending:browserPending];
-            self.userCodeLabel.hidden = YES;
-            self.reconnectButton.hidden = YES;
-            [self.authSpinner setHidden:YES];
-            [self.authSpinner stopAnimation:nil];
-            break;
-
-        case JLTidalAuthStateError: {
-            NSString *error = [[JLTidalAuthService shared] errorMessage] ?: @"Authentication failed";
-            self.usernameLabel.stringValue = @"Error";
-            self.authStatusLabel.stringValue = error;
-            self.authStatusLabel.textColor = [NSColor systemRedColor];
-            // Both sign-in buttons, not one "Try Again": a retry is an
-            // explicit choice of flow, never a silent drop to the device code.
-            [self showSignedOutButtonsWhileBrowserPending:browserPending];
-            self.userCodeLabel.hidden = YES;
-            self.reconnectButton.hidden = YES;
-            [self.authSpinner setHidden:YES];
-            [self.authSpinner stopAnimation:nil];
-            break;
-        }
-    }
+    _account->update();
 }
 
-// Signed out: browser sign-in first, device code as the AAC-only fallback.
-// While a browser sign-in is pending its panel is the way forward, so both
-// are hidden (the panel's Cancel brings them back).
-- (void)showSignedOutButtonsWhileBrowserPending:(BOOL)browserPending {
-    // One above the other: side by side the two titles are wider than the page.
-    self.authButtonRow.orientation = NSUserInterfaceLayoutOrientationVertical;
-    self.authButtonRow.alignment = NSLayoutAttributeLeading;
-    [self.browserButton setTitle:@"Sign in with browser (FLAC)"];
-    self.browserButton.enabled = YES;
-    self.browserButton.hidden = browserPending;
-    [self.authButton setTitle:@"Sign in with device code (AAC only)"];
-    self.authButton.enabled = YES;
-    self.authButton.hidden = browserPending;
-}
+- (void)showAccount {
+    const AccountView &view = _account->view();
+    self.usernameLabel.stringValue = ns(view.name);
+    self.authStatusLabel.stringValue = ns(view.status);
+    self.authStatusLabel.textColor = colorOf(view.statusTone);
+    showText(self.tokenStatusLabel, view.token);
+    self.tokenStatusLabel.textColor = colorOf(view.tokenTone);
+    showText(self.signInTypeLabel, view.kind);
+    showText(self.userCodeLabel, view.userCode);
+    showSpinner(self.authSpinner, view.isBusy);
 
-- (NSString *)formatTokenStatus:(JLTidalSession *)session {
-    if (!session) return @"";
+    showButton(self.reconnectButton, view.reconnect);
+    showButton(self.browserButton, view.browser);
+    showButton(self.authButton, view.account);
+    self.authButtonRow.orientation = view.isStacked ? NSUserInterfaceLayoutOrientationVertical : NSUserInterfaceLayoutOrientationHorizontal;
+    self.authButtonRow.alignment = view.isStacked ? NSLayoutAttributeLeading : NSLayoutAttributeCenterY;
 
-    NSTimeInterval secondsLeft = [session.expiryDate timeIntervalSinceNow];
-    NSString *base;
-    if (secondsLeft <= 0) {
-        NSTimeInterval ago = -secondsLeft;
-        base = [NSString stringWithFormat:@"Token expired %@ ago — playback will fail until reconnect",
-                [self formatDuration:ago]];
-    } else if (secondsLeft < 300) {
-        base = [NSString stringWithFormat:@"Token expires in %@ — refreshing soon",
-                [self formatDuration:secondsLeft]];
-    } else {
-        base = [NSString stringWithFormat:@"Token valid · expires in %@",
-                [self formatDuration:secondsLeft]];
-    }
-
-    JLTidalAuthService *svc = [JLTidalAuthService shared];
-    NSDate *lastAttempt = svc.lastRefreshAttempt;
-    if (lastAttempt) {
-        NSTimeInterval since = -[lastAttempt timeIntervalSinceNow];
-        NSString *whenStr = [self formatDuration:since];
-        if (svc.lastRefreshError) {
-            base = [base stringByAppendingFormat:@"\nLast refresh: failed %@ ago — %@",
-                    whenStr, svc.lastRefreshError];
-        } else {
-            base = [base stringByAppendingFormat:@"\nLast refresh: ok %@ ago", whenStr];
-        }
-    }
-    return base;
-}
-
-- (NSString *)formatDuration:(NSTimeInterval)seconds {
-    if (seconds < 0) seconds = 0;
-    long s = (long)seconds;
-    long h = s / 3600;
-    long m = (s % 3600) / 60;
-    long sec = s % 60;
-    if (h > 0) {
-        return [NSString stringWithFormat:@"%ldh %ldm", h, m];
-    } else if (m > 0) {
-        return [NSString stringWithFormat:@"%ldm %lds", m, sec];
-    } else {
-        return [NSString stringWithFormat:@"%lds", sec];
-    }
-}
-
-- (void)authStateChanged:(NSNotification *)notification {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self updateAuthUI];
-    });
+    self.browserPanel.hidden = !view.isPasting;
+    self.browserPasteField.enabled = !view.isExchanging;
+    self.browserFinishButton.enabled = !view.isExchanging;
+    showSpinner(self.browserSpinner, view.isExchanging);
+    showText(self.browserMessageLabel, view.message);
 }
 
 - (void)authButtonClicked:(id)sender {
-    JLTidalAuthState state = [[JLTidalAuthService shared] state];
-
-    if (state == JLTidalAuthStateAuthenticated) {
-        [[JLTidalAuthService shared] signOut];
-        self.cachedProfileImage = nil;
-    } else if (state == JLTidalAuthStateWaitingForApproval ||
-               state == JLTidalAuthStateRequestingDeviceCode) {
-        [[JLTidalAuthService shared] cancelAuthentication];
-    } else {
-        [[JLTidalAuthService shared] startAuthenticationWithCompletion:^(BOOL success, NSError *error) {
-            if (!success && error) {
-                tidal::logError([[NSString stringWithFormat:@"Auth failed: %@", error.localizedDescription] UTF8String]);
-            }
-        }];
-    }
+    _account->pressAccount();
 }
 
 - (void)reconnectButtonClicked:(id)sender {
-    // Show reconnecting state
-    self.reconnectButton.enabled = NO;
-    self.authStatusLabel.stringValue = @"Reconnecting...";
-    self.authStatusLabel.textColor = [NSColor secondaryLabelColor];
-    [self.authSpinner setHidden:NO];
-    [self.authSpinner startAnimation:nil];
-
-    tidal::logInfo("Reconnect: starting token refresh");
-
-    // Try refreshing the token first
-    __weak typeof(self) weakSelf = self;
-    [[JLTidalAuthService shared] refreshTokenForced:YES completion:^(BOOL success) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            typeof(self) strongSelf = weakSelf;
-            if (!strongSelf) return;
-
-            if (success) {
-                tidal::logInfo("Reconnect: token refreshed successfully");
-                // State was already Authenticated, so setState: won't fire a notification.
-                // Must update UI explicitly.
-                [strongSelf updateAuthUI];
-                return;
-            }
-
-            // The outage that makes the user click Reconnect is usually the
-            // same outage that makes the refresh fail, so wiping the session
-            // here turned a self-healing state into a full re-pairing -- on a
-            // network that cannot complete a device flow either. Only a
-            // rejected grant is worth discarding the tokens for.
-            if (![[JLTidalAuthService shared] lastRefreshWasTerminal]) {
-                NSString *detail = [[JLTidalAuthService shared] lastRefreshError] ?: @"unknown error";
-                tidal::logInfo([[NSString stringWithFormat:
-                                 @"Reconnect: refresh failed transiently (%@); keeping the session",
-                                 detail] UTF8String]);
-                [strongSelf updateAuthUI];
-                return;
-            }
-
-            // A browser session signs in with the browser again; dropping it
-            // to the device code would silently cap it at AAC.
-            JLTidalSession *rejected = [[JLTidalAuthService shared] session];
-            if (rejected.clientKind == JLTidalClientKindPKCE) {
-                tidal::logInfo("Reconnect: refresh token rejected, starting the browser sign-in");
-                [[JLTidalAuthService shared] signOut];
-                [[JLTidalAuthService shared] beginBrowserSignIn];
-                [strongSelf updateAuthUI];
-                return;
-            }
-
-            {
-                // Refresh rejected - sign out cleanly, then start full OAuth flow
-                tidal::logInfo("Reconnect: refresh token rejected, starting full OAuth flow");
-                [[JLTidalAuthService shared] signOut];
-                [[JLTidalAuthService shared] startAuthenticationWithCompletion:^(BOOL authSuccess, NSError *error) {
-                    dispatch_async(dispatch_get_main_queue(), ^{
-                        typeof(self) strongSelf2 = weakSelf;
-                        if (!strongSelf2) return;
-                        if (!authSuccess) {
-                            tidal::logError([[NSString stringWithFormat:@"Reconnect auth failed: %@",
-                                             error.localizedDescription ?: @"unknown"] UTF8String]);
-                            // Ensure UI recovers from "Reconnecting..." state
-                            [strongSelf2 updateAuthUI];
-                        }
-                    });
-                }];
-            }
-        });
-    }];
+    _account->pressReconnect();
 }
 
 - (void)browserButtonClicked:(id)sender {
-    self.browserPasteField.stringValue = @"";
-    if ([[JLTidalAuthService shared] beginBrowserSignIn]) {
-        [self.view.window makeFirstResponder:self.browserPasteField];
-    }
-    [self updateAuthUI];
+    if (_account->pressBrowser()) [self.view.window makeFirstResponder:self.browserPasteField];
 }
 
 - (void)browserFinishClicked:(id)sender {
-    JLTidalAuthService *auth = [JLTidalAuthService shared];
-    if (!auth.browserSignInPending || auth.browserExchangeInFlight) return;
-    __weak typeof(self) weakSelf = self;
-    [auth finishBrowserSignInWithPastedText:self.browserPasteField.stringValue
-                                 completion:^(BOOL success, NSString *message) {
-        typeof(self) strongSelf = weakSelf;
-        if (!strongSelf) return;
-        if (success) {
-            strongSelf.browserPasteField.stringValue = @"";
-        }
-        [strongSelf updateAuthUI];
-    }];
-    [self updateAuthUI];
+    _account->finishBrowser(str(self.browserPasteField.stringValue));
 }
 
 - (void)browserCancelClicked:(id)sender {
-    self.browserPasteField.stringValue = @"";
-    [[JLTidalAuthService shared] cancelBrowserSignIn];
-    [self updateAuthUI];
+    _account->cancelBrowser();
 }
 
+#pragma mark - Settings
+
 - (void)qualityChanged:(id)sender {
-    NSInteger index = [self.qualityPopup indexOfSelectedItem];
-    tidal::TidalConfig::setPreferredQuality(JLTidalCoreQuality(qualityForPopupIndex(index)));
+    const NSInteger index = self.qualityPopup.indexOfSelectedItem;
+    if (index >= 0) tidal::TidalConfig::setPreferredQuality(prefs::kQualities.at((std::size_t)index).quality);
 }
 
 - (void)debugChanged:(id)sender {
@@ -921,72 +575,31 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
 }
 
 - (void)chooseLibraryRoot:(id)sender {
-    NSOpenPanel *panel = [NSOpenPanel openPanel];
-    panel.canChooseFiles = NO;
-    panel.canChooseDirectories = YES;
-    panel.canCreateDirectories = YES;
-    panel.allowsMultipleSelection = NO;
-    panel.message = @"Choose the music library root (e.g. music.hq)";
-    if ([panel runModal] == NSModalResponseOK && panel.URL.path.length > 0) {
-        tidal::TidalConfig::setLibraryRoot(std::string(panel.URL.path.UTF8String));
-        [self updateLibraryPathField];
-    }
+    if (NSString *folder = pickFolder(prefs::kPickLibrary, "")) tidal::TidalConfig::setLibraryRoot(str(folder));
+    [self showFolders];
 }
 
 - (void)clearLibraryRoot:(id)sender {
     tidal::TidalConfig::setLibraryRoot("");
-    [self updateLibraryPathField];
+    [self showFolders];
 }
 
 - (void)chooseIncomeFolder:(id)sender {
-    NSOpenPanel *panel = [NSOpenPanel openPanel];
-    panel.canChooseFiles = NO;
-    panel.canChooseDirectories = YES;
-    panel.canCreateDirectories = YES;
-    panel.allowsMultipleSelection = NO;
-    panel.message = @"Choose intake's income folder";
-    std::string current = tidal::TidalConfig::getIncomeFolder();
-    if (!current.empty()) {
-        panel.directoryURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:current.c_str()]
-                                        isDirectory:YES];
-    }
-    if ([panel runModal] == NSModalResponseOK && panel.URL.path.length > 0) {
-        tidal::TidalConfig::setIncomeFolder(std::string(panel.URL.path.UTF8String));
-        [self updateIncomePathField];
-    }
+    if (NSString *folder = pickFolder(prefs::kPickIntake, tidal::TidalConfig::getIncomeFolder())) tidal::TidalConfig::setIncomeFolder(str(folder));
+    [self showFolders];
 }
 
 - (void)clearIncomeFolder:(id)sender {
     tidal::TidalConfig::setIncomeFolder("");
-    [self updateIncomePathField];
+    [self showFolders];
 }
 
 - (void)replayGainChanged:(id)sender {
-    bool enabled = (self.replayGainCheckbox.state == NSControlStateValueOn);
-    tidal::TidalConfig::setReplayGainEnabled(enabled);
-    if (enabled) {
-        // Stored info cannot be restored without re-reading it; playback picks
-        // the values up at open, and Reload info brings them back elsewhere.
-        tidal::logInfo("TIDAL ReplayGain on: applies from the next track opened");
-        return;
-    }
-    // Stored info carries the values the info reader wrote; clear them now
-    // rather than waiting for each track to be read again.
-    try {
-        size_t changed = tidal::stripStoredTidalReplayGain();
-        tidal::logInfo([[NSString stringWithFormat:@"TIDAL ReplayGain off: cleared stored values on %zu track(s)",
-                         changed] UTF8String]);
-    } catch (const std::exception &e) {
-        tidal::logError((std::string("TIDAL ReplayGain off: could not clear stored values: ") + e.what()).c_str());
-    }
+    tidal::changeReplayGain(self.replayGainCheckbox.state == NSControlStateValueOn);
 }
 
 - (void)dashChanged:(id)sender {
-    bool enabled = (self.dashCheckbox.state == NSControlStateValueOn);
-    tidal::TidalConfig::setDASHEnabled(enabled);
-    // Stream cache may hold pre-DASH entries — clear so the next play re-resolves
-    // and picks up DASH-vs-direct selection based on the new setting.
-    tidal::sharedStreamCache().clear();
+    tidal::changeDash(self.dashCheckbox.state == NSControlStateValueOn, tidal::sharedStreamCache());
 }
 
 - (void)showComponentInfo:(NSButton *)sender {

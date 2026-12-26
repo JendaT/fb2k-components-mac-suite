@@ -1,0 +1,337 @@
+# What the window of downloads shows, scenario by scenario. See ../DownloadScenarios.h. Recorded, never edited.
+== one batch
+> queued 3
+  window, running
+  Waiting to start
+  Track 1 of 3 |  | 0 of 3
+> into /music/in
+  window, running
+  To: /music/in
+  Track 1 of 3 |  | 0 of 3
+> at Track 1
+  window, running
+  To: /music/in
+  Track 1 of 3 | Track 1 | 0 of 3
+> at Ada - One
+  window, running
+  To: /music/in
+  Track 1 of 3 | Ada - One | 0 of 3
+> ended Ada - One
+  window, running
+  To: /music/in
+  Track 2 of 3 | Ada - One | 1 of 3
+> at Ada - Two
+  window, running
+  To: /music/in
+  Track 2 of 3 | Ada - Two | 1 of 3
+> ended Ada - Two
+  window, running
+  To: /music/in
+  Track 3 of 3 | Ada - Two | 2 of 3
+> at Ada - Three
+  window, running
+  To: /music/in
+  Track 3 of 3 | Ada - Three | 2 of 3
+> ended Ada - Three
+  window, running
+  To: /music/in
+  Track 3 of 3 | Ada - Three | 3 of 3
+> batch ended, 0 left
+  window, ended
+  To: /music/in
+  Done: 1 saved, 1 skipped, 1 failed
+  - Skipped: Ada - Two (exists)
+  - Failed: Ada - Three (write failed)
+> Close
+  no window, ended
+  To: /music/in
+  Done: 1 saved, 1 skipped, 1 failed
+  - Skipped: Ada - Two (exists)
+  - Failed: Ada - Three (write failed)
+== without reasons
+> queued 2
+  window, running
+  Waiting to start
+  Track 1 of 2 |  | 0 of 2
+> into /music/in
+  window, running
+  To: /music/in
+  Track 1 of 2 |  | 0 of 2
+> ended a
+  window, running
+  To: /music/in
+  Track 2 of 2 |  | 1 of 2
+> ended b
+  window, running
+  To: /music/in
+  Track 2 of 2 |  | 2 of 2
+> batch ended, 0 left
+  window, ended
+  To: /music/in
+  Done: 0 saved, 1 skipped, 1 failed
+  - Skipped: a (skipped)
+  - Failed: b (failed)
+== batches after each other
+> queued 1
+  window, running
+  Waiting to start
+  Track 1 of 1 |  | 0 of 1
+> into /music/one
+  window, running
+  To: /music/one
+  Track 1 of 1 |  | 0 of 1
+> queued 2
+  window, running
+  To: /music/one
+  Track 1 of 3 |  | 0 of 3
+> at a
+  window, running
+  To: /music/one
+  Track 1 of 3 | a | 0 of 3
+> ended a
+  window, running
+  To: /music/one
+  Track 2 of 3 | a | 1 of 3
+> batch ended, 0 left
+  window, running
+  To: /music/one
+  Track 2 of 3 | a | 1 of 3
+> into /music/two
+  window, running
+  To: /music/two
+  Track 2 of 3 | a | 1 of 3
+> at b
+  window, running
+  To: /music/two
+  Track 2 of 3 | b | 1 of 3
+> ended b
+  window, running
+  To: /music/two
+  Track 3 of 3 | b | 2 of 3
+> ended c
+  window, running
+  To: /music/two
+  Track 3 of 3 | b | 3 of 3
+> batch ended, 0 left
+  window, ended
+  To: /music/two
+  Done: 2 saved, 1 skipped, 0 failed
+  - Skipped: b (exists)
+> queued 1
+  window, running
+  Waiting to start
+  Track 1 of 1 | b | 0 of 1
+> into /music/three
+  window, running
+  To: /music/three
+  Track 1 of 1 | b | 0 of 1
+> ended d
+  window, running
+  To: /music/three
+  Track 1 of 1 | b | 1 of 1
+> batch ended, 0 left
+  window, ended
+  To: /music/three
+  Done: 1 saved, 0 skipped, 0 failed
+== cancelled
+> queued 4
+  window, running
+  Waiting to start
+  Track 1 of 4 |  | 0 of 4
+> into /music/in
+  window, running
+  To: /music/in
+  Track 1 of 4 |  | 0 of 4
+> at a
+  window, running
+  To: /music/in
+  Track 1 of 4 | a | 0 of 4
+> ended a
+  window, running
+  To: /music/in
+  Track 2 of 4 | a | 1 of 4
+> Cancel
+  window, running
+  To: /music/in
+  Cancelling... | a | 1 of 4 | no Cancel
+> at b
+  window, running
+  To: /music/in
+  Cancelling... | b | 1 of 4 | no Cancel
+> ended b
+  window, running
+  To: /music/in
+  Cancelling... | b | 2 of 4 | no Cancel
+> batch ended, 2 left
+  window, ended
+  To: /music/in
+  Done: 1 saved, 0 skipped, 0 failed, 3 cancelled
+== cancelled, and more queued
+> queued 2
+  window, running
+  Waiting to start
+  Track 1 of 2 |  | 0 of 2
+> into /music/in
+  window, running
+  To: /music/in
+  Track 1 of 2 |  | 0 of 2
+> Cancel
+  window, running
+  To: /music/in
+  Cancelling... |  | 0 of 2 | no Cancel
+> queued 1
+  window, running
+  To: /music/in
+  Track 1 of 3 |  | 0 of 3
+> batch ended, 2 left
+  window, running
+  To: /music/in
+  Track 3 of 3 |  | 2 of 3
+> into /music/in
+  window, running
+  To: /music/in
+  Track 3 of 3 |  | 2 of 3
+> ended c
+  window, running
+  To: /music/in
+  Track 3 of 3 |  | 3 of 3
+> batch ended, 0 left
+  window, ended
+  To: /music/in
+  Done: 1 saved, 0 skipped, 0 failed, 2 cancelled
+== a batch that can't start
+> queued 2
+  window, running
+  Waiting to start
+  Track 1 of 2 |  | 0 of 2
+> batch ended, 2 left
+  window, ended
+  Nothing was saved
+  Done: 0 saved, 0 skipped, 2 failed | no folder
+  - Failed: 2 track(s) (folder not reachable: /music/gone)
+> queued 1
+  window, running
+  Waiting to start
+  Track 1 of 1 |  | 0 of 1
+> batch ended, 1 left
+  window, ended
+  Nothing was saved
+  Done: 0 saved, 0 skipped, 1 failed | no folder
+  - Failed: 1 track(s) (failed)
+== dropped before it starts
+> queued 2
+  window, running
+  Waiting to start
+  Track 1 of 2 |  | 0 of 2
+> batch ended, 2 left
+  window, ended
+  Nothing was saved
+  Done: 0 saved, 0 skipped, 0 failed, 2 cancelled | no folder
+== closed while it runs
+> queued 2
+  window, running
+  Waiting to start
+  Track 1 of 2 |  | 0 of 2
+> into /music/in
+  window, running
+  To: /music/in
+  Track 1 of 2 |  | 0 of 2
+> window closed
+  no window, running
+  To: /music/in
+  Track 1 of 2 |  | 0 of 2
+> ended a
+  no window, running
+  To: /music/in
+  Track 2 of 2 |  | 1 of 2
+> ended b
+  no window, running
+  To: /music/in
+  Track 2 of 2 |  | 2 of 2
+> batch ended, 0 left
+  no window, ended
+  To: /music/in
+  Done: 2 saved, 0 skipped, 0 failed
+> queued 1
+  window, running
+  Waiting to start
+  Track 1 of 1 |  | 0 of 1
+> queued 1
+  window, running
+  Waiting to start
+  Track 1 of 2 |  | 0 of 2
+> window closed
+  no window, running
+  Waiting to start
+  Track 1 of 2 |  | 0 of 2
+> into /music/in
+  no window, running
+  To: /music/in
+  Track 1 of 2 |  | 0 of 2
+> ended c
+  no window, running
+  To: /music/in
+  Track 2 of 2 |  | 1 of 2
+> batch ended, 0 left
+  no window, running
+  To: /music/in
+  Track 2 of 2 |  | 1 of 2
+> ended d
+  no window, running
+  To: /music/in
+  Track 2 of 2 |  | 2 of 2
+> batch ended, 0 left
+  no window, ended
+  To: /music/in
+  Done: 1 saved, 0 skipped, 1 failed
+  - Failed: d (x)
+== closed at the end
+> queued 1
+  window, running
+  Waiting to start
+  Track 1 of 1 |  | 0 of 1
+> ended a
+  window, running
+  Waiting to start
+  Track 1 of 1 |  | 1 of 1
+> batch ended, 0 left
+  window, ended
+  Nothing was saved
+  Done: 1 saved, 0 skipped, 0 failed | no folder
+> window closed
+  no window, ended
+  Nothing was saved
+  Done: 1 saved, 0 skipped, 0 failed | no folder
+> queued 1
+  window, running
+  Waiting to start
+  Track 1 of 1 |  | 0 of 1
+> ended b
+  window, running
+  Waiting to start
+  Track 1 of 1 |  | 1 of 1
+> batch ended, 0 left
+  window, ended
+  Nothing was saved
+  Done: 1 saved, 0 skipped, 0 failed | no folder
+== more ends than tracks
+> queued 0
+  window, running
+  Waiting to start
+  Track 1 of 0 |  | 0 of 1
+> ended a
+  window, running
+  Waiting to start
+  Track 1 of 0 |  | 1 of 1
+> ended b
+  window, running
+  Waiting to start
+  Track 1 of 0 |  | 1 of 1
+> batch ended, 0 left
+  window, ended
+  Nothing was saved
+  Done: 2 saved, 0 skipped, 0 failed | no folder
+> batch ended, 0 left
+  window, ended
+  Nothing was saved
+  Done: 2 saved, 0 skipped, 0 failed | no folder

@@ -134,8 +134,8 @@ TEST(givesUp) {
         CHECK(!d.log().empty() && d.log().back() == "E [Tidal] DASH segment 1 of 1 failed for 7");
         return d.log().size() == 2 ? d.log().front() : std::to_string(d.log().size()) + " lines";
     };
-    // The query is signed, and lands in the log as it always did.
-    const std::string get = "E [Tidal] DASH GET 0.mp4?token=secret → ";
+    // Never the query: it is signed.
+    const std::string get = "E [Tidal] DASH GET 0.mp4 → ";
     CHECK_EQ(after(HttpResponse{.status = 503}, 3), get + "HTTP 503 (after 3 attempts)");
     for (int status : {403, 404, 304, 199, 600, 428, 499}) {
         CHECK_EQ(after(HttpResponse{.status = status}, 1), get + "HTTP " + std::to_string(status) + " (after 1 attempt)");
@@ -147,11 +147,17 @@ TEST(givesUp) {
 }
 
 TEST(nameInTheLog) {
-    // What follows the last slash, also one in the query.
-    Download d(1, DashLimits().trackBytes, "https://cdn.example/s/$Number$.mp4?token=a/b=");
-    d.settle();
-    d.answer(0, HttpResponse{.status = 404});
-    CHECK(!d.log().empty() && d.log().front() == "E [Tidal] DASH GET b= → HTTP 404 (after 1 attempt)");
+    const auto nameOf = [](const std::string &mediaTemplate) {
+        Download d(1, DashLimits().trackBytes, mediaTemplate);
+        d.settle();
+        d.answer(0, HttpResponse{.status = 404});
+        for (const std::string &line : d.log()) CHECK(line.find("secret") == std::string::npos);
+        return d.log().empty() ? "" : d.log().front();
+    };
+    const std::string end = " → HTTP 404 (after 1 attempt)";
+    CHECK_EQ(nameOf("https://cdn.example/s/$Number$.mp4?token=secret/secret="), "E [Tidal] DASH GET 0.mp4" + end);
+    CHECK_EQ(nameOf("https://cdn.example?token=secret$Number$/secret"), "E [Tidal] DASH GET ?" + end);
+    CHECK_EQ(nameOf("https://cdn.example/%FF?token=secret$Number$"), "E [Tidal] DASH GET ?" + end);
 }
 
 TEST(oneFailureStopsAll) {

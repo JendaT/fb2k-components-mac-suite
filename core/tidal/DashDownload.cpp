@@ -5,9 +5,9 @@
 #include "tidal/DashDownload.h"
 
 #include "common/Numbers.h"
-#include "common/Path.h"
 #include "tidal/DashCachePolicy.h"
 #include "tidal/TidalLog.h"
+#include "tidal/URLUtils.h"
 #include <algorithm>
 #include <new>
 
@@ -101,7 +101,7 @@ void DashDownload::arrived(std::size_t index, int number, Result<HttpResponse> r
     if (result && status == 0) return failSegment();  // no HTTP answer, so nothing to say about it
 
     if ((result && !isTransient(status)) || number + 1 == kSegmentMaxAttempts) {
-        logError(("DASH GET " + std::string(path::fileName(urls_[index], path::Style::Posix)) + " → " +
+        logError(("DASH GET " + loggedFileName(urls_[index]) + " → " +
                   (result ? "HTTP " + std::to_string(status) : reasonOf(result.error())) + " (after " +
                   std::to_string(number + 1) + " attempt" + (number == 0 ? "" : "s") + ")").c_str());
         return failSegment();

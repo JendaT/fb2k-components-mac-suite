@@ -144,6 +144,14 @@ TEST(artworkAddresses) {
     CHECK(artworkUrl(std::nullopt).empty());
     for (const char* bad : {"", "../etc/passwd", "ab12?x=1"}) CHECK(artworkUrl(bad).empty());
     CHECK(!artworkUrl("AB12-cd34").empty());
+    CHECK(artworkUrl("abc-xyz9").empty());
+}
+
+TEST(coverAddresses) {
+    CHECK_EQ(coverUrl("AB12-cd34", 640), "https://resources.tidal.com/images/AB12/cd34/640x640.jpg");
+    CHECK_EQ(coverUrl("abc-xyz9", 80), "https://resources.tidal.com/images/abc/xyz9/80x80.jpg");
+    CHECK_EQ(coverUrl("\xC3\xA9-1", 640), "https://resources.tidal.com/images/%C3%A9/1/640x640.jpg");
+    for (const char* bad : {"", "../etc/passwd", "ab12?x=1", "a b", "a_b", "a\xE2\x80\x93" "b"}) CHECK(coverUrl(bad, 640).empty());
 }
 
 TEST(state) {

@@ -8,17 +8,51 @@
 #include "tidal/MetadataSeed.h"
 #include "tidal/StreamResolutionPolicy.h"
 #include "tidal/TidalLog.h"
+#include <algorithm>
 
 JL_COMPONENT_BEGIN(tidal)
 
 static constexpr std::size_t kMaxDumpedManifest = 4096;  // UTF-16 units
+
+// The queries of a manifest's addresses are signatures. Each ends with its
+// attribute or text; the "?" of "<?xml ... ?>" begins none.
+static std::string withoutQueries(std::string_view xml) {
+    std::string result;
+    bool isInTag = false;
+    char quote = 0;  // the one that opened the attribute
+    for (std::size_t at = 0; at < xml.size();) {
+        const char c = xml[at];
+        const bool isMarkup = isInTag && !quote && (xml[at - 1] == '<' || xml.substr(at + 1).starts_with('>'));
+        if (c == '?' && !isMarkup) {
+            result += "?...";
+            const std::size_t tag = std::min(xml.find('<', at), xml.size());
+            at = quote ? std::min(xml.find(quote, at), xml.size()) : tag;
+            // A quote behind the next tag may be another address's: show nothing up to the tag after it.
+            if (at > tag) at = std::min(xml.find('<', at), xml.size());
+            continue;
+        }
+        if (c == '<') {
+            isInTag = true;
+            quote = 0;
+        } else if (isInTag && quote) {
+            if (c == quote) quote = 0;
+        } else if (isInTag && (c == '"' || c == '\'')) {
+            quote = c;
+        } else if (c == '>') {
+            isInTag = false;
+        }
+        result += c;
+        ++at;
+    }
+    return result;
+}
 
 // The ground truth for a report about segmented streams.
 static void dumpManifest(const PlaybackInfo &info, bool isDashEnabled) {
     if (!info.rawDashManifest || !isDashEnabled || !isDebugLoggingCached()) return;
     const std::string &document = *info.rawDashManifest;
     logInfo(("DASH MPD raw (len=" + std::to_string(text::utf16Length(document)) + "):\n" +
-             std::string(text::prefixUtf16(document, kMaxDumpedManifest))).c_str());
+             std::string(text::prefixUtf16(withoutQueries(document), kMaxDumpedManifest))).c_str());
 }
 
 static void logFallback(const ResolveDecision &decision, const std::string &trackId, const std::string &quality) {

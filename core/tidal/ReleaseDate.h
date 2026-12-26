@@ -28,4 +28,7 @@ std::optional<WallTime> updatedDate(std::string_view text);
 /// The year of a date from the year 1 on.
 int calendarYear(WallTime date);
 
+/// Such a date as "2024-01-15".
+std::string dateText(WallTime date);
+
 JL_COMPONENT_END

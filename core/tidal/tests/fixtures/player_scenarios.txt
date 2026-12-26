@@ -1,0 +1,2302 @@
+# What the component does with TIDAL tracks in foobar2000, scenario by scenario.
+# See ../../fb2k/tests/PlayerScenarios.h. Recorded, never edited.
+== start
+  [the stored session is loaded]
+  [the downloads window follows]
+  log Component loaded (authenticated)
+  [the stored session is loaded]
+  [the downloads window follows]
+  log Component loaded (not authenticated - configure in Preferences)
+== the input itself
+  v2 yes
+  name Tidal Integration, id B2C3D4E5-F6A7-8B9C-0D1E-2F3A4B5C6D7E, preferences 00000000-0000-0000-0000-000000000000, low merit no
+  flags 0, takes audio/flac no
+  covers for B2C3D4E5-F6A7-8B9C-0D1E-2F3A4B5C6D7E
+> whose is 
+  input no
+  covers no
+  links no
+  ! bad data: Not a Tidal track link
+> whose is tidal://track/1000
+  input yes
+  log AlbumArtExtractor::is_our_path: YES for tidal://track/1000
+  covers yes
+  links no
+  leads to tidal://track/1000
+> whose is tidal://track/1000?q=LOSSLESS
+  input yes
+  log AlbumArtExtractor::is_our_path: YES for tidal://track/1000?q=LOSSLESS
+  covers yes
+  links no
+  leads to tidal://track/1000
+> whose is tidal://album/12
+  input no
+  log AlbumArtExtractor::is_our_path: YES for tidal://album/12
+  covers yes
+  links no
+  ! bad data: Not a Tidal track link
+> whose is tidal://playlist/ab-1
+  input no
+  log AlbumArtExtractor::is_our_path: YES for tidal://playlist/ab-1
+  covers yes
+  links no
+  ! bad data: Not a Tidal track link
+> whose is tidal://artist/4
+  input no
+  log AlbumArtExtractor::is_our_path: YES for tidal://artist/4
+  covers yes
+  links no
+  ! bad data: Not a Tidal track link
+> whose is https://tidal.com/browse/track/1000
+  input yes
+  log AlbumArtExtractor::is_our_path: YES for https://tidal.com/browse/track/1000
+  covers yes
+  links yes
+  leads to tidal://track/1000
+> whose is https://listen.tidal.com/track/1000
+  input yes
+  log AlbumArtExtractor::is_our_path: YES for https://listen.tidal.com/track/1000
+  covers yes
+  links yes
+  leads to tidal://track/1000
+> whose is https://tidal.com/browse/album/12
+  input no
+  log AlbumArtExtractor::is_our_path: YES for https://tidal.com/browse/album/12
+  covers yes
+  links no
+  ! bad data: Not a Tidal track link
+> whose is https://example.com/track/1
+  input no
+  covers no
+  links no
+  ! bad data: Not a Tidal track link
+> whose is /music/a.flac
+  input no
+  covers no
+  links no
+  ! bad data: Not a Tidal track link
+> no path
+  input no, covers no, links no
+> write
+  ! unsupported format: Tidal streams are read-only
+  play callback flags 2
+> open nonsense
+  log open() called with: nonsense
+  log E URL parsing returned nullopt for: nonsense
+  ! bad data: Unsupported Tidal URL format
+> open tidal://album/12
+  log open() called with: tidal://album/12
+  log E Not a track URL, got type: 2 id: 12
+  ! bad data: Unsupported Tidal URL format
+> open https://example.com/track/1
+  log open() called with: https://example.com/track/1
+  log E URL parsing returned nullopt for: https://example.com/track/1
+  ! bad data: Unsupported Tidal URL format
+== a stream with an address: played to the end
+> open tidal://track/1001
+  log open() called with: tidal://track/1001
+  log Track ID: 1001
+  log Resolving stream for track: 1001
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1001 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1001/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1001/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1001: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+  asked /v1/tracks/1001
+  asked /v1/tracks/1001/playbackinfopostpaywall HI_RES_LOSSLESS
+  subsongs 1, the first 0, can seek yes
+> info
+  length 4.000
+  COMMENT=subsong 0
+  TITLE=First Light (Long Mix)
+  ARTIST=Ada | Béla
+  ALBUM=Lamps
+  TRACKNUMBER=3
+  DISCNUMBER=2
+  TOTALTRACKS=9
+  ISRC=QZAB12400001
+  BPM=124
+  DATE=2024-02-29
+  COPYRIGHT=(P) Invented Records
+  EXPLICIT=1
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1001
+  gain track -7.250 track peak 0.910000
+> start
+  MP4 Demuxer: initialize 0 flags 6
+  log Decoder initialize for track 1001: N ms
+> play 2 s
+  heard "the sound of a d"
+> dynamic info
+  yes 0.50
+  yes 0.25
+  length 0.000
+  TITLE=dynamic
+  <bitrate_dynamic> 321
+  MP4 Demuxer: idle
+  size 5000000, time 1234
+> seek to 1.50
+  MP4 Demuxer: seek 1.50
+  there
+> play to the end
+  heard " a direct stream...."
+  the end
+> raw
+  ! not implemented
+== a stream with an address: opened again without a question
+> open tidal://track/1002
+  log open() called with: tidal://track/1002
+  log Track ID: 1002
+  log Resolving stream for track: 1002
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1002 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1002/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1002/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1002: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1002: N ms
+> play to the end
+  heard "one time"
+  the end
+> info
+  length 1.000
+  COMMENT=subsong 0
+  TITLE=T 1002
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1002
+  asked /v1/tracks/1002
+  asked /v1/tracks/1002/playbackinfopostpaywall HI_RES_LOSSLESS
+> open tidal://track/1002
+  log open() called with: tidal://track/1002
+  log Track ID: 1002
+  log Resolving stream for track: 1002
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1002 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1002/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1002/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1002: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1002: N ms
+> play to the end
+  heard "one time"
+  the end
+> info
+  length 1.000
+  COMMENT=subsong 0
+  TITLE=T 1002
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1002
+== the quality on the entry, the web's form of the address
+> open tidal://track/1003?q=LOW
+  log open() called with: tidal://track/1003?q=LOW
+  log Track ID: 1003 (pinned LOW)
+  log Resolving stream for track: 1003
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1003 codec=AAC quality=Normal (96kbps) host=cdn.example file=low.m4a urlLen=45
+  open https://cdn.example/1003/low.m4a?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1003/low.m4a (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1003: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1003: N ms
+> play to the end
+  heard "the least"
+  the end
+> info
+  length 1.000
+  COMMENT=subsong 0
+  TITLE=T 1003
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> Normal (96kbps)
+  <TIDAL_TRACK_ID> 1003
+  asked /v1/tracks/1003
+  asked /v1/tracks/1003/playbackinfopostpaywall LOW
+> open https://tidal.com/browse/track/1003
+  log open() called with: https://tidal.com/browse/track/1003
+  log Track ID: 1003
+  log Resolving stream for track: 1003
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1003 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1003/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1003/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1003: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1003: N ms
+> play to the end
+  heard "the best"
+  the end
+> info
+  length 1.000
+  COMMENT=subsong 0
+  TITLE=T 1003
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1003
+  asked /v1/tracks/1003/playbackinfopostpaywall HI_RES_LOSSLESS
+> open https://listen.tidal.com/track/1003
+  log open() called with: https://listen.tidal.com/track/1003
+  log Track ID: 1003
+  log Resolving stream for track: 1003
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1003 codec=AAC quality=Normal (96kbps) host=cdn.example file=low.m4a urlLen=45
+  open https://cdn.example/1003/low.m4a?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1003/low.m4a (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1003: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1003: N ms
+> play to the end
+  heard "the least"
+  the end
+> info
+  length 1.000
+  COMMENT=subsong 0
+  TITLE=T 1003
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> Normal (96kbps)
+  <TIDAL_TRACK_ID> 1003
+> open tidal://track/1003?q=nonsense
+  log open() called with: tidal://track/1003?q=nonsense
+  log Track ID: 1003
+  log Resolving stream for track: 1003
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1003 codec=AAC quality=Normal (96kbps) host=cdn.example file=low.m4a urlLen=45
+  open https://cdn.example/1003/low.m4a?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1003/low.m4a (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1003: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1003: N ms
+> play to the end
+  heard "the least"
+  the end
+> info
+  length 1.000
+  COMMENT=subsong 0
+  TITLE=T 1003
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> Normal (96kbps)
+  <TIDAL_TRACK_ID> 1003
+== which decoder: by the address and the codec
+> open tidal://track/1010
+  log open() called with: tidal://track/1010
+  log Track ID: 1010
+  log Resolving stream for track: 1010
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1010 codec=FLAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.flac urlLen=44
+  open https://cdn.example/1010/a.flac?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  FLAC Decoder: opens https://cdn.example/1010/a.flac (-)
+  log Decoder FLAC Decoder rejected the stream: not for FLAC Decoder — trying next
+  FLAC by type: opens https://cdn.example/1010/a.flac (-)
+  log Decoder FLAC by type rejected the stream: not for FLAC by type — trying next
+  MP4 Demuxer: opens https://cdn.example/1010/a.flac (-)
+  log Decoder MP4 Demuxer rejected the stream: not for MP4 Demuxer — trying next
+  MP4 Stream Demuxer: opens https://cdn.example/1010/a.flac (-)
+  log Decoder MP4 Stream Demuxer rejected the stream: not for MP4 Stream Demuxer — trying next
+  log E No decoder accepted the stream: not for FLAC Decoder
+  ! unsupported format: not for FLAC Decoder
+  asked /v1/tracks/1010
+  asked /v1/tracks/1010/playbackinfopostpaywall HI_RES_LOSSLESS
+> open tidal://track/1011
+  log open() called with: tidal://track/1011
+  log Track ID: 1011
+  log Resolving stream for track: 1011
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1011 codec=MQA quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.bin urlLen=43
+  open https://cdn.example/1011/a.bin?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  FLAC Decoder: opens https://cdn.example/1011/a.bin (-)
+  log Decoder FLAC Decoder rejected the stream: not for FLAC Decoder — trying next
+  FLAC by type: opens https://cdn.example/1011/a.bin (-)
+  log Decoder FLAC by type rejected the stream: not for FLAC by type — trying next
+  MP4 Demuxer: opens https://cdn.example/1011/a.bin (-)
+  log Decoder MP4 Demuxer rejected the stream: not for MP4 Demuxer — trying next
+  MP4 Stream Demuxer: opens https://cdn.example/1011/a.bin (-)
+  log Decoder MP4 Stream Demuxer rejected the stream: not for MP4 Stream Demuxer — trying next
+  log E No decoder accepted the stream: not for FLAC Decoder
+  ! unsupported format: not for FLAC Decoder
+  asked /v1/tracks/1011
+  asked /v1/tracks/1011/playbackinfopostpaywall HI_RES_LOSSLESS
+> open tidal://track/1012
+  log open() called with: tidal://track/1012
+  log Track ID: 1012
+  log Resolving stream for track: 1012
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1012 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a urlLen=39
+  open https://cdn.example/1012/a?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1012/a (-)
+  log Decoder MP4 Demuxer rejected the stream: not for MP4 Demuxer — trying next
+  MP4 Stream Demuxer: opens https://cdn.example/1012/a (-)
+  log Decoder MP4 Stream Demuxer rejected the stream: not for MP4 Stream Demuxer — trying next
+  FLAC Decoder: opens https://cdn.example/1012/a (-)
+  log Decoder FLAC Decoder rejected the stream: not for FLAC Decoder — trying next
+  log E No decoder accepted the stream: not for MP4 Demuxer
+  ! unsupported format: not for MP4 Demuxer
+  asked /v1/tracks/1012
+  asked /v1/tracks/1012/playbackinfopostpaywall HI_RES_LOSSLESS
+> open tidal://track/1013
+  log open() called with: tidal://track/1013
+  log Track ID: 1013
+  log Resolving stream for track: 1013
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1013 codec=MP4A quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.flac urlLen=44
+  open https://cdn.example/1013/a.flac?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  FLAC Decoder: opens https://cdn.example/1013/a.flac (-)
+  log Decoder FLAC Decoder rejected the stream: not for FLAC Decoder — trying next
+  MP4 Demuxer: opens https://cdn.example/1013/a.flac (-)
+  log Decoder MP4 Demuxer rejected the stream: not for MP4 Demuxer — trying next
+  MP4 Stream Demuxer: opens https://cdn.example/1013/a.flac (-)
+  log Decoder MP4 Stream Demuxer rejected the stream: not for MP4 Stream Demuxer — trying next
+  log E No decoder accepted the stream: not for FLAC Decoder
+  ! unsupported format: not for FLAC Decoder
+  asked /v1/tracks/1013
+  asked /v1/tracks/1013/playbackinfopostpaywall HI_RES_LOSSLESS
+> open tidal://track/1014
+  log open() called with: tidal://track/1014
+  log Track ID: 1014
+  log Resolving stream for track: 1014
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1014 codec=EAC3 quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1014/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1014/a.mp4 (-)
+  log Decoder MP4 Demuxer rejected the stream: not for MP4 Demuxer — trying next
+  MP4 Stream Demuxer: opens https://cdn.example/1014/a.mp4 (-)
+  log Decoder MP4 Stream Demuxer rejected the stream: not for MP4 Stream Demuxer — trying next
+  EAC3 Decoder: opens https://cdn.example/1014/a.mp4 (-)
+  log Decoder EAC3 Decoder rejected the stream: not for EAC3 Decoder — trying next
+  FLAC Decoder: opens https://cdn.example/1014/a.mp4 (-)
+  log Decoder FLAC Decoder rejected the stream: not for FLAC Decoder — trying next
+  log E No decoder accepted the stream: not for MP4 Demuxer
+  ! unsupported format: not for MP4 Demuxer
+  asked /v1/tracks/1014
+  asked /v1/tracks/1014/playbackinfopostpaywall HI_RES_LOSSLESS
+> open tidal://track/1015
+  log open() called with: tidal://track/1015
+  log Track ID: 1015
+  log Resolving stream for track: 1015
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1015 codec=EAC3 quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=d urlLen=43
+  open https://cdn.example/1015/b.c/d?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  EAC3 Decoder: opens https://cdn.example/1015/b.c/d (-)
+  log Decoder EAC3 Decoder rejected the stream: not for EAC3 Decoder — trying next
+  MP4 Demuxer: opens https://cdn.example/1015/b.c/d (-)
+  log Decoder MP4 Demuxer rejected the stream: not for MP4 Demuxer — trying next
+  MP4 Stream Demuxer: opens https://cdn.example/1015/b.c/d (-)
+  log Decoder MP4 Stream Demuxer rejected the stream: not for MP4 Stream Demuxer — trying next
+  FLAC Decoder: opens https://cdn.example/1015/b.c/d (-)
+  log Decoder FLAC Decoder rejected the stream: not for FLAC Decoder — trying next
+  log E No decoder accepted the stream: not for EAC3 Decoder
+  ! unsupported format: not for EAC3 Decoder
+  asked /v1/tracks/1015
+  asked /v1/tracks/1015/playbackinfopostpaywall HI_RES_LOSSLESS
+> open tidal://track/1016
+  log open() called with: tidal://track/1016
+  log Track ID: 1016
+  log Resolving stream for track: 1016
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1016 codec=(nil) quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.x urlLen=41
+  open https://cdn.example/1016/a.x?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1016/a.x (-)
+  log Decoder MP4 Demuxer rejected the stream: not for MP4 Demuxer — trying next
+  MP4 Stream Demuxer: opens https://cdn.example/1016/a.x (-)
+  log Decoder MP4 Stream Demuxer rejected the stream: not for MP4 Stream Demuxer — trying next
+  FLAC Decoder: opens https://cdn.example/1016/a.x (-)
+  log Decoder FLAC Decoder rejected the stream: not for FLAC Decoder — trying next
+  log E No decoder accepted the stream: not for MP4 Demuxer
+  ! unsupported format: not for MP4 Demuxer
+  asked /v1/tracks/1016
+  asked /v1/tracks/1016/playbackinfopostpaywall HI_RES_LOSSLESS
+> open tidal://track/1017
+  log open() called with: tidal://track/1017
+  log Track ID: 1017
+  log Resolving stream for track: 1017
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1017 codec=flac quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a. urlLen=40
+  open https://cdn.example/1017/a.?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1017/a. (-)
+  log Decoder MP4 Demuxer rejected the stream: not for MP4 Demuxer — trying next
+  MP4 Stream Demuxer: opens https://cdn.example/1017/a. (-)
+  log Decoder MP4 Stream Demuxer rejected the stream: not for MP4 Stream Demuxer — trying next
+  FLAC Decoder: opens https://cdn.example/1017/a. (-)
+  log Decoder FLAC Decoder rejected the stream: not for FLAC Decoder — trying next
+  log E No decoder accepted the stream: not for MP4 Demuxer
+  ! unsupported format: not for MP4 Demuxer
+  asked /v1/tracks/1017
+  asked /v1/tracks/1017/playbackinfopostpaywall HI_RES_LOSSLESS
+== a decoder that rejects the stream
+> open tidal://track/1020
+  log open() called with: tidal://track/1020
+  log Track ID: 1020
+  log Resolving stream for track: 1020
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1020 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1020/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1020/a.mp4 (-)
+  log Decoder MP4 Demuxer rejected the stream: the first says no — trying next
+  MP4 Stream Demuxer: opens https://cdn.example/1020/a.mp4 (-)
+  log Decoder opened the stream: MP4 Stream Demuxer
+  log Open timing for track 1020: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Stream Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1020: N ms
+> play to the end
+  heard "taken by the second"
+  the end
+> info
+  length 1.000
+  COMMENT=subsong 0
+  TITLE=T 1020
+  <codec> MP4 Stream Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1020
+  asked /v1/tracks/1020
+  asked /v1/tracks/1020/playbackinfopostpaywall HI_RES_LOSSLESS
+== tags, times and ReplayGain
+> open tidal://track/1030
+  log open() called with: tidal://track/1030
+  log Track ID: 1030
+  log Resolving stream for track: 1030
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1030 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1030/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1030/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1030: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> info
+  length 9.000
+  COMMENT=subsong 0
+  TITLE=First Light (Long Mix)
+  ARTIST=Ada | Béla
+  ALBUM=Lamps
+  TRACKNUMBER=3
+  DISCNUMBER=2
+  TOTALTRACKS=9
+  ISRC=QZAB12400001
+  BPM=124
+  DATE=2024-02-29
+  COPYRIGHT=(P) Invented Records
+  EXPLICIT=1
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1030
+  gain track -6.500 track peak 0.970000 album -5.500 album peak 0.990000
+> info
+  length 9.000
+  COMMENT=subsong 0
+  ALBUM ARTIST=Inner
+  TITLE=First Light (Long Mix)
+  ARTIST=Ada | Béla
+  ALBUM=Lamps
+  TRACKNUMBER=3
+  DISCNUMBER=2
+  TOTALTRACKS=9
+  ISRC=QZAB12400001
+  BPM=124
+  DATE=2024-02-29
+  COPYRIGHT=(P) Invented Records
+  EXPLICIT=1
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1030
+  gain track -6.500 track peak 0.970000 album -5.500 album peak 0.990000
+> info
+  length 9.000
+  COMMENT=subsong 0
+  ALBUM ARTIST=Inner
+  TITLE=First Light (Long Mix)
+  ARTIST=Ada | Béla
+  ALBUM=Lamps
+  TRACKNUMBER=3
+  DISCNUMBER=2
+  TOTALTRACKS=9
+  ISRC=QZAB12400001
+  BPM=124
+  DATE=2024-02-29
+  COPYRIGHT=(P) Invented Records
+  EXPLICIT=1
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1030
+> info
+  length 9.000
+  TITLE=First Light (Long Mix)
+  ARTIST=Ada | Béla
+  ALBUM=Lamps
+  TRACKNUMBER=3
+  DISCNUMBER=2
+  TOTALTRACKS=9
+  ISRC=QZAB12400001
+  BPM=124
+  DATE=2024-02-29
+  COPYRIGHT=(P) Invented Records
+  EXPLICIT=1
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1030
+  gain track -6.500 track peak 0.970000 album -5.500 album peak 0.990000
+> open tidal://track/1031
+  log open() called with: tidal://track/1031
+  log Track ID: 1031
+  log Resolving stream for track: 1031
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1031 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1031/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1031/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1031: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> info
+  length 9.000
+  COMMENT=subsong 0
+  ALBUM ARTIST=Inner
+  TITLE=T
+  ARTIST=Solo
+  DATE=2020-12-31
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1031
+  gain track -3.500 track peak 1.000000 album 2.000
+> open tidal://track/1032
+  log open() called with: tidal://track/1032
+  log Track ID: 1032
+  log Resolving stream for track: 1032
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1032 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1032/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1032/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1032: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> info
+  length 9.000
+  COMMENT=subsong 0
+  TITLE=
+  ALBUM=
+  ALBUM ARTIST=Various
+  BPM=0
+  DATE=1582-10-04
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1032
+  gain track 0.000 album -1.250
+  asked /v1/tracks/1030
+  asked /v1/tracks/1030/playbackinfopostpaywall HI_RES_LOSSLESS
+  asked /v1/tracks/1031
+  asked /v1/tracks/1031/playbackinfopostpaywall HI_RES_LOSSLESS
+  asked /v1/tracks/1032
+  asked /v1/tracks/1032/playbackinfopostpaywall HI_RES_LOSSLESS
+== tags: an album artist from the library
+> open tidal://track/1040?q=HI_RES_LOSSLESS
+  log open() called with: tidal://track/1040?q=HI_RES_LOSSLESS
+  log Track ID: 1040 (pinned HI_RES_LOSSLESS)
+  log Resolving stream for track: 1040
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1040 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1040/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1040/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1040: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> info
+  length 1.000
+  COMMENT=subsong 0
+  TITLE=T 1040
+  ALBUM=A
+  ALBUM ARTIST=Kept
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1040
+> open tidal://track/1040
+  log open() called with: tidal://track/1040
+  log Track ID: 1040
+  log Resolving stream for track: 1040
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1040 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1040/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1040/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1040: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> info
+  length 1.000
+  COMMENT=subsong 0
+  TITLE=T 1040
+  ALBUM=A
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1040
+> info
+  length 1.000
+  COMMENT=subsong 0
+  ALBUM ARTIST=Inner
+  TITLE=T 1040
+  ALBUM=A
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1040
+  asked /v1/tracks/1040
+  asked /v1/tracks/1040/playbackinfopostpaywall HI_RES_LOSSLESS
+== no metadata: the file's own tags
+> open tidal://track/1050
+  log open() called with: tidal://track/1050
+  log Track ID: 1050
+  log Resolving stream for track: 1050
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1050 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1050/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1050/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1050: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1050: N ms
+> play to the end
+  heard "12345678"
+  the end
+> info
+  length 0.000
+  TITLE=from the file
+  COMMENT=subsong 0
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1050
+  asked /v1/tracks/1050
+  asked /v1/tracks/1050/playbackinfopostpaywall HI_RES_LOSSLESS
+== no stream
+> open tidal://track/1060
+  log open() called with: tidal://track/1060
+  log Track ID: 1060
+  log Resolving stream for track: 1060
+  log E Stream resolution failed: Track not found
+  ! bad data: Track not found
+  asked /v1/tracks/1060/playbackinfopostpaywall HI_RES_LOSSLESS
+> open tidal://track/1061?q=LOW
+  log open() called with: tidal://track/1061?q=LOW
+  log Track ID: 1061 (pinned LOW)
+  log Resolving stream for track: 1061
+  log E Stream resolution failed: No stream URL in response at any quality
+  ! bad data: No stream URL in response at any quality
+  asked /v1/tracks/1061/playbackinfopostpaywall LOW
+> open tidal://track/1062?q=LOW
+  log open() called with: tidal://track/1062?q=LOW
+  log Track ID: 1062 (pinned LOW)
+  log Resolving stream for track: 1062
+  log E Stream resolution failed: TIDAL returned a preview clip, not the full track
+  ! bad data: TIDAL returned a preview clip, not the full track
+  asked /v1/tracks/1062/playbackinfopostpaywall LOW
+== the stream's address refuses
+> open tidal://track/1070
+  log open() called with: tidal://track/1070
+  log Track ID: 1070
+  log Resolving stream for track: 1070
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1070 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1070/a.mp4?token=secret
+  log E Failed to open stream file: HTTP 403 Forbidden
+  ! bad data: Failed to open stream: HTTP 403 Forbidden
+> open tidal://track/1070
+  log open() called with: tidal://track/1070
+  log Track ID: 1070
+  log Resolving stream for track: 1070
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1070 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1070/a.mp4?token=secret
+  log E Failed to open stream file: Object not found
+  ! bad data: Failed to open stream: Object not found
+  asked /v1/tracks/1070
+  asked /v1/tracks/1070/playbackinfopostpaywall HI_RES_LOSSLESS
+== small files, empty files and files without a size
+> open tidal://track/1080
+  log open() called with: tidal://track/1080
+  log Track ID: 1080
+  log Resolving stream for track: 1080
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1080 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1080/a.mp4?token=secret
+  log Stream file size: 0 bytes (~0.0 kB)
+  MP4 Demuxer: opens https://cdn.example/1080/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1080: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> open tidal://track/1080
+  log open() called with: tidal://track/1080
+  log Track ID: 1080
+  log Resolving stream for track: 1080
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1080 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1080/a.mp4?token=secret
+  log Stream file size: 1 bytes (~0.0 kB)
+  log E Stream too small (1 bytes) — likely a preview clip, account/track may be restricted
+  MP4 Demuxer: opens https://cdn.example/1080/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1080: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> open tidal://track/1080
+  log open() called with: tidal://track/1080
+  log Track ID: 1080
+  log Resolving stream for track: 1080
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1080 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1080/a.mp4?token=secret
+  log Stream file size: 511999 bytes (~500.0 kB)
+  log E Stream too small (511999 bytes) — likely a preview clip, account/track may be restricted
+  MP4 Demuxer: opens https://cdn.example/1080/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1080: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> open tidal://track/1080
+  log open() called with: tidal://track/1080
+  log Track ID: 1080
+  log Resolving stream for track: 1080
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1080 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1080/a.mp4?token=secret
+  log Stream file size: 512000 bytes (~500.0 kB)
+  MP4 Demuxer: opens https://cdn.example/1080/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1080: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> open tidal://track/1080
+  log open() called with: tidal://track/1080
+  log Track ID: 1080
+  log Resolving stream for track: 1080
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1080 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1080/a.mp4?token=secret
+  log Stream file: size unknown (no Content-Length)
+  MP4 Demuxer: opens https://cdn.example/1080/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1080: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+  asked /v1/tracks/1080
+  asked /v1/tracks/1080/playbackinfopostpaywall HI_RES_LOSSLESS
+== aborted while a stream is looked for
+> open tidal://track/1090
+  log open() called with: tidal://track/1090
+  log Track ID: 1090
+  log Resolving stream for track: 1090
+  ! aborted
+  asked /v1/tracks/1090/playbackinfopostpaywall HI_RES_LOSSLESS
+== aborted while the metadata is on its way
+> open tidal://track/1091
+  log open() called with: tidal://track/1091
+  log Track ID: 1091
+  log Resolving stream for track: 1091
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Metadata fetch aborted
+  log Stream open: track=1091 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1091/a.mp4?token=secret
+  ! aborted
+  asked /v1/tracks/1091
+  asked /v1/tracks/1091/playbackinfopostpaywall HI_RES_LOSSLESS
+== aborted while the file is opened
+> open tidal://track/1092
+  log open() called with: tidal://track/1092
+  log Track ID: 1092
+  log Resolving stream for track: 1092
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1092 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1092/a.mp4?token=secret
+  ! aborted
+> open tidal://track/1092
+  log open() called with: tidal://track/1092
+  log Track ID: 1092
+  log Resolving stream for track: 1092
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1092 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1092/a.mp4?token=secret
+  ! aborted
+  asked /v1/tracks/1092
+  asked /v1/tracks/1092/playbackinfopostpaywall HI_RES_LOSSLESS
+== an answer that never comes
+> open tidal://track/1100
+  log open() called with: tidal://track/1100
+  log Track ID: 1100
+  log Resolving stream for track: 1100
+  log E Stream resolution timed out for track 1100
+  ! bad data: Stream resolution timed out
+> open tidal://track/1101
+  log open() called with: tidal://track/1101
+  log Track ID: 1101
+  log Resolving stream for track: 1101
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Metadata fetch timed out
+  log Stream open: track=1101 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1101/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1101/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1101: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> info
+  length 0.000
+  TITLE=from the file
+  COMMENT=subsong 0
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> HiFi Plus (16-bit/44.1kHz)
+  <TIDAL_TRACK_ID> 1101
+  asked /v1/tracks/1100/playbackinfopostpaywall HI_RES_LOSSLESS
+  asked /v1/tracks/1101
+  asked /v1/tracks/1101/playbackinfopostpaywall HI_RES_LOSSLESS
+== a link that has run out: goes on where it was
+> open tidal://track/1110
+  log open() called with: tidal://track/1110
+  log Track ID: 1110
+  log Resolving stream for track: 1110
+  log Got stream URL, quality: HiFi Plus (16-bit/44.1kHz)
+  log Stream open: track=1110 codec=AAC quality=HiFi Plus (16-bit/44.1kHz) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1110/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1110/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1110: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1110: N ms
+> play 2 s
+  heard "one two three fo"
+  asked /v1/tracks/1110
+  asked /v1/tracks/1110/playbackinfopostpaywall HI_RES_LOSSLESS
+> play to the end
+  heard "ur five "
+  log E Decoder run() exception_io for track 1110: HTTP 403
+  log Trying to re-resolve stream (403 retry)
+  open https://cdn.example/1110/new.mp4?token=secret
+  MP4 Demuxer: opens https://cdn.example/1110/new.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  MP4 Demuxer: initialize 0 flags 4
+  MP4 Demuxer: seek 3.00
+  log Resumed re-resolved stream at 3.0s
+  log Successfully re-resolved stream
+  log 403 retry succeeded, resuming playback
+  heard "six seven eight nine ten"
+  the end
+  asked /v1/tracks/1110/playbackinfopostpaywall HI_RES_LOSSLESS
+== a link that has run out: only once
+> open tidal://track/1111?q=LOW
+  log open() called with: tidal://track/1111?q=LOW
+  log Track ID: 1111 (pinned LOW)
+  log Resolving stream for track: 1111
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1111 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1111/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1111/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1111: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1111: N ms
+> play to the end
+  heard "one two "
+  log E Decoder run() exception_io for track 1111: Forbidden
+  log Trying to re-resolve stream (403 retry)
+  open https://cdn.example/1111/new.mp4?token=secret
+  MP4 Demuxer: opens https://cdn.example/1111/new.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  MP4 Demuxer: initialize 0 flags 4
+  MP4 Demuxer: seek 1.00
+  log Resumed re-resolved stream at 1.0s
+  log Successfully re-resolved stream
+  log 403 retry succeeded, resuming playback
+  heard "three four five "
+  log E Decoder run() exception_io for track 1111: Forbidden
+  log E 403 retry failed
+  ! i/o: Forbidden
+  asked /v1/tracks/1111
+  asked /v1/tracks/1111/playbackinfopostpaywall LOW
+  asked /v1/tracks/1111/playbackinfopostpaywall LOW
+> play to the end
+  log E Decoder run() exception_io for track 1111: Forbidden
+  log E 403 retry failed
+  ! i/o: Forbidden
+== a link that has run out: no new one
+> open tidal://track/1112?q=LOW
+  log open() called with: tidal://track/1112?q=LOW
+  log Track ID: 1112 (pinned LOW)
+  log Resolving stream for track: 1112
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1112 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1112/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1112/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1112: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1112: N ms
+> play to the end
+  heard "one two three fo"
+  log E Decoder run() exception_io for track 1112: status 403
+  log Trying to re-resolve stream (403 retry)
+  log E 403 retry failed
+  ! i/o: status 403
+> open tidal://track/1113?q=LOW
+  log open() called with: tidal://track/1113?q=LOW
+  log Track ID: 1113 (pinned LOW)
+  log Resolving stream for track: 1113
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1113 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1113/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1113/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1113: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1113: N ms
+> play to the end
+  heard "one two three fo"
+  log E Decoder run() exception_io for track 1113: status 403
+  log Trying to re-resolve stream (403 retry)
+  log tryReopen: no direct stream URL (DASH resolution), giving up
+  log E 403 retry failed
+  ! i/o: status 403
+> open tidal://track/1114?q=LOW
+  log open() called with: tidal://track/1114?q=LOW
+  log Track ID: 1114 (pinned LOW)
+  log Resolving stream for track: 1114
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1114 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1114/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1114/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1114: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1114: N ms
+> play to the end
+  heard "one two three fo"
+  log E Decoder run() exception_io for track 1114: status 403
+  log Trying to re-resolve stream (403 retry)
+  open https://cdn.example/1114/new.mp4?token=secret
+  log E tryReopen: failed to open new stream file
+  log E 403 retry failed
+  ! i/o: status 403
+> open tidal://track/1115?q=LOW
+  log open() called with: tidal://track/1115?q=LOW
+  log Track ID: 1115 (pinned LOW)
+  log Resolving stream for track: 1115
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1115 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1115/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1115/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1115: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1115: N ms
+> play to the end
+  heard "one two three fo"
+  log E Decoder run() exception_io for track 1115: status 403
+  log Trying to re-resolve stream (403 retry)
+  open https://cdn.example/1115/new.mp4?token=secret
+  MP4 Demuxer: opens https://cdn.example/1115/new.mp4 (-)
+  log Decoder MP4 Demuxer rejected the stream: no — trying next
+  MP4 Stream Demuxer: opens https://cdn.example/1115/new.mp4 (-)
+  log Decoder MP4 Stream Demuxer rejected the stream: no — trying next
+  FLAC Decoder: opens https://cdn.example/1115/new.mp4 (-)
+  log Decoder FLAC Decoder rejected the stream: no — trying next
+  log E 403 retry failed
+  ! i/o: status 403
+> open tidal://track/1116?q=LOW
+  log open() called with: tidal://track/1116?q=LOW
+  log Track ID: 1116 (pinned LOW)
+  log Resolving stream for track: 1116
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1116 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1116/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1116/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1116: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1116: N ms
+> play to the end
+  heard "one two three fo"
+  log E Decoder run() exception_io for track 1116: status 403
+  log Trying to re-resolve stream (403 retry)
+  open https://cdn.example/1116/new.mp4?token=secret
+  MP4 Demuxer: opens https://cdn.example/1116/new.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  MP4 Demuxer: initialize 0 flags 4
+  log E Re-resolved stream is not seekable; cannot resume mid-track
+  log E 403 retry failed
+  ! i/o: status 403
+  asked /v1/tracks/1112
+  asked /v1/tracks/1112/playbackinfopostpaywall LOW
+  asked /v1/tracks/1112/playbackinfopostpaywall LOW
+  asked /v1/tracks/1113
+  asked /v1/tracks/1113/playbackinfopostpaywall LOW
+  asked /v1/tracks/1113/playbackinfopostpaywall LOW
+  asked /v1/tracks/1114
+  asked /v1/tracks/1114/playbackinfopostpaywall LOW
+  asked /v1/tracks/1114/playbackinfopostpaywall LOW
+  asked /v1/tracks/1115
+  asked /v1/tracks/1115/playbackinfopostpaywall LOW
+  asked /v1/tracks/1115/playbackinfopostpaywall LOW
+  asked /v1/tracks/1116
+  asked /v1/tracks/1116/playbackinfopostpaywall LOW
+  asked /v1/tracks/1116/playbackinfopostpaywall LOW
+== a link that has run out: the new one never comes
+> open tidal://track/1117?q=LOW
+  log open() called with: tidal://track/1117?q=LOW
+  log Track ID: 1117 (pinned LOW)
+  log Resolving stream for track: 1117
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1117 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1117/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1117/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1117: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1117: N ms
+> play to the end
+  heard "one two "
+  log E Decoder run() exception_io for track 1117: 403
+  log Trying to re-resolve stream (403 retry)
+  log E 403 retry failed
+  ! i/o: 403
+  asked /v1/tracks/1117
+  asked /v1/tracks/1117/playbackinfopostpaywall LOW
+  asked /v1/tracks/1117/playbackinfopostpaywall LOW
+== a link that has run out: noticed by a seek
+> open tidal://track/1120?q=LOW
+  log open() called with: tidal://track/1120?q=LOW
+  log Track ID: 1120 (pinned LOW)
+  log Resolving stream for track: 1120
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1120 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1120/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1120/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1120: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1120: N ms
+> play 1 s
+  heard "one two "
+> seek to 4.00
+  MP4 Demuxer: seek 4.00
+  log E Seek failed for track 1120: HTTP 403 Forbidden
+  log Trying to re-resolve stream (403 retry)
+  open https://cdn.example/1120/new.mp4?token=secret
+  MP4 Demuxer: opens https://cdn.example/1120/new.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  MP4 Demuxer: initialize 0 flags 4
+  MP4 Demuxer: seek 4.00
+  log Resumed re-resolved stream at 4.0s
+  log Successfully re-resolved stream
+  log Seek succeeded after re-resolving the stream
+  there
+> play to the end
+  heard "n eight nine ten"
+  the end
+> seek to 1.00
+  MP4 Demuxer: seek 1.00
+  log E Seek failed for track 1120: HTTP 403 Forbidden
+  log E Seek re-resolve failed
+  ! bad data: Stream expired and could not be re-resolved
+> seek to 1.00
+  MP4 Demuxer: seek 1.00
+  log E Seek failed for track 1120: no such place
+  ! i/o: no such place
+> seek to 1.00
+  MP4 Demuxer: seek 1.00
+  ! aborted
+  asked /v1/tracks/1120
+  asked /v1/tracks/1120/playbackinfopostpaywall LOW
+  asked /v1/tracks/1120/playbackinfopostpaywall LOW
+== other errors while playing
+> open tidal://track/1130?q=LOW
+  log open() called with: tidal://track/1130?q=LOW
+  log Track ID: 1130 (pinned LOW)
+  log Resolving stream for track: 1130
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1130 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1130/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1130/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1130: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1130: N ms
+> play to the end
+  heard "one two "
+  log E Decoder run() exception_io for track 1130: the connection broke
+  ! i/o: the connection broke
+> play to the end
+  log E Decoder run() std::exception for track 1130: something else, 403
+  ! other: something else, 403
+> aborted run
+  ! aborted
+  asked /v1/tracks/1130
+  asked /v1/tracks/1130/playbackinfopostpaywall LOW
+== an end that comes too early
+> open tidal://track/1140?q=LOW
+  log open() called with: tidal://track/1140?q=LOW
+  log Track ID: 1140 (pinned LOW)
+  log Resolving stream for track: 1140
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1140 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1140/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1140/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1140: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1140: N ms
+> play to the end
+  heard "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  the end
+> open tidal://track/1141?q=LOW
+  log open() called with: tidal://track/1141?q=LOW
+  log Track ID: 1141 (pinned LOW)
+  log Resolving stream for track: 1141
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1141 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1141/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1141/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1141: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1141: N ms
+> play to the end
+  heard "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  the end
+> open tidal://track/1142?q=LOW
+  log open() called with: tidal://track/1142?q=LOW
+  log Track ID: 1142 (pinned LOW)
+  log Resolving stream for track: 1142
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1142 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1142/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1142/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1142: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1142: N ms
+> play to the end
+  heard "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  the end
+> open tidal://track/1143?q=LOW
+  log open() called with: tidal://track/1143?q=LOW
+  log Track ID: 1143 (pinned LOW)
+  log Resolving stream for track: 1143
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1143 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1143/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1143/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1143: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1143: N ms
+> play to the end
+  heard "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  log E Premature EOF: played 28.0s of 34s declared — track was truncated (preview clip or stream cut off)
+  the end
+> open tidal://track/1144?q=LOW
+  log open() called with: tidal://track/1144?q=LOW
+  log Track ID: 1144 (pinned LOW)
+  log Resolving stream for track: 1144
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1144 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1144/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1144/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1144: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1144: N ms
+> play to the end
+  heard "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  log E Premature EOF: played 28.0s of 40s declared — track was truncated (preview clip or stream cut off)
+  the end
+> open tidal://track/1141?q=LOW
+  log open() called with: tidal://track/1141?q=LOW
+  log Track ID: 1141 (pinned LOW)
+  log Resolving stream for track: 1141
+  log Got stream URL, quality: Normal (96kbps)
+  log Stream open: track=1141 codec=AAC quality=Normal (96kbps) host=cdn.example file=a.mp4 urlLen=43
+  open https://cdn.example/1141/a.mp4?token=secret
+  log Stream file size: 5000000 bytes (~4882.8 kB)
+  MP4 Demuxer: opens https://cdn.example/1141/a.mp4 (-)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1141: N ms total (resolve N, metadata N, stream N [http], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1141: N ms
+> play 1 s
+  heard "aaaaaaaa"
+> seek to 20.00
+  MP4 Demuxer: seek 20.00
+  there
+> play to the end
+  heard "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  log E Premature EOF: played 8.0s of 31s declared — track was truncated (preview clip or stream cut off)
+  the end
+  asked /v1/tracks/1140
+  asked /v1/tracks/1140/playbackinfopostpaywall LOW
+  asked /v1/tracks/1141
+  asked /v1/tracks/1141/playbackinfopostpaywall LOW
+  asked /v1/tracks/1142
+  asked /v1/tracks/1142/playbackinfopostpaywall LOW
+  asked /v1/tracks/1143
+  asked /v1/tracks/1143/playbackinfopostpaywall LOW
+  asked /v1/tracks/1144
+  asked /v1/tracks/1144/playbackinfopostpaywall LOW
+== segments: plays while they download
+> open tidal://track/1200?q=LOSSLESS
+  log open() called with: tidal://track/1200?q=LOSSLESS
+  log Track ID: 1200 (pinned LOSSLESS)
+  log Resolving stream for track: 1200
+  log Got stream URL, quality: Lossless (24-bit/96.0kHz)
+  log Stream open: track=1200 codec=FLAC quality=Lossless (24-bit/96.0kHz) host=? file= urlLen=0
+  FLAC Decoder: opens track.flac (audio/flac)
+  log Decoder opened the progressive stream: FLAC Decoder
+  log Open timing for track 1200: N ms total (resolve N, metadata N, first audio N [progressive])
+  opened
+> start
+  FLAC Decoder: initialize 0 flags 4
+  log Decoder initialize for track 1200: N ms
+> play 1 s
+  heard "frame 1,"
+  asked /v1/tracks/1200
+  asked /v1/tracks/1200/playbackinfopostpaywall LOSSLESS
+  asked https://cdn.example/dash/1200/0.mp4
+  asked https://cdn.example/dash/1200/1.mp4
+  asked https://cdn.example/dash/1200/2.mp4
+  asked https://cdn.example/dash/1200/3.mp4
+> info
+  length 6.000
+  COMMENT=subsong 0
+  TITLE=T 1200
+  <codec> FLAC Decoder
+  <TIDAL_QUALITY> Lossless (24-bit/96.0kHz)
+  <TIDAL_TRACK_ID> 1200
+  gain track -4.500 track peak 1.000000
+  can seek yes, no size
+> play to the end
+  heard "frame 2,frame 3"
+  the end
+> open tidal://track/1200?q=LOSSLESS
+  log open() called with: tidal://track/1200?q=LOSSLESS
+  log Track ID: 1200 (pinned LOSSLESS)
+  log Resolving stream for track: 1200
+  log Got stream URL, quality: Lossless (24-bit/96.0kHz)
+  log Stream open: track=1200 codec=FLAC quality=Lossless (24-bit/96.0kHz) host=? file= urlLen=0
+  log DASH ready: 4 segments → 255 bytes (~0.0 MB)
+  MP4 Demuxer: opens https://cdn.example/dash/1200/0.mp4 (audio/x-flac)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1200: N ms total (resolve N, metadata N, stream N [prefetched], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1200: N ms
+> play to the end
+  heard "frame 1,frame 2,frame 3"
+  the end
+> info
+  length 2.875
+  COMMENT=subsong 0
+  TITLE=T 1200
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> Lossless (24-bit/96.0kHz)
+  <TIDAL_TRACK_ID> 1200
+  gain track -4.500 track peak 1.000000
+== segments: an early seek waits for the rest
+> open tidal://track/1210?q=LOSSLESS
+  log open() called with: tidal://track/1210?q=LOSSLESS
+  log Track ID: 1210 (pinned LOSSLESS)
+  log Resolving stream for track: 1210
+  log Got stream URL, quality: Lossless (24-bit/96.0kHz)
+  log Stream open: track=1210 codec=FLAC quality=Lossless (24-bit/96.0kHz) host=? file= urlLen=0
+  FLAC Decoder: opens track.flac (audio/flac)
+  log Decoder opened the progressive stream: FLAC Decoder
+  log Open timing for track 1210: N ms total (resolve N, metadata N, first audio N [progressive])
+  opened
+> start
+  FLAC Decoder: initialize 0 flags 4
+  log Decoder initialize for track 1210: N ms
+> play 1 s
+  heard "frame 1,"
+> seek to 2.50
+  log Seek to 2.5s before the download finished: waiting for the rest of track 1210
+  MP4 Demuxer: opens https://cdn.example/dash/1210/0.mp4 (audio/x-flac)
+  log Decoder opened the stream: MP4 Demuxer
+  MP4 Demuxer: initialize 0 flags 4
+  MP4 Demuxer: seek 2.50
+  there
+> play 1 s
+  heard "e 3,fram"
+> seek to 0.00
+  MP4 Demuxer: seek 0.00
+  there
+> play to the end
+  heard "frame 1,frame 2,frame 3,frame 4"
+  the end
+  asked /v1/tracks/1210
+  asked /v1/tracks/1210/playbackinfopostpaywall LOSSLESS
+  asked https://cdn.example/dash/1210/0.mp4
+  asked https://cdn.example/dash/1210/1.mp4
+  asked https://cdn.example/dash/1210/2.mp4
+  asked https://cdn.example/dash/1210/3.mp4
+  asked https://cdn.example/dash/1210/4.mp4
+== segments: an early seek that is aborted
+> open tidal://track/1211?q=LOSSLESS
+  log open() called with: tidal://track/1211?q=LOSSLESS
+  log Track ID: 1211 (pinned LOSSLESS)
+  log Resolving stream for track: 1211
+  log Got stream URL, quality: Lossless (24-bit/96.0kHz)
+  log Stream open: track=1211 codec=FLAC quality=Lossless (24-bit/96.0kHz) host=? file= urlLen=0
+  FLAC Decoder: opens track.flac (audio/flac)
+  log Decoder opened the progressive stream: FLAC Decoder
+  log Open timing for track 1211: N ms total (resolve N, metadata N, first audio N [progressive])
+  opened
+> start
+  FLAC Decoder: initialize 0 flags 4
+  log Decoder initialize for track 1211: N ms
+> seek to 2.00
+  log Seek to 2.0s before the download finished: waiting for the rest of track 1211
+  ! aborted
+> play to the end
+  heard "frame 1,frame 2,frame 3,"
+  the end
+  asked /v1/tracks/1211
+  asked /v1/tracks/1211/playbackinfopostpaywall LOSSLESS
+  asked https://cdn.example/dash/1211/0.mp4
+  asked https://cdn.example/dash/1211/1.mp4
+  asked https://cdn.example/dash/1211/2.mp4
+  asked https://cdn.example/dash/1211/3.mp4
+== segments: a download that breaks
+> open tidal://track/1212?q=LOSSLESS
+  log open() called with: tidal://track/1212?q=LOSSLESS
+  log Track ID: 1212 (pinned LOSSLESS)
+  log Resolving stream for track: 1212
+  log Got stream URL, quality: Lossless (24-bit/96.0kHz)
+  log Stream open: track=1212 codec=FLAC quality=Lossless (24-bit/96.0kHz) host=? file= urlLen=0
+  FLAC Decoder: opens track.flac (audio/flac)
+  log Decoder opened the progressive stream: FLAC Decoder
+  log Open timing for track 1212: N ms total (resolve N, metadata N, first audio N [progressive])
+  opened
+> start
+  FLAC Decoder: initialize 0 flags 4
+  log Decoder initialize for track 1212: N ms
+> play 1 s
+  heard "frame 1,"
+> seek to 2.00
+  log Seek to 2.0s before the download finished: waiting for the rest of track 1212
+  ! bad data: DASH segment download failed
+> play to the end
+  log E Decoder run() exception_io for track 1212: Tidal DASH download failed mid-track
+  ! bad data: Tidal DASH download failed mid-track
+> open tidal://track/1213?q=LOSSLESS
+  log open() called with: tidal://track/1213?q=LOSSLESS
+  log Track ID: 1213 (pinned LOSSLESS)
+  log Resolving stream for track: 1213
+  log Got stream URL, quality: Lossless (24-bit/96.0kHz)
+  log Stream open: track=1213 codec=FLAC quality=Lossless (24-bit/96.0kHz) host=? file= urlLen=0
+  FLAC Decoder: opens track.flac (audio/flac)
+  log Decoder FLAC Decoder rejected the progressive stream: Tidal DASH download failed mid-track
+  FLAC by type: opens track.flac (audio/flac)
+  log Decoder FLAC by type rejected the progressive stream: Tidal DASH download failed mid-track
+  log Progressive start unavailable; waiting for the whole track instead
+  ! bad data: DASH segment download failed
+== segments: no decoder starts early
+> open tidal://track/1220?q=LOSSLESS
+  log open() called with: tidal://track/1220?q=LOSSLESS
+  log Track ID: 1220 (pinned LOSSLESS)
+  log Resolving stream for track: 1220
+  log Got stream URL, quality: Lossless (24-bit/96.0kHz)
+  log Stream open: track=1220 codec=FLAC quality=Lossless (24-bit/96.0kHz) host=? file= urlLen=0
+  FLAC Decoder: opens track.flac (audio/flac)
+  log Decoder FLAC Decoder rejected the progressive stream: not a file
+  FLAC by type: opens track.flac (audio/flac)
+  log Decoder FLAC by type rejected the progressive stream: not a file either
+  log Progressive start unavailable; waiting for the whole track instead
+  log DASH ready: 3 segments → 221 bytes (~0.0 MB)
+  MP4 Demuxer: opens https://cdn.example/dash/1220/0.mp4 (audio/x-flac)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1220: N ms total (resolve N, metadata N, stream N [downloaded now], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1220: N ms
+> play to the end
+  heard "frame 1,frame 2"
+  the end
+> info
+  length 1.875
+  COMMENT=subsong 0
+  TITLE=T 1220
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> Lossless (24-bit/96.0kHz)
+  <TIDAL_TRACK_ID> 1220
+  asked /v1/tracks/1220
+  asked /v1/tracks/1220/playbackinfopostpaywall LOSSLESS
+  asked https://cdn.example/dash/1220/0.mp4
+  asked https://cdn.example/dash/1220/1.mp4
+  asked https://cdn.example/dash/1220/2.mp4
+> open tidal://track/1221?q=LOSSLESS
+  log open() called with: tidal://track/1221?q=LOSSLESS
+  log Track ID: 1221 (pinned LOSSLESS)
+  log Resolving stream for track: 1221
+  log Got stream URL, quality: Lossless (24-bit/96.0kHz)
+  log Stream open: track=1221 codec=FLAC quality=Lossless (24-bit/96.0kHz) host=? file= urlLen=0
+  FLAC Decoder: opens track.flac (audio/flac)
+  log Decoder FLAC Decoder rejected the progressive stream: not a file
+  FLAC by type: opens track.flac (audio/flac)
+  log Decoder opened the progressive stream: FLAC by type
+  log Open timing for track 1221: N ms total (resolve N, metadata N, first audio N [progressive])
+  opened
+> start
+  FLAC by type: initialize 0 flags 4
+  log Decoder initialize for track 1221: N ms
+> play to the end
+  heard "frame 1,frame 2"
+  the end
+> info
+  length 6.000
+  COMMENT=subsong 0
+  TITLE=T 1221
+  <codec> FLAC by type
+  <TIDAL_QUALITY> Lossless (24-bit/96.0kHz)
+  <TIDAL_TRACK_ID> 1221
+  asked /v1/tracks/1221
+  asked /v1/tracks/1221/playbackinfopostpaywall LOSSLESS
+  asked https://cdn.example/dash/1221/0.mp4
+  asked https://cdn.example/dash/1221/1.mp4
+  asked https://cdn.example/dash/1221/2.mp4
+== segments: other codecs wait for all of them
+> open tidal://track/1230?q=HIGH
+  log open() called with: tidal://track/1230?q=HIGH
+  log Track ID: 1230 (pinned HIGH)
+  log Resolving stream for track: 1230
+  log Got stream URL, quality: High (320kbps)
+  log Stream open: track=1230 codec=MP4A quality=High (320kbps) host=? file= urlLen=0
+  log DASH ready: 3 segments → 20 bytes (~0.0 MB)
+  MP4 Demuxer: opens https://cdn.example/dash/1230/0.mp4 (audio/mp4)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1230: N ms total (resolve N, metadata N, stream N [downloaded now], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1230: N ms
+> play to the end
+  heard "init.aac one,aac two"
+  the end
+> info
+  length 2.000
+  COMMENT=subsong 0
+  TITLE=T 1230
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> High (320kbps)
+  <TIDAL_TRACK_ID> 1230
+  asked /v1/tracks/1230
+  asked /v1/tracks/1230/playbackinfopostpaywall HIGH
+  asked https://cdn.example/dash/1230/0.mp4
+  asked https://cdn.example/dash/1230/1.mp4
+  asked https://cdn.example/dash/1230/2.mp4
+> open tidal://track/1231?q=HIGH
+  log open() called with: tidal://track/1231?q=HIGH
+  log Track ID: 1231 (pinned HIGH)
+  log Resolving stream for track: 1231
+  log Got stream URL, quality: High (320kbps)
+  log Stream open: track=1231 codec=EAC3 quality=High (320kbps) host=? file= urlLen=0
+  log DASH ready: 3 segments → 20 bytes (~0.0 MB)
+  MP4 Demuxer: opens https://cdn.example/dash/1231/0.mp4 (audio/eac3)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1231: N ms total (resolve N, metadata N, stream N [downloaded now], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1231: N ms
+> play to the end
+  heard "init.eac one,eac two"
+  the end
+> info
+  length 2.000
+  COMMENT=subsong 0
+  TITLE=T 1231
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> High (320kbps)
+  <TIDAL_TRACK_ID> 1231
+  asked /v1/tracks/1231
+  asked /v1/tracks/1231/playbackinfopostpaywall HIGH
+  asked https://cdn.example/dash/1231/0.mp4
+  asked https://cdn.example/dash/1231/1.mp4
+  asked https://cdn.example/dash/1231/2.mp4
+> open tidal://track/1232?q=HIGH
+  log open() called with: tidal://track/1232?q=HIGH
+  log Track ID: 1232 (pinned HIGH)
+  log Resolving stream for track: 1232
+  log Got stream URL, quality: High (320kbps)
+  log Stream open: track=1232 codec=MP4A quality=High (320kbps) host=? file= urlLen=0
+  ! bad data: DASH segment download failed
+== segments: aborted
+> open tidal://track/1240?q=HIGH
+  log open() called with: tidal://track/1240?q=HIGH
+  log Track ID: 1240 (pinned HIGH)
+  log Resolving stream for track: 1240
+  log Got stream URL, quality: High (320kbps)
+  log Stream open: track=1240 codec=MP4A quality=High (320kbps) host=? file= urlLen=0
+  ! aborted
+> open tidal://track/1241?q=LOSSLESS
+  log open() called with: tidal://track/1241?q=LOSSLESS
+  log Track ID: 1241 (pinned LOSSLESS)
+  log Resolving stream for track: 1241
+  log Got stream URL, quality: Lossless (24-bit/96.0kHz)
+  log Stream open: track=1241 codec=FLAC quality=Lossless (24-bit/96.0kHz) host=? file= urlLen=0
+  FLAC Decoder: opens track.flac (audio/flac)
+  ! aborted
+== segments: switched off
+> open tidal://track/1250?q=LOSSLESS
+  log open() called with: tidal://track/1250?q=LOSSLESS
+  log Track ID: 1250 (pinned LOSSLESS)
+  log Resolving stream for track: 1250
+  log E Stream resolution failed: Track not found
+  ! bad data: Track not found
+  asked /v1/tracks/1250/playbackinfopostpaywall HIGH
+  asked /v1/tracks/1250/playbackinfopostpaywall LOSSLESS
+> started tidal://track/1250
+  log Prefetch: track started, looking up the next one
+  log Prefetch skipped: DASH disabled
+== one track after another without a gap
+> open tidal://track/1300
+  log open() called with: tidal://track/1300
+  log Track ID: 1300
+  log Resolving stream for track: 1300
+  log Got stream URL, quality: HiFi Plus (24-bit/96.0kHz)
+  log Stream open: track=1300 codec=FLAC quality=HiFi Plus (24-bit/96.0kHz) host=? file= urlLen=0
+  FLAC Decoder: opens track.flac (audio/flac)
+  log Decoder opened the progressive stream: FLAC Decoder
+  log Open timing for track 1300: N ms total (resolve N, metadata N, first audio N [progressive])
+  opened
+> start
+  FLAC Decoder: initialize 0 flags 4
+  log Decoder initialize for track 1300: N ms
+> started tidal://track/1300
+  log Prefetch: track started, looking up the next one
+  asked /v1/tracks/1300
+  asked /v1/tracks/1300/playbackinfopostpaywall HI_RES_LOSSLESS
+  asked /v1/tracks/1301
+  asked /v1/tracks/1301/playbackinfopostpaywall LOSSLESS
+  asked https://cdn.example/dash/1300/0.mp4
+  asked https://cdn.example/dash/1300/1.mp4
+  asked https://cdn.example/dash/1300/2.mp4
+  asked https://cdn.example/dash/1301/0.mp4
+  asked https://cdn.example/dash/1301/1.mp4
+  asked https://cdn.example/dash/1301/2.mp4
+  log Prefetching next track 1301 at LOSSLESS (requested LOSSLESS, 3 segments)
+> play to the end
+  heard "the first track "
+  the end
+> open tidal://track/1301?q=LOSSLESS
+  log open() called with: tidal://track/1301?q=LOSSLESS
+  log Track ID: 1301 (pinned LOSSLESS)
+  log Resolving stream for track: 1301
+  log Got stream URL, quality: Lossless (24-bit/96.0kHz)
+  log Stream open: track=1301 codec=FLAC quality=Lossless (24-bit/96.0kHz) host=? file= urlLen=0
+  log DASH ready: 3 segments → 224 bytes (~0.0 MB)
+  MP4 Demuxer: opens https://cdn.example/dash/1301/0.mp4 (audio/x-flac)
+  log Decoder opened the stream: MP4 Demuxer
+  log Open timing for track 1301: N ms total (resolve N, metadata N, stream N [prefetched], decoder N)
+  log Stream opened successfully
+  opened
+> start
+  MP4 Demuxer: initialize 0 flags 4
+  log Decoder initialize for track 1301: N ms
+> play to the end
+  heard "runs into the next"
+  the end
+> info
+  length 2.250
+  COMMENT=subsong 0
+  TITLE=T 1301
+  <codec> MP4 Demuxer
+  <TIDAL_QUALITY> Lossless (24-bit/96.0kHz)
+  <TIDAL_TRACK_ID> 1301
+> seek to 1.00
+  MP4 Demuxer: seek 1.00
+  there
+> play to the end
+  heard "o the next"
+  the end
+== which track comes next
+> started tidal://track/1310
+  log Prefetch: track started, looking up the next one
+  asked /v1/tracks/1312
+  asked /v1/tracks/1312/playbackinfopostpaywall LOW
+  asked https://cdn.example/dash/1312/0.mp4
+  asked https://cdn.example/dash/1312/1.mp4
+  asked https://cdn.example/dash/1312/2.mp4
+  log Prefetching next track 1312 at LOW (requested LOW, 3 segments)
+> started tidal://track/1310
+  log Prefetch: track started, looking up the next one
+  asked /v1/tracks/1311
+  asked /v1/tracks/1311/playbackinfopostpaywall LOW
+  asked https://cdn.example/dash/1311/0.mp4
+  asked https://cdn.example/dash/1311/1.mp4
+  asked https://cdn.example/dash/1311/2.mp4
+  log Prefetching next track 1311 at LOW (requested LOW, 3 segments)
+== no next track
+> nothing plays
+> started tidal://track/1320
+  log Prefetch: track started, looking up the next one
+  log Prefetch skipped: no playing playlist
+> a playlist that is gone
+> started tidal://track/1320
+  log Prefetch: track started, looking up the next one
+  log Prefetch skipped: no playing playlist
+> not in the playlist
+> started tidal://track/1320
+  log Prefetch: track started, looking up the next one
+  log Prefetch skipped: playing track not found in the playing playlist
+> the last one
+> started tidal://track/1320
+  log Prefetch: track started, looking up the next one
+  log Prefetch skipped: playing track is the last in its playlist
+> a file
+> started tidal://track/1320
+  log Prefetch: track started, looking up the next one
+  log Prefetch skipped: next track is not a Tidal track
+> an album
+> started tidal://track/1320
+  log Prefetch: track started, looking up the next one
+  log Prefetch skipped: next track is not a Tidal track
+> foobar2000 refuses
+> started tidal://track/1320
+  log Prefetch: track started, looking up the next one
+  log Prefetch skipped: no playlists now
+== a next track that can't be fetched ahead
+> started tidal://track/1330
+  log Prefetch: track started, looking up the next one
+  asked /v1/tracks/1331/playbackinfopostpaywall LOW
+  log Prefetch of next track 1331 failed: Track not found
+> started tidal://track/1330
+  log Prefetch: track started, looking up the next one
+  asked /v1/tracks/1332
+  asked /v1/tracks/1332/playbackinfopostpaywall LOW
+== a jump past the next track gives up its download
+> started tidal://track/1340
+  log Prefetch: track started, looking up the next one
+  asked /v1/tracks/1341
+  asked /v1/tracks/1341/playbackinfopostpaywall LOSSLESS
+  asked https://cdn.example/dash/1341/0.mp4
+  asked https://cdn.example/dash/1341/1.mp4
+  asked https://cdn.example/dash/1341/2.mp4
+  log Prefetching next track 1341 at LOSSLESS (requested LOSSLESS, 3 segments)
+> open tidal://track/1342?q=LOSSLESS
+  log open() called with: tidal://track/1342?q=LOSSLESS
+  log Track ID: 1342 (pinned LOSSLESS)
+  log Resolving stream for track: 1342
+  log Got stream URL, quality: Lossless (24-bit/96.0kHz)
+  log Stream open: track=1342 codec=FLAC quality=Lossless (24-bit/96.0kHz) host=? file= urlLen=0
+  log Cancelled 1 stale prefetch(es) for a cold track open
+  FLAC Decoder: opens track.flac (audio/flac)
+  log Decoder opened the progressive stream: FLAC Decoder
+  log Open timing for track 1342: N ms total (resolve N, metadata N, first audio N [progressive])
+  opened
+> start
+  FLAC Decoder: initialize 0 flags 4
+  log Decoder initialize for track 1342: N ms
+> play to the end
+  heard "ccccccccdddddddd"
+  the end
+> info
+  length 2.000
+  COMMENT=subsong 0
+  TITLE=T 1342
+  <codec> FLAC Decoder
+  <TIDAL_QUALITY> Lossless (24-bit/96.0kHz)
+  <TIDAL_TRACK_ID> 1342
+  asked /v1/tracks/1342
+  asked /v1/tracks/1342/playbackinfopostpaywall LOSSLESS
+  asked https://cdn.example/dash/1342/0.mp4
+  asked https://cdn.example/dash/1342/1.mp4
+  asked https://cdn.example/dash/1342/2.mp4
+> open tidal://track/1341?q=LOSSLESS
+  log open() called with: tidal://track/1341?q=LOSSLESS
+  log Track ID: 1341 (pinned LOSSLESS)
+  log Resolving stream for track: 1341
+  log Got stream URL, quality: Lossless (24-bit/96.0kHz)
+  log Stream open: track=1341 codec=FLAC quality=Lossless (24-bit/96.0kHz) host=? file= urlLen=0
+  FLAC Decoder: opens track.flac (audio/flac)
+  log Decoder opened the progressive stream: FLAC Decoder
+  log Open timing for track 1341: N ms total (resolve N, metadata N, first audio N [progressive])
+  opened
+> start
+  FLAC Decoder: initialize 0 flags 4
+  log Decoder initialize for track 1341: N ms
+> play to the end
+  heard "aaaaaaaabbbbbbbb"
+  the end
+> info
+  length 2.000
+  COMMENT=subsong 0
+  TITLE=T 1341
+  <codec> FLAC Decoder
+  <TIDAL_QUALITY> Lossless (24-bit/96.0kHz)
+  <TIDAL_TRACK_ID> 1341
+  asked https://cdn.example/dash/1341/0.mp4
+  asked https://cdn.example/dash/1341/1.mp4
+  asked https://cdn.example/dash/1341/2.mp4
+== info of an entry
+> read info of tidal://track/1400
+  log TidalInfoReader::open called with: tidal://track/1400
+  log TidalInfoReader: track ID = 1400
+  log TidalInfoReader: got metadata - title=First Light, artist=Ada
+  log TidalInfoReader::get_info called, trackID=1400, hasTrackInfo=yes
+  log TidalInfoReader: set TITLE=First Light (Long Mix)
+  log TidalInfoReader: set ARTIST=Ada; Béla
+  length 245.000
+  TITLE=First Light (Long Mix)
+  ARTIST=Ada | Béla
+  ALBUM=Lamps
+  TRACKNUMBER=3
+  DISCNUMBER=2
+  TOTALTRACKS=9
+  ISRC=QZAB12400001
+  BPM=124
+  DATE=2024-02-29
+  COPYRIGHT=(P) Invented Records
+  EXPLICIT=1
+  <TIDAL_TRACK_ID> 1400
+  gain track -7.250 track peak 0.910000
+  subsongs 1, the first 0, no size or time
+  asked /v1/tracks/1400
+> read info of https://tidal.com/browse/track/1400
+  log TidalInfoReader::open called with: https://tidal.com/browse/track/1400
+  log TidalInfoReader: track ID = 1400
+  log TidalInfoReader: got metadata - title=First Light, artist=Ada
+  log TidalInfoReader::get_info called, trackID=1400, hasTrackInfo=yes
+  log TidalInfoReader: set TITLE=First Light (Long Mix)
+  log TidalInfoReader: set ARTIST=Ada; Béla
+  length 245.000
+  TITLE=First Light (Long Mix)
+  ARTIST=Ada | Béla
+  ALBUM=Lamps
+  TRACKNUMBER=3
+  DISCNUMBER=2
+  TOTALTRACKS=9
+  ISRC=QZAB12400001
+  BPM=124
+  DATE=2024-02-29
+  COPYRIGHT=(P) Invented Records
+  EXPLICIT=1
+  <TIDAL_TRACK_ID> 1400
+  gain track -7.250 track peak 0.910000
+> read info of tidal://track/1401
+  log TidalInfoReader::open called with: tidal://track/1401
+  log TidalInfoReader: track ID = 1401
+  log TidalInfoReader: got metadata - title=Only, artist=One
+  log TidalInfoReader::get_info called, trackID=1401, hasTrackInfo=yes
+  log TidalInfoReader: set TITLE=Only
+  log TidalInfoReader: set ARTIST=One
+  length 0.000
+  TITLE=Only
+  ARTIST=One
+  <TIDAL_TRACK_ID> 1401
+> read info of tidal://album/4
+  log TidalInfoReader::open called with: tidal://album/4
+  log TidalInfoReader: URL parsing failed or not a track
+  log TidalInfoReader::get_info called, trackID=, hasTrackInfo=no
+  log TidalInfoReader: no track info, using fallback
+  length 0.000
+  TITLE=Unknown Tidal Track
+  ARTIST=Tidal
+> read info of nonsense
+  log TidalInfoReader::open called with: nonsense
+  log TidalInfoReader: URL parsing failed or not a track
+  log TidalInfoReader::get_info called, trackID=, hasTrackInfo=no
+  log TidalInfoReader: no track info, using fallback
+  length 0.000
+  TITLE=Unknown Tidal Track
+  ARTIST=Tidal
+  asked /v1/tracks/1401
+== info of an entry: none to be had
+> read info of tidal://track/1410
+  log TidalInfoReader::open called with: tidal://track/1410
+  log TidalInfoReader: track ID = 1410
+  log E TidalInfoReader: metadata fetch failed: Track not found
+  ! bad data: Tidal metadata unavailable: Track not found
+> read info of tidal://track/1411
+  log TidalInfoReader::open called with: tidal://track/1411
+  log TidalInfoReader: track ID = 1411
+  log TidalInfoReader: no metadata and no error
+  log TidalInfoReader::get_info called, trackID=1411, hasTrackInfo=no
+  log TidalInfoReader: no track info, using fallback
+  length 0.000
+  TITLE=Tidal Track 1411
+  ARTIST=Tidal
+  <TIDAL_TRACK_ID> 1411
+  asked /v1/tracks/1410
+  asked /v1/tracks/1411
+> read info of tidal://track/1412
+  log TidalInfoReader::open called with: tidal://track/1412
+  log TidalInfoReader: track ID = 1412
+  log TidalInfoReader: aborted while fetching metadata
+  ! aborted
+> read info of tidal://track/1413
+  log TidalInfoReader::open called with: tidal://track/1413
+  log TidalInfoReader: track ID = 1413
+  log E TidalInfoReader: metadata fetch timed out for track 1413
+  ! bad data: Tidal metadata fetch timed out
+  asked /v1/tracks/1412
+  asked /v1/tracks/1413
+== info read again: the album is asked for its artist
+> read info of tidal://track/1420
+  log TidalInfoReader::open called with: tidal://track/1420
+  log TidalInfoReader: track ID = 1420
+  log TidalInfoReader: got metadata - title=T 1420, artist=(nil)
+  log TidalInfoReader::get_info called, trackID=1420, hasTrackInfo=yes
+  log TidalInfoReader: set TITLE=T 1420
+  length 1.000
+  TITLE=T 1420
+  ALBUM=A
+  ALBUM ARTIST=The Lamplighters
+  <TIDAL_TRACK_ID> 1420
+  asked /v1/albums/71420
+  asked /v1/tracks/1420
+> read info of tidal://track/1420
+  log TidalInfoReader::open called with: tidal://track/1420
+  log TidalInfoReader: track ID = 1420
+  log TidalInfoReader: got metadata - title=T 1420, artist=(nil)
+  log TidalInfoReader::get_info called, trackID=1420, hasTrackInfo=yes
+  log TidalInfoReader: set TITLE=T 1420
+  length 1.000
+  TITLE=T 1420
+  ALBUM=A
+  ALBUM ARTIST=The Lamplighters
+  <TIDAL_TRACK_ID> 1420
+> read info of tidal://track/1421
+  log TidalInfoReader::open called with: tidal://track/1421
+  log TidalInfoReader: track ID = 1421
+  log TidalInfoReader: got metadata - title=T 1421, artist=(nil)
+  log TidalInfoReader::get_info called, trackID=1421, hasTrackInfo=yes
+  log TidalInfoReader: set TITLE=T 1421
+  length 1.000
+  TITLE=T 1421
+  ALBUM=A
+  ALBUM ARTIST=Stored
+  <TIDAL_TRACK_ID> 1421
+  asked /v1/albums/71421
+  asked /v1/tracks/1421
+> read info of tidal://track/1422
+  log TidalInfoReader::open called with: tidal://track/1422
+  log TidalInfoReader: track ID = 1422
+  log TidalInfoReader: got metadata - title=T, artist=(nil)
+  log TidalInfoReader::get_info called, trackID=1422, hasTrackInfo=yes
+  log TidalInfoReader: set TITLE=T
+  length 1.000
+  TITLE=T
+  ALBUM=A
+  ALBUM ARTIST=Named
+  <TIDAL_TRACK_ID> 1422
+> read info of tidal://track/1423
+  log TidalInfoReader::open called with: tidal://track/1423
+  log TidalInfoReader: track ID = 1423
+  log TidalInfoReader: got metadata - title=T, artist=(nil)
+  log TidalInfoReader::get_info called, trackID=1423, hasTrackInfo=yes
+  log TidalInfoReader: set TITLE=T
+  length 1.000
+  TITLE=T
+  ALBUM ARTIST=Stored
+  <TIDAL_TRACK_ID> 1423
+  asked /v1/tracks/1422
+  asked /v1/tracks/1423
+== info read again: the album's answer is late
+> read info of tidal://track/1430
+  log TidalInfoReader::open called with: tidal://track/1430
+  log TidalInfoReader: track ID = 1430
+  log TidalInfoReader: got metadata - title=T 1430, artist=(nil)
+  log TidalInfoReader::get_info called, trackID=1430, hasTrackInfo=yes
+  ! aborted
+> read info of tidal://track/1430
+  log TidalInfoReader::open called with: tidal://track/1430
+  log TidalInfoReader: track ID = 1430
+  log TidalInfoReader: got metadata - title=T 1430, artist=(nil)
+  log TidalInfoReader::get_info called, trackID=1430, hasTrackInfo=yes
+  log TidalInfoReader: album artist lookup timed out
+  log TidalInfoReader: set TITLE=T 1430
+  length 1.000
+  TITLE=T 1430
+  ALBUM=A
+  <TIDAL_TRACK_ID> 1430
+  asked /v1/albums/71430
+  asked /v1/tracks/1430
+== covers
+> cover of tidal://track/1500
+  log AlbumArtExtractor::open: tidal://track/1500
+  log AlbumArtExtractor::open: creating instance for track 1500
+  log TidalAlbumArtExtractor: fetching art for track 1500
+  log TidalAlbumArtExtractor: downloading from https://resources.tidal.com/images/ab12/cd34/1500/640x640.jpg
+  log TidalAlbumArtExtractor: got image data, 9 bytes
+  cover "a picture"
+  ! no art
+  asked /v1/tracks/1500
+  asked https://resources.tidal.com/images/ab12/cd34/1500/640x640.jpg
+> cover of tidal://track/1500?q=LOW
+  log AlbumArtExtractor::open: tidal://track/1500?q=LOW
+  log AlbumArtExtractor::open: creating instance for track 1500
+  log TidalAlbumArtExtractor: fetching art for track 1500
+  log TidalAlbumArtExtractor: raw-data cache hit for cover ab12-cd34-1500
+  cover "a picture"
+  ! no art
+> cover of tidal://album/4
+  log AlbumArtExtractor::open: tidal://album/4
+  log AlbumArtExtractor::open: not a track URL, skipping
+  ! no art
+> cover of nonsense
+  log AlbumArtExtractor::open: nonsense
+  log AlbumArtExtractor::open: not a track URL, skipping
+  ! no art
+> cover of tidal://track/1501
+  log AlbumArtExtractor::open: tidal://track/1501
+  log AlbumArtExtractor::open: creating instance for track 1501
+  log TidalAlbumArtExtractor: fetching art for track 1501
+  log TidalAlbumArtExtractor: metadata fetch failed
+  ! no art
+  asked /v1/tracks/1501
+> cover of tidal://track/1502
+  log AlbumArtExtractor::open: tidal://track/1502
+  log AlbumArtExtractor::open: creating instance for track 1502
+  log TidalAlbumArtExtractor: fetching art for track 1502
+  log TidalAlbumArtExtractor: metadata fetch failed
+  ! no art
+  asked /v1/tracks/1502
+> cover of tidal://track/1503
+  log AlbumArtExtractor::open: tidal://track/1503
+  log AlbumArtExtractor::open: creating instance for track 1503
+  log TidalAlbumArtExtractor: fetching art for track 1503
+  log TidalAlbumArtExtractor: no coverID in track metadata
+  ! no art
+  asked /v1/tracks/1503
+> cover of tidal://track/1504
+  log AlbumArtExtractor::open: tidal://track/1504
+  log AlbumArtExtractor::open: creating instance for track 1504
+  log TidalAlbumArtExtractor: fetching art for track 1504
+  log TidalAlbumArtExtractor: downloading from https://resources.tidal.com/images/ab12/cd34/1504/640x640.jpg
+  log TidalAlbumArtExtractor: download failed or empty response
+  ! no art
+  asked /v1/tracks/1504
+  asked https://resources.tidal.com/images/ab12/cd34/1504/640x640.jpg
+> cover of tidal://track/1504
+  log AlbumArtExtractor::open: tidal://track/1504
+  log AlbumArtExtractor::open: creating instance for track 1504
+  log TidalAlbumArtExtractor: fetching art for track 1504
+  log TidalAlbumArtExtractor: downloading from https://resources.tidal.com/images/ab12/cd34/1504/640x640.jpg
+  log TidalAlbumArtExtractor: download failed or empty response
+  ! no art
+  asked https://resources.tidal.com/images/ab12/cd34/1504/640x640.jpg
+> cover of tidal://track/1504
+  log AlbumArtExtractor::open: tidal://track/1504
+  log AlbumArtExtractor::open: creating instance for track 1504
+  log TidalAlbumArtExtractor: fetching art for track 1504
+  log TidalAlbumArtExtractor: downloading from https://resources.tidal.com/images/ab12/cd34/1504/640x640.jpg
+  log TidalAlbumArtExtractor: download failed or empty response
+  ! no art
+  asked https://resources.tidal.com/images/ab12/cd34/1504/640x640.jpg
+> cover of tidal://track/1504
+  log AlbumArtExtractor::open: tidal://track/1504
+  log AlbumArtExtractor::open: creating instance for track 1504
+  log TidalAlbumArtExtractor: fetching art for track 1504
+  log TidalAlbumArtExtractor: downloading from https://resources.tidal.com/images/ab12/cd34/1504/640x640.jpg
+  log TidalAlbumArtExtractor: got image data, 7 bytes
+  cover "at last"
+  ! no art
+  asked https://resources.tidal.com/images/ab12/cd34/1504/640x640.jpg
+== covers: aborted, or never there
+> cover of tidal://track/1510
+  log AlbumArtExtractor::open: tidal://track/1510
+  log AlbumArtExtractor::open: creating instance for track 1510
+  log TidalAlbumArtExtractor: fetching art for track 1510
+  log TidalAlbumArtExtractor: downloading from https://resources.tidal.com/images/ab12/cd34/1510/640x640.jpg
+  log TidalAlbumArtExtractor: aborted during download
+  ! aborted
+  asked /v1/tracks/1510
+  asked https://resources.tidal.com/images/ab12/cd34/1510/640x640.jpg
+> cover of tidal://track/1511
+  log AlbumArtExtractor::open: tidal://track/1511
+  log AlbumArtExtractor::open: creating instance for track 1511
+  log TidalAlbumArtExtractor: fetching art for track 1511
+  log TidalAlbumArtExtractor: aborted during metadata fetch
+  ! aborted
+  asked /v1/tracks/1511
+> cover of tidal://track/1512
+  log AlbumArtExtractor::open: tidal://track/1512
+  log AlbumArtExtractor::open: creating instance for track 1512
+  log TidalAlbumArtExtractor: fetching art for track 1512
+  log TidalAlbumArtExtractor: downloading from https://resources.tidal.com/images/ab12/cd34/1512/640x640.jpg
+  log TidalAlbumArtExtractor: download timed out
+  ! no art
+  asked /v1/tracks/1512
+  asked https://resources.tidal.com/images/ab12/cd34/1512/640x640.jpg
+> cover of tidal://track/1513
+  log AlbumArtExtractor::open: tidal://track/1513
+  log AlbumArtExtractor::open: creating instance for track 1513
+  log TidalAlbumArtExtractor: fetching art for track 1513
+  log TidalAlbumArtExtractor: metadata fetch timed out
+  ! no art
+  asked /v1/tracks/1513
+== ReplayGain taken from the library
+  hint for tidal://track/1600, fresh, size 77
+    length 0.000
+    TITLE=Loud
+  hints done
+  changed 1
+  changed 0
+== source: what it is
+  2C702F34-34C1-4E83-8391-435BC7E8F823 TIDAL, can 9, kinds 15
+  context 00, waits 400 0 0
+  state 0 ""
+  signed out: state 1 ""
+> search lamp
+  returned
+  done 4 ""
+  preferences A1B2C3D4-E5F6-7890-ABCD-EF1234567890
+== source: a search that is cancelled
+> search lamp
+  returned
+  done 1 ""
+  asked /v1/search
+== source: search
+> search lamp
+  returned
+  page of track, total 120
+    track 1700 flags 1 at tidal://track/1700#0 | Row (Mix) | Cy | Rows · 2021 | QZAB12400002 | HI-RES |  | https://resources.tidal.com/images/aa/bb/320x320.jpg | 61.0
+    track 1701 flags 2 at tidal://track/1701#0 | Not here |  |  |  |  |  |  | 5.0
+  done 0 ""
+  asked /v1/search
+> search lamp
+  returned
+  page of album, total 1
+    album 71700 flags 0 at #0 | Rows | Cy | 2021 · 2 tracks |  |  |  |  | 0.0
+  done 0 ""
+  asked /v1/search
+> search lamp
+  returned
+  page of artist, total unknown
+    artist 8 flags 0 at #0 | Cy |  |  |  |  |  |  | 0.0
+  done 0 ""
+  asked /v1/search
+> search lamp
+  returned
+  page of playlist, total unknown
+  done 0 ""
+  asked /v1/search
+> search lamp
+  returned
+  page of artist, total unknown
+    artist 8 flags 0 at #0 | Cy |  |  |  |  |  |  | 0.0
+  log E TIDAL source: on_page failed: the list is gone
+  done 0 ""
+  asked /v1/search
+> search what is no UTF-8
+  returned
+  page of track, total unknown
+  page of album, total unknown
+  page of artist, total unknown
+  page of playlist, total unknown
+  done 0 ""
+> search gone
+  returned
+  log TIDAL search failed: Track not found
+  done 2 ""
+  asked /v1/search
+== source: resolve
+> resolve track 1700 track 1701 track 1700 track 1799
+  log Resolve: 4 ref(s) -> 4 track(s), 0 failed
+  returned
+  hint for tidal://track/1700, fresh, no size
+    length 61.000
+    TITLE=Row (Mix)
+    ARTIST=Cy
+    ALBUM=Rows
+    ALBUM ARTIST=Cy
+    ISRC=QZAB12400002
+    DATE=2021-05-06
+    EXPLICIT=1
+    <TIDAL_TRACK_ID> 1700
+    gain track -3.000 track peak 1.000000
+  hints done
+  resolved 0 "" tidal://track/1700 tidal://track/1701 tidal://track/1700 tidal://track/1799
+  reads the info of tidal://track/1799, type 0 flags 19
+> resolve album 71710
+  returned
+  hint for tidal://track/1710, fresh, no size
+    length 3.000
+    TITLE=One
+    ALBUM=Pair
+    ALBUM ARTIST=Dee
+    TRACKNUMBER=1
+    <TIDAL_TRACK_ID> 1710
+  hint for tidal://track/1711, fresh, no size
+    length 4.000
+    TITLE=Two
+    ALBUM=Pair
+    ALBUM ARTIST=Dee
+    TRACKNUMBER=2
+    <TIDAL_TRACK_ID> 1711
+  hints done
+  resolved 0 "" tidal://track/1710 tidal://track/1711
+  asked /v1/albums/71710
+  asked /v1/albums/71710/tracks
+> resolve album 71711
+  returned
+  log TIDAL resolve failed: Track not found
+  resolved 2 ""
+> resolve
+  returned
+  resolved 0 ""
+> resolve track 1700
+  log Resolve: 1 ref(s) -> 1 track(s), 0 failed
+  returned
+  resolved 1 ""
+> resolve track 1700
+  log Resolve: 1 ref(s) -> 1 track(s), 0 failed
+  returned
+  resolved 2 ""
+== source: what stands beside a track
+  v2
+  tidal://track/1700 0: yes mix radio:track:1700
+  tidal://track/1700 1: yes album 71700
+  tidal://track/1700 2: yes artist 8
+  tidal://track/1700 9: no query -
+  tidal://track/1799 0: yes mix radio:track:1799
+  tidal://track/1799 1: yes album of-track:1799
+  tidal://track/1799 2: yes artist of-track:1799
+  tidal://track/1799 9: no query -
+  /music/a.flac 0: no query -
+  /music/a.flac 1: no query -
+  /music/a.flac 2: no query -
+  /music/a.flac 9: no query -
+  no path: no
+== quit
+> search unanswered
+  returned
+> quit
+  log Component unloading
+  [the lookups end, quitting]
+  log API session invalidated
+  log StreamResolver shutdown
+  [the downloads end]
+> search too late
+  returned
+> open tidal://track/1001
+  ! bad data: cancelled
+  quitting

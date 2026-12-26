@@ -1191,6 +1191,10 @@ Display P3 colors contributed by @Scannou (#55).
 - **Device-code sign-in**: Labelled AAC only; an existing session keeps working until you switch.
 
 #### Fixed
+- **Search field**: Clicking, double-clicking or dragging a result right after a search works the first time and keeps loaded pages; leaving the field no longer repeats the search.
+- **Browser context menu**: Commands act on the right-clicked row when it is outside the selection, no longer on the selected ones.
+- **Many requests at once**: Pull, Push and adding many favorites no longer risk blocking every TIDAL request until a restart.
+- **Quitting**: A TIDAL request started while foobar2000 quits no longer risks a crash.
 - **Missing titles**: Tracks from searches and lists no longer miss their titles when the track cache is full.
 - **Renamed playlists**: Pull and Push find a synced playlist after you rename it, and Pull never renames it back or removes it.
 - **Playlist sync safety**: Pull no longer empties a playlist after an incomplete answer, unclear names are skipped, and another TIDAL account is refused.

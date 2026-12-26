@@ -1,0 +1,559 @@
+# What the account part of the preferences shows, scenario by scenario. See ../AccountScenarios.h.
+# Recorded, never edited.
+== device code
+> the page opens
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> press the account button, at once
+  the same
+> then
+  Connecting... |  | busy
+  [Sign in with device code (AAC only)] off
+> TIDAL answers 200
+  open https://link.tidal.com/CODEA
+  Enter code at link.tidal.com: |  | busy
+  code CODEA
+  [Cancel]
+> 5 s pass
+  the same
+> TIDAL answers 200
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 1h 0m (tertiary)
+  Sign-in type: Device code (AAC only)
+  [Switch to browser sign-in] [Disconnect]
+> press the account button, at once
+  the same
+> then
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> at the end
+  the same
+== device code, cancelled
+> the page opens
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> press the account button, at once
+  the same
+> then
+  Connecting... |  | busy
+  [Sign in with device code (AAC only)] off
+> press the account button, at once
+  the same
+> then
+  the same
+> press the account button, at once
+  the same
+> then
+  the same
+> TIDAL answers 200
+  open https://link.tidal.com/CODEA
+  Enter code at link.tidal.com: |  | busy
+  code CODEA
+  [Cancel]
+> press the account button, at once
+  the same
+> then
+  Cancelled | Authentication cancelled (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> at the end
+  the same
+== device code, no code
+> the page opens
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> press the account button, at once
+  the same
+> then
+  Connecting... |  | busy
+  [Sign in with device code (AAC only)] off
+> TIDAL answers 500
+  log E Auth failed: HTTP 500
+  Error | HTTP 500 (red)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> press the account button, at once
+  the same
+> then
+  Connecting... |  | busy
+  [Sign in with device code (AAC only)] off
+> no connection
+  log E Auth failed: https://auth.tidal.com/: offline
+  Error | https://auth.tidal.com/: offline (red)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> at the end
+  the same
+== browser
+> the page opens
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> press the browser button, at once
+  open https://login.tidal.com/authorize
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: ""
+> then
+  the same
+> paste
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: "nonsense"
+> press Finish, at once
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: "nonsense"
+  ! That address has no sign-in code. Copy the whole address of the page TIDAL opened after you signed in.
+> then
+  the same
+> paste
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: "https://tidal.com/android/login/auth?code=browser-code&state=na"
+  ! That address has no sign-in code. Copy the whole address of the page TIDAL opened after you signed in.
+> press Finish, at once
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: "https://tidal.com/android/login/auth?code=browser-code&state=na" off | busy
+> then
+  the same
+> press Finish, at once
+  the same
+> then
+  the same
+> TIDAL answers 500
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: "https://tidal.com/android/login/auth?code=browser-code&state=na"
+  ! Could not reach TIDAL (HTTP 500). Check the connection and click Finish sign-in again.
+> press Finish, at once
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: "https://tidal.com/android/login/auth?code=browser-code&state=na" off | busy
+> then
+  the same
+> TIDAL answers 200
+  User 2 | Signed in [SK] (secondary)
+  token: Token valid · expires in 1h 0m (tertiary)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> at the end
+  the same
+== browser, rejected
+> the page opens
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> press the browser button, at once
+  open https://login.tidal.com/authorize
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: ""
+> then
+  the same
+> paste
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: "https://tidal.com/android/login/auth?code=browser-code&state=na"
+> press Finish, at once
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: "https://tidal.com/android/login/auth?code=browser-code&state=na" off | busy
+> then
+  the same
+> TIDAL answers 400
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+  ! TIDAL did not accept the sign-in (HTTP 400, invalid_grant). Each address works once and only for a few minutes: start again with the browser sign-in button.
+> press the browser button, at once
+  open https://login.tidal.com/authorize
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: ""
+> then
+  the same
+> paste
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: "something"
+> press Cancel, at once
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> then
+  the same
+> at the end
+  the same
+== browser that can't be opened
+> the page opens
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> press the browser button, at once
+  open https://login.tidal.com/authorize: failed
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+  ! Could not open the default browser.
+> then
+  the same
+> press the account button, at once
+  the same
+> then
+  Connecting... |  | busy
+  [Sign in with device code (AAC only)] off
+  ! Could not open the default browser.
+> TIDAL answers 200
+  open https://link.tidal.com/CODEA
+  Enter code at link.tidal.com: |  | busy
+  code CODEA
+  [Cancel]
+  ! Could not open the default browser.
+> press the browser button, at once
+  open https://login.tidal.com/authorize
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: ""
+> then
+  the same
+> at the end
+  the same
+== from the device code to the browser
+> the page opens
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 2h 1m (tertiary)
+  Sign-in type: Device code (AAC only)
+  [Switch to browser sign-in] [Disconnect]
+> press the browser button, at once
+  open https://login.tidal.com/authorize
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 2h 1m (tertiary)
+  Sign-in type: Device code (AAC only)
+  [Disconnect]
+  paste: ""
+> then
+  the same
+> paste
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 2h 1m (tertiary)
+  Sign-in type: Device code (AAC only)
+  [Disconnect]
+  paste: "https://tidal.com/android/login/auth?code=browser-code&state=na"
+> press Finish, at once
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 2h 1m (tertiary)
+  Sign-in type: Device code (AAC only)
+  [Disconnect]
+  paste: "https://tidal.com/android/login/auth?code=browser-code&state=na" off | busy
+> then
+  the same
+> TIDAL answers 200
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 1h 0m (tertiary)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> press the account button, at once
+  the same
+> then
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> at the end
+  the same
+== names
+> the page opens
+  User 1 | Signed in [CZ] (secondary)
+  token: Token valid · expires in 1h 0m (tertiary)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> the page opens
+  Tidal User | Signed in [NZ] (secondary)
+  token: Token valid · expires in 1h 0m (tertiary)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> at the end
+  the same
+== the token's time
+> the page opens
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 1h 1m (tertiary)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> 1 s pass
+  the same
+> 61 s pass
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 59m 59s (tertiary)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> 3240 s pass
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 5m 59s (tertiary)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> 60 s pass
+  ada | Signed in [CZ] (secondary)
+  token: Token expires in 4m 59s — refreshing soon (yellow)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> 240 s pass
+  ada | Signed in [CZ] (secondary)
+  token: Token expires in 59s — refreshing soon (yellow)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> 59 s pass
+  ada | Signed in [CZ] — Token expired (orange)
+  token: Token expired 0s ago — playback will fail until reconnect (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] [Disconnect]
+> 1 s pass
+  ada | Signed in [CZ] — Token expired (orange)
+  token: Token expired 1s ago — playback will fail until reconnect (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] [Disconnect]
+> 3725 s pass
+  ada | Signed in [CZ] — Token expired (orange)
+  token: Token expired 1h 2m ago — playback will fail until reconnect (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] [Disconnect]
+> at the end
+  the same
+== renewed
+> the page opens
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 6m 40s (tertiary)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> 100 s pass
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 5m 0s (yellow)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> TIDAL answers 200
+  the same
+> 30 s pass
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 27h 46m
+  token: Last refresh: ok 30s ago (tertiary)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> 90 s pass
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 27h 44m
+  token: Last refresh: ok 2m 0s ago (tertiary)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> at the end
+  the same
+== reconnect
+> the page opens
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> no connection
+  ada | Signed in [CZ] — Token expired (orange)
+  token: Token expired 0s ago — playback will fail until reconnect
+  token: Last refresh: failed 0s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] [Disconnect]
+> 15 s pass
+  ada | Signed in [CZ] — Token expired (orange)
+  token: Token expired 15s ago — playback will fail until reconnect
+  token: Last refresh: failed 15s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] [Disconnect]
+> press Reconnect, at once
+  log I Reconnect: starting token refresh
+  ada | Reconnecting... (secondary) | busy
+  token: Token expired 15s ago — playback will fail until reconnect
+  token: Last refresh: failed 15s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] off [Disconnect]
+> then
+  the same
+> 15 s pass
+  ada | Signed in [CZ] — Token expired (orange)
+  token: Token expired 30s ago — playback will fail until reconnect
+  token: Last refresh: failed 30s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] [Disconnect]
+> TIDAL answers 200
+  log I Reconnect: token refreshed successfully
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 1h 0m
+  token: Last refresh: ok 0s ago (tertiary)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> at the end
+  the same
+== reconnect without a connection
+> the page opens
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> no connection
+  ada | Signed in [CZ] — Token expired (orange)
+  token: Token expired 0s ago — playback will fail until reconnect
+  token: Last refresh: failed 0s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] [Disconnect]
+> press Reconnect, at once
+  log I Reconnect: starting token refresh
+  ada | Reconnecting... (secondary) | busy
+  token: Token expired 0s ago — playback will fail until reconnect
+  token: Last refresh: failed 0s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] off [Disconnect]
+> then
+  the same
+> no connection
+  log I Reconnect: refresh failed transiently (https://auth.tidal.com/: offline); keeping the session
+  ada | Signed in [CZ] — Token expired (orange)
+  token: Token expired 0s ago — playback will fail until reconnect
+  token: Last refresh: failed 0s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] [Disconnect]
+> press Reconnect, at once
+  log I Reconnect: starting token refresh
+  ada | Reconnecting... (secondary) | busy
+  token: Token expired 0s ago — playback will fail until reconnect
+  token: Last refresh: failed 0s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] off [Disconnect]
+> then
+  the same
+> TIDAL answers 500
+  log I Reconnect: refresh failed transiently (HTTP 500); keeping the session
+  ada | Signed in [CZ] — Token expired (orange)
+  token: Token expired 0s ago — playback will fail until reconnect
+  token: Last refresh: failed 0s ago — HTTP 500 (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] [Disconnect]
+> at the end
+  the same
+== reconnect, rejected, with the browser
+> the page opens
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> no connection
+  ada | Signed in [CZ] — Token expired (orange)
+  token: Token expired 0s ago — playback will fail until reconnect
+  token: Last refresh: failed 0s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] [Disconnect]
+> press Reconnect, at once
+  log I Reconnect: starting token refresh
+  ada | Reconnecting... (secondary) | busy
+  token: Token expired 0s ago — playback will fail until reconnect
+  token: Last refresh: failed 0s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Browser (FLAC)
+  [Reconnect] off [Disconnect]
+> then
+  the same
+> TIDAL answers 400
+  log I Reconnect: refresh token rejected, starting the browser sign-in
+  open https://login.tidal.com/authorize
+  Not signed in | Sign in to play Tidal music (secondary)
+  no buttons
+  paste: ""
+> at the end
+  the same
+== reconnect, rejected, with a device code
+> the page opens
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> no connection
+  ada | Signed in [CZ] — Token expired (orange)
+  token: Token expired 0s ago — playback will fail until reconnect
+  token: Last refresh: failed 0s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Device code (AAC only)
+  [Reconnect] [Switch to browser sign-in] [Disconnect]
+> press Reconnect, at once
+  log I Reconnect: starting token refresh
+  ada | Reconnecting... (secondary) | busy
+  token: Token expired 0s ago — playback will fail until reconnect
+  token: Last refresh: failed 0s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Device code (AAC only)
+  [Reconnect] off [Switch to browser sign-in] [Disconnect]
+> then
+  the same
+> TIDAL answers 400
+  log I Reconnect: refresh token rejected, starting full OAuth flow
+  Connecting... |  | busy
+  [Sign in with device code (AAC only)] off
+> TIDAL answers 500
+  log E Reconnect auth failed: HTTP 500
+  Error | HTTP 500 (red)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> press the account button, at once
+  the same
+> then
+  Connecting... |  | busy
+  [Sign in with device code (AAC only)] off
+> TIDAL answers 200
+  open https://link.tidal.com/CODEA
+  Enter code at link.tidal.com: |  | busy
+  code CODEA
+  [Cancel]
+> at the end
+  the same
+== closed while it reconnects
+> the page opens
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> no connection
+  ada | Signed in [CZ] — Token expired (orange)
+  token: Token expired 0s ago — playback will fail until reconnect
+  token: Last refresh: failed 0s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Device code (AAC only)
+  [Reconnect] [Switch to browser sign-in] [Disconnect]
+> press Reconnect, at once
+  log I Reconnect: starting token refresh
+  ada | Reconnecting... (secondary) | busy
+  token: Token expired 0s ago — playback will fail until reconnect
+  token: Last refresh: failed 0s ago — https://auth.tidal.com/: offline (orange)
+  Sign-in type: Device code (AAC only)
+  [Reconnect] off [Switch to browser sign-in] [Disconnect]
+> then
+  the same
+> the page opens again
+  ada | Signed in [CZ] — Token expired (orange)
+  token: Token expired 0s ago — playback will fail until reconnect
+  token: Last refresh: failed 0s ago — HTTP 400 (invalid_grant: revoked) (orange)
+  Sign-in type: Device code (AAC only)
+  [Reconnect] [Switch to browser sign-in] [Disconnect]
+> at the end
+  the same
+== closed while it signs in
+> the page opens
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> press the account button, at once
+  the same
+> then
+  Connecting... |  | busy
+  [Sign in with device code (AAC only)] off
+> the page opens again
+  log E Auth failed: HTTP 500
+  Error | HTTP 500 (red)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> press the browser button, at once
+  open https://login.tidal.com/authorize
+  Error | HTTP 500 (red)
+  no buttons
+  paste: ""
+> then
+  the same
+> paste
+  Error | HTTP 500 (red)
+  no buttons
+  paste: "https://tidal.com/android/login/auth?code=browser-code&state=na"
+> press Finish, at once
+  Error | HTTP 500 (red)
+  no buttons
+  paste: "https://tidal.com/android/login/auth?code=browser-code&state=na" off | busy
+> then
+  the same
+> the page opens again
+  ada | Signed in [CZ] (secondary)
+  token: Token valid · expires in 1h 0m (tertiary)
+  Sign-in type: Browser (FLAC)
+  [Disconnect]
+> at the end
+  the same
+== nothing that can be read
+> the page opens
+  Not signed in | Sign in to play Tidal music (secondary)
+  [Sign in with browser (FLAC)] / [Sign in with device code (AAC only)]
+> at the end
+  the same

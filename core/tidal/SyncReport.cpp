@@ -63,6 +63,33 @@ std::string SyncReport::summary() const {
     return s;
 }
 
+static std::string actionOf(const SyncChange &change) {
+    switch (change.type) {
+        case SyncChangeType::Create: return "Create";
+        case SyncChangeType::Rename: return "Move";
+        case SyncChangeType::Update: return "Update";
+        case SyncChangeType::Delete: return "Remove";
+        case SyncChangeType::Unlink: return "Keep, gone from TIDAL";
+        case SyncChangeType::Skip: return "Skip, " + std::string(skipDescription(change.skipReason));
+        case SyncChangeType::Unchanged: break;
+    }
+    return "";
+}
+
+std::string SyncReport::details() const {
+    std::string s = summary() + "\n\n";
+    for (const SyncChange &change : changes) {
+        if (change.type == SyncChangeType::Unchanged) continue;
+        s += actionOf(change) + ": ";
+        if (change.type == SyncChangeType::Rename) s += change.previousName.value_or("") + " -> ";
+        s += change.playlistName;
+        if (change.tracksAdded > 0) s += " (+" + std::to_string(change.tracksAdded) + ")";
+        if (change.tracksRemoved > 0) s += " (-" + std::to_string(change.tracksRemoved) + ")";
+        s += "\n";
+    }
+    return s;
+}
+
 std::string SyncReport::messageForNoChanges(std::string_view message) const {
     std::string s(unreadCount > 0 ? "No changes in what could be read" : message);
     if (unreadCount > 0) {

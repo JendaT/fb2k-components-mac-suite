@@ -2,28 +2,32 @@
 //  Main.mm
 //  foo_jl_tidal_mac
 //
-//  Component registration and initialization
+//  Component registration, and the parts of tidal/TidalComponent.h on the Mac
 //
 
 #include "../fb2k_sdk.h"
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
 #include "../../../../shared/version.h"
-#include "tidal/fb2k/TidalConfig.h"
+#include "tidal/fb2k/TidalHost.h"
+#include "tidal/fb2k/TidalLookupService.h"
 #include "tidal/fb2k/TidalPrefsGuid.h"
-#include "../Core/KeychainHelper.h"
+#include "tidal/fb2k/TidalSaver.h"
+#include "../Core/TidalConvert.h"
 #include "../Core/TidalNamespace.h"
-#include "tidal/TidalQuit.h"
+#include "DecomposedNames.h"
+#include "LookupCacheArchive.h"
 #include "SharedDashCache.h"
-#include "TidalLibrarySaver.h"
-#include "TidalLookupService.h"
-#include "TidalSourceProvider.h"
+#include "SyncMapArchive.h"
+#include "../API/SharedRateLimiter.h"
 #include "../API/TidalAPI.h"
+#include "../API/TidalHttpClient.h"
 #include "../Services/TidalAuthService.h"
 #include "../Services/TidalSharedServices.h"
 #import "../UI/TidalPreferencesController.h"
 #import "../UI/TidalBrowserController.h"
 #import "../UI/TidalDownloadPanel.h"
+#import "../../../../shared/mac/Services.h"
 
 #ifdef DEBUG
 // Early static initialization check (runs when dylib loads)
@@ -64,72 +68,62 @@ JL_COMPONENT_ABOUT(
 // Validate bundle filename
 VALIDATE_COMPONENT_FILENAME("foo_jl_tidal.component");
 
-namespace {
+namespace tidal {
 
-// Initialization handler
-class TidalInit : public initquit {
-public:
-    void on_init() override {
-        using namespace tidal;
+static std::shared_ptr<jl::HttpClient> coverHttp() {
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    configuration.timeoutIntervalForRequest = std::chrono::duration<double>(kCoverIdleTimeout).count();
+    configuration.timeoutIntervalForResource = std::chrono::duration<double>(kCoverTotalTimeout).count();
+    return std::make_shared<SessionHttpClient>(configuration);
+}
 
-        // Route the Foundation-only logging funnel to the fb2k console and
-        // sync the debug-flag cache from the stored pref. Before this point
-        // logging is a no-op (TidalLog has no SDK dependency by design).
-        setLogBackend([](LogLevel level, const char* message) {
-            if (level == LogLevel::Error) {
-                console::error(message);
-            } else {
-                console::info(message);
-            }
-        });
-        refreshDebugLoggingCache();
+// For the audio and covers of saved tracks.
+static std::shared_ptr<jl::HttpClient> downloadHttp() {
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration defaultSessionConfiguration];
+    configuration.timeoutIntervalForRequest = std::chrono::duration<double>(kDownloadIdleTimeout).count();
+    configuration.timeoutIntervalForResource = std::chrono::duration<double>(kDownloadTotalTimeout).count();
+    return std::make_shared<SessionHttpClient>(configuration);
+}
 
-        // From here on every album record TIDAL sends names an album artist.
-        sharedServices();
+static RefreshOutcome lastRefresh() {
+    JLTidalAuthService *auth = [JLTidalAuthService shared];
+    RefreshOutcome out;
+    if (auth.lastRefreshError) out.error = jl::str(auth.lastRefreshError);
+    out.wasTerminal = auth.lastRefreshWasTerminal;
+    return out;
+}
 
-        // Load stored session from Keychain
-        [[JLTidalAuthService shared] loadStoredSession];
+} // namespace tidal
 
-        // The downloads window follows the saver from here on.
-        [JLTidalDownloadPanel install];
+JL_COMPONENT_BEGIN(tidal)
 
-        if ([[JLTidalAuthService shared] isAuthenticated]) {
-            logInfo("Component loaded (authenticated)");
-        } else {
-            logInfo("Component loaded (not authenticated - configure in Preferences)");
-        }
-    }
+TidalPlatform tidalPlatform() {
+    using namespace ::tidal;
+    return {.api = [JLTidalAPI shared].core,
+            .services = sharedServices(),
+            .dash = sharedDashCache(),
+            .coverHttp = coverHttp(),
+            .executor = jl::makeExecutor(),
+            .clock = jl::makeClock(),
+            .syncMapFile = ::tidal::syncMapFile(),
+            .lookupCacheFile = ::tidal::lookupCacheFile(),
+            .downloadHttp = downloadHttp(),
+            .files = decomposing(jl::makeFiles()),
+            .processes = decomposing(jl::makeProcesses()),
+            .temporaryFolder = jl::str(NSTemporaryDirectory()),
+            .comesBefore = ::tidal::comesBefore,
+            .hasSession = [] { return static_cast<bool>([JLTidalAuthService shared].hasSession); },
+            .isAuthenticated = [] { return static_cast<bool>([JLTidalAuthService shared].isAuthenticated); },
+            .lastRefresh = lastRefresh,
+            .rateLimitDelay = rateLimitDelay,
+            .loadStoredSession = [] { [[JLTidalAuthService shared] loadStoredSession]; },
+            .openDownloads = [] { [JLTidalDownloadPanel install]; },
+            .endLookups = [] { lookupEngine().shutdown(); },
+            .closeClient = [] { [[JLTidalAPI shared] cancelAllRequests]; },
+            .endDownloads = [] { librarySaver().shutdown(); }};
+}
 
-    void on_quit() override {
-        using namespace tidal;
-        // First: from here on the search and resolve services deliver nothing.
-        setQuitting();
-        // SimPlaylist's searches: waits for the worker that touches metadb.
-        shutdownSourceProvider();
-        logInfo("Component unloading");
-
-        // Shut down services while fb2k infrastructure is still alive.
-        // If deferred to static destructors, configStore will already be
-        // torn down and any logDebug/configStore access will uBugCheck.
-        // Cancel in-flight requests first: their completions read config and
-        // log, and a response landing after teardown would re-enter services
-        // that are already gone.
-        // Lookups first: their answers land through the API's completions.
-        shutdownLookupService();
-        [[JLTidalAPI shared] cancelAllRequests];
-        sharedServices().streams.shutdown();
-        sharedDashCache().shutdown();
-        [[JLTidalLibrarySaver shared] shutdown];
-
-        // Drop the console backend so logging from static destructors
-        // becomes a no-op instead of touching torn-down fb2k services.
-        setLogBackend(nullptr);
-    }
-};
-
-FB2K_SERVICE_FACTORY(TidalInit);
-
-} // anonymous namespace
+JL_COMPONENT_END
 
 // Preferences page registration
 namespace {

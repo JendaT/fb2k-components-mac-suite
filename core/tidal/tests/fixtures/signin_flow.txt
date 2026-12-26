@@ -1,0 +1,2652 @@
+# What the sign-in does, scenario by scenario. See ../AuthScenarios.h. Recorded, never edited.
+== device code: approved, renewed in time
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> look: idle
+  kept country_code=NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> look: requesting
+  open requests 1
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> look: waiting
+  code "CODEA", link "https://link.tidal.com/CODEA", error -
+  open requests 0
+> 4 s pass
+> 1 s pass
+> answer 400 {"error":"authorization_pending"}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log D Waiting for user authorization...
+> 5 s pass
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  keep refresh_token = {"kind":"device","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3610.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: device code (new sign-in)
+  log I Authentication successful
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  sign-in ended: yes [main]
+> look: signed in
+  session a1 r1 device until +3610.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  code -, link -, error -
+  streams cleared 1
+  kept access_token=a1 refresh_token={"kind":"device","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+3610.000 user_id=1 username=ada
+> 3299 s pass
+> 1 s pass
+  log D Proactive token refresh triggered
+  log I refreshToken: starting refresh
+  log I Token refresh: using the device code client
+> answer 200 {"access_token":"a2","refresh_token":"r2","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret refresh_token=r1 grant_type=refresh_token scope
+  log D Refresh token rotated
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"device","rt":"r2"}
+  keep access_token = a2
+  detail token_expiry = +6910.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  log I Token refresh succeeded
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a2 r2 device until +6910.000 user "1" "ada" "ada@example.com" "CZ"
+  last refresh +3310.000, error -
+  kept access_token=a2 refresh_token={"kind":"device","rt":"r2"} country_code=CZ email=ada@example.com token_expiry=+6910.000 user_id=1 username=ada
+> 3300 s pass
+  log D Proactive token refresh triggered
+  log I refreshToken: starting refresh
+  log I Token refresh: using the device code client
+> answer 200 {"access_token":"a3","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret refresh_token=r2 grant_type=refresh_token scope
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"device","rt":"r2"}
+  keep access_token = a3
+  detail token_expiry = +10210.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  log I Token refresh succeeded
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a3 r2 device until +10210.000 user "1" "ada" "ada@example.com" "CZ"
+  last refresh +6610.000, error -
+  kept access_token=a3 refresh_token={"kind":"device","rt":"r2"} country_code=CZ email=ada@example.com token_expiry=+10210.000 user_id=1 username=ada
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  last refresh -, error -
+== device code: answers while waiting
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"https://link.tidal.com","expiresIn":300,"interval":10}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com
+  changed: waiting
+  timer every 10.000 s
+  timer in 300.000 s
+> look: waiting
+  code "CODEA", link "https://link.tidal.com", error -
+  kept country_code=NZ
+> 10 s pass
+> 10 s pass
+  log D Poll still in flight, skipping this tick
+> answer 500 
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log D Poll error: HTTP 500
+> 10 s pass
+> no connection
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log D Poll error: https://auth.tidal.com/: offline
+> 10 s pass
+> answer 200 no tokens
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log D Poll error: Invalid JSON response
+> look: waiting
+> 10 s pass
+> answer 400 {"error":"access_denied"}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log E Authentication failed: User denied authorization
+  changed: error
+  sign-in ended: no, 103 User denied authorization [main]
+> look: error
+  code -, link -, error "User denied authorization"
+> 400 s pass
+== device code: expired at TIDAL
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> 5 s pass
+> answer 400 {"error":"expired_token"}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log E Authentication failed: Device code expired
+  changed: error
+  sign-in ended: no, 101 Device code expired [main]
+> look: error
+  code -, link -, error "Device code expired"
+  kept country_code=NZ
+== device code: time runs out
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":12,"interval":5}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 12.000 s
+> 5 s pass
+> 7 s pass
+  log D Poll still in flight, skipping this tick
+  log E Authentication timed out
+  changed: error
+  sign-in ended: no, 101 Authentication timed out. Please try again. [main]
+> look: error
+  code -, link -, error "Authentication timed out. Please try again."
+  open requests 1
+  kept country_code=NZ
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  log D Discarding stale device-code poll result
+> look: error
+  open requests 0
+> 60 s pass
+== device code: no code
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 500 
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log E Device code request failed with status: 500
+  log E Authentication failed: HTTP 500
+  changed: error
+  sign-in ended: no, 203 HTTP 500 [main]
+> look: error
+  code -, link -, error "HTTP 500"
+  kept country_code=NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> no connection
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log E Device code request failed: https://auth.tidal.com/: offline
+  log E Authentication failed: https://auth.tidal.com/: offline
+  changed: error
+  sign-in ended: no, 200 https://auth.tidal.com/: offline [main]
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 []
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log E Authentication failed: Invalid JSON response
+  changed: error
+  sign-in ended: no, 201 Invalid JSON response [main]
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A"}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log E Authentication failed: Missing required fields
+  changed: error
+  sign-in ended: no, 201 Missing required fields [main]
+> look: error
+  code -, link -, error "Missing required fields"
+== device code: cancelled while waiting
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> 5 s pass
+> cancel
+  changed: cancelled
+> look: cancelled
+  open requests 1
+  kept country_code=NZ
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  log D Discarding stale device-code poll result
+> look: cancelled
+  open requests 0
+> 400 s pass
+> cancel
+== device code: cancelled before the code came
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> cancel
+  changed: cancelled
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> look: waiting
+  code "CODEA", link "https://link.tidal.com/CODEA", error -
+  kept country_code=NZ
+> 5 s pass
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  keep refresh_token = {"kind":"device","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3605.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: device code (new sign-in)
+  log I Authentication successful
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+> look: signed in
+  session a1 r1 device until +3605.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  code -, link -, error -
+  streams cleared 1
+  kept access_token=a1 refresh_token={"kind":"device","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+3605.000 user_id=1 username=ada
+== device code: cancelled before a failure came
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> cancel
+  changed: cancelled
+> answer 500 
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log E Device code request failed with status: 500
+  log E Authentication failed: HTTP 500
+  changed: error
+> look: error
+  code -, link -, error "HTTP 500"
+  kept country_code=NZ
+== device code: cancelled between the tokens and the main thread
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> 5 s pass
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+> cancel
+  keep refresh_token = {"kind":"device","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3605.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: device code (new sign-in)
+  log I Authentication successful
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+> look: signed in
+  session a1 r1 device until +3605.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  streams cleared 1
+  kept access_token=a1 refresh_token={"kind":"device","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+3605.000 user_id=1 username=ada
+== device code: started twice
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> look: waiting
+  code "CODEA", link "https://link.tidal.com/CODEA", error -
+  open requests 1
+  kept country_code=NZ
+> 3 s pass
+> answer 200 {"deviceCode":"device-B","userCode":"CODEB","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEB","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEB
+  timer every 5.000 s
+  timer in 300.000 s
+> look: waiting
+  code "CODEB", link "https://link.tidal.com/CODEB", error -
+  open requests 0
+> 2 s pass
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-B grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  keep refresh_token = {"kind":"device","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3605.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: device code (new sign-in)
+  log I Authentication successful
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  sign-in ended: yes [main]
+> look: signed in
+  session a1 r1 device until +3605.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  code -, link -, error -
+  streams cleared 1
+  kept access_token=a1 refresh_token={"kind":"device","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+3605.000 user_id=1 username=ada
+> 20 s pass
+> 275 s pass
+  log E Authentication timed out
+  changed: error
+> look: error
+  authenticated no, has session yes
+  code -, link -, error "Authentication timed out. Please try again."
+> a request needs a token
+  token: yes [main]
+> 5 s pass
+> look: error
+== device code: started while signed in
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+> look: requesting
+  session a0 r0 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated no, has session yes
+  open requests 1
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> cancel
+  changed: cancelled
+> look: cancelled
+> a request needs a token
+  token: yes [main]
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+> answer 200 {"deviceCode":"device-B","userCode":"CODEB","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEB","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEB
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> 5 s pass
+> answer 200 {"access_token":"aB","refresh_token":"rB","expires_in":3600,"user":{"userId":2,"countryCode":"SK"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-B grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  keep refresh_token = {"kind":"device","rt":"rB"}
+  keep access_token = aB
+  detail token_expiry = +3605.000
+  detail user_id = 2
+  drop detail username
+  detail country_code = SK
+  drop detail email
+  drop detail username
+  log I TIDAL sign-in: a different account than before. Pulled playlists and their sync records are kept; Pull's preview lists any removals before it changes anything
+  log D StreamCache cleared
+  log I TIDAL session: device code (new sign-in)
+  log I Authentication successful
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  sign-in ended: yes [main]
+> look: signed in
+  session aB rB device until +3605.000 user "2" - - "SK"
+  authenticated yes, has session yes
+  streams cleared 1
+  kept access_token=aB refresh_token={"kind":"device","rt":"rB"} country_code=SK token_expiry=+3605.000 user_id=2
+== device code: the refresh token can't be saved
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> 5 s pass
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  log E Keychain: refresh_token not saved
+  log E AuthService: failed to store the refresh token in the Keychain; the stored session is unchanged
+  log E Authentication failed: Signed in, but the sign-in could not be saved to the Keychain. Try again.
+  changed: error
+  sign-in ended: no, 501 Signed in, but the sign-in could not be saved to the Keychain. Try again. [main]
+> look: error
+  code -, link -, error "Signed in, but the sign-in could not be saved to the Keychain. Try again."
+  kept country_code=NZ
+> 400 s pass
+== device code: an empty refresh token
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> 5 s pass
+> answer 200 {"access_token":"a1","refresh_token":"","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  log E AuthService: failed to store the refresh token in the Keychain; the stored session is unchanged
+  log E Authentication failed: Signed in, but the sign-in could not be saved to the Keychain. Try again.
+  changed: error
+  sign-in ended: no, 501 Signed in, but the sign-in could not be saved to the Keychain. Try again. [main]
+> look: error
+  code -, link -, error "Signed in, but the sign-in could not be saved to the Keychain. Try again."
+  kept country_code=NZ
+== device code: the access token can't be saved
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> 5 s pass
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  keep refresh_token = {"kind":"device","rt":"r1"}
+  log E Keychain: access_token not saved
+  log E AuthService: failed to store the access token in the Keychain; the next launch refreshes first
+  detail token_expiry = long ago
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: device code (new sign-in)
+  log I Authentication successful
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  sign-in ended: yes [main]
+> look: signed in
+  session a1 r1 device until +3605.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  streams cleared 1
+  kept refresh_token={"kind":"device","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=long ago user_id=1 username=ada
+> start
+> look: idle
+  session -
+  client's session -
+  authenticated no, has session no
+== start: a good session
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a0 r0 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> refresh if needed, for nobody
+  refreshed for nobody: yes [main]
+> a request needs a token
+  token: yes [main]
+== start: a plain token from before the browser sign-in
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a0 plain.old-token device until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  kept access_token=a0 refresh_token=plain.old-token country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> refresh, for one
+  log I refreshToken: starting refresh
+  log I Token refresh: using the device code client
+> answer 200 {"access_token":"a1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret refresh_token=plain.old-token grant_type=refresh_token scope
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"device","rt":"plain.old-token"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  refreshed for one: yes [worker]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a1 plain.old-token device until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  last refresh +0.000, error -
+  kept access_token=a1 refresh_token={"kind":"device","rt":"plain.old-token"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+== start: expires in a moment
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log D Stored token needs refresh
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> look: idle
+  session a0 r0 pkce until +299.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated no, has session yes
+  open requests 1
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+299.000 user_id=1 username=ada
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":100}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Refresh token rotated
+  log D Token refreshed, expires in 100s
+  keep refresh_token = {"kind":"pkce","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +100.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 100s
+  timer in 60.000 s
+  log D Token refresh scheduled in 60 seconds
+  changed: signed in
+> look: signed in
+  session a1 r1 pkce until +100.000 user "1" "ada" "ada@example.com" "CZ"
+  authenticated yes, has session yes
+  last refresh +0.000, error -
+  open requests 0
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+100.000 user_id=1 username=ada
+> 60 s pass
+  log D Proactive token refresh triggered
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> look: signed in
+  open requests 1
+== start: expired, no network, then a retry
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log D Stored token needs refresh
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> look: idle
+  session a0 r0 pkce until +0.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated no, has session yes
+  open requests 1
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=-100.000 user_id=1 username=ada
+> no connection
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log E refreshToken: failed - https://auth.tidal.com/: offline
+  log I Startup refresh failed (transient); keeping the session and retrying
+  changed: signed in
+  timer in 300.000 s
+  log D Token refresh scheduled in 300 seconds
+> look: signed in
+  last refresh +0.000, error "https://auth.tidal.com/: offline"
+  open requests 0
+> 299 s pass
+> 1 s pass
+  log D Token refresh retry triggered
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 503 
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log E Token refresh HTTP 503 (browser (PKCE) client)
+  log E refreshToken: failed - HTTP 503
+  log E Token refresh failed
+  timer in 300.000 s
+  log D Token refresh scheduled in 300 seconds
+> look: signed in
+  last refresh +300.000, error "HTTP 503"
+> 300 s pass
+  log D Token refresh retry triggered
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 200 {"access_token":"a1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"pkce","rt":"r0"}
+  keep access_token = a1
+  detail token_expiry = +4200.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  log I Token refresh succeeded
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a1 r0 pkce until +4200.000 user "1" "ada" "ada@example.com" "CZ"
+  authenticated yes, has session yes
+  last refresh +600.000, error -
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+4200.000 user_id=1 username=ada
+== start: expired and rejected
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log D Stored token needs refresh
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 400 {"error":"invalid_grant","error_description":"revoked"}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log E Token refresh HTTP 400 (invalid_grant: revoked) (browser (PKCE) client)
+  log E refreshToken: failed - HTTP 400 (invalid_grant: revoked)
+  log E Stored refresh token was rejected; sign-in required
+> look: idle
+  session a0 r0 pkce until +0.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated no, has session yes
+  last refresh +0.000, error "HTTP 400 (invalid_grant: revoked)", for good
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=-100.000 user_id=1 username=ada
+> 1000 s pass
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log D Stored token needs refresh
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> look: idle
+  session a0 r0 pkce until +1000.000 user "1" "ada" "ada@example.com" "CZ"
+  last refresh -, error -
+  open requests 1
+== start: no expiry kept
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log D Stored token needs refresh
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> look: idle
+  session a0 r0 pkce until +0.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated no, has session yes
+  open requests 1
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com user_id=1 username=ada
+== start: no country kept
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=NZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a0 r0 pkce until +3600.000 user "1" "ada" - "NZ"
+  client's session the same
+  authenticated yes, has session yes
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=NZ token_expiry=+3600.000 user_id=1 username=ada
+== start: one token of the two
+> start
+> look: idle
+  kept refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> start
+> look: idle
+  kept access_token=a0 country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> start
+> look: idle
+  kept access_token=a0 refresh_token={"kind":"pkce"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+== start: the secrets can't be read
+> start
+> look: idle
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> a request needs a token
+  log E ensureValidToken: no usable session (state=0, session=no) — playback will fail
+  token: no, 100 Not authenticated [main]
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a0 r0 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+== refresh: many ask, one is sent
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> refresh, for one
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> refresh, for two
+  log I refreshToken: refresh already in flight, waiting for its result
+> refresh if needed, for three
+  refreshed for three: yes [main]
+> look: signed in
+  session a0 r0 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  open requests 1
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Refresh token rotated
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"pkce","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  refreshed for one: yes [worker]
+  refreshed for two: yes [worker]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a1 r1 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  last refresh +0.000, error -
+  open requests 0
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> refresh if needed, for four
+  refreshed for four: yes [main]
+== refresh: asked for on a worker, answered without the main thread
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> refresh, for a worker
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Refresh token rotated
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"pkce","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  refreshed for the worker: yes [worker]
+> look: signed in
+  session a1 r1 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  last refresh +0.000, error -
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+== refresh: fails, then is rejected
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> refresh, for one
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 429 
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log E Token refresh HTTP 429 (browser (PKCE) client)
+  log E refreshToken: failed - HTTP 429
+  refreshed for one: no [worker]
+> look: signed in
+  session a0 r0 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  last refresh +0.000, error "HTTP 429"
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> refresh, for two
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> no connection
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log E refreshToken: failed - https://auth.tidal.com/: offline
+  refreshed for two: no [worker]
+> refresh, for three
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 200 {}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log E refreshToken: failed - Missing access token
+  refreshed for three: no [worker]
+> refresh, for four
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 400 {"error":"something_new"}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log E Token refresh HTTP 400 (something_new: ) (browser (PKCE) client)
+  log E refreshToken: failed - HTTP 400 (something_new: )
+  refreshed for four: no [worker]
+> refresh, for five
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 401 {"error":"invalid_grant","error_description":"revoked"}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log E Token refresh HTTP 401 (invalid_grant: revoked) (browser (PKCE) client)
+  log E refreshToken: failed - HTTP 401 (invalid_grant: revoked)
+  refreshed for five: no [worker]
+> look: signed in
+  last refresh +0.000, error "HTTP 401 (invalid_grant: revoked)", for good
+> a request needs a token
+  token: yes [main]
+> refresh, for six
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 200 {"access_token":"a1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"pkce","rt":"r0"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  refreshed for six: yes [worker]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a1 r0 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  last refresh +0.000, error -
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+== refresh: the other client
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> refresh, for one
+  log I refreshToken: starting refresh
+  log I Token refresh: using the device code client
+> answer 401 {"error":"invalid_client"}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret refresh_token=r0 grant_type=refresh_token scope
+  log E Token refresh HTTP 401 (invalid_client: ) (device code client)
+  log I Token refresh: using the browser (PKCE) client (retry after the other client was refused)
+> answer 200 {"access_token":"a1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log I Token refresh: the browser (PKCE) client worked; the session refreshes with it from now on
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"pkce","rt":"r0"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  refreshed for one: yes [worker]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a1 r0 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  last refresh +0.000, error -
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> refresh, for two
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 400 {"error":"unauthorized_client"}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log E Token refresh HTTP 400 (unauthorized_client: ) (browser (PKCE) client)
+  log I Token refresh: using the device code client (retry after the other client was refused)
+> answer 400 {"error":"invalid_client"}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret refresh_token=r0 grant_type=refresh_token scope
+  log E Token refresh HTTP 400 (invalid_client: ) (device code client)
+  log E refreshToken: failed - HTTP 400 (invalid_client: )
+  refreshed for two: no [worker]
+> look: signed in
+  last refresh +0.000, error "HTTP 400 (invalid_client: )", for good
+== refresh: rejected by the timer
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> 3300 s pass
+  log D Proactive token refresh triggered
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 400 {"error":"invalid_grant","error_description":"revoked"}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log E Token refresh HTTP 400 (invalid_grant: revoked) (browser (PKCE) client)
+  log E refreshToken: failed - HTTP 400 (invalid_grant: revoked)
+  log E Token refresh failed
+  log I refreshToken: grant rejected, not retrying
+> look: signed in
+  session a0 r0 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  last refresh +3300.000, error "HTTP 400 (invalid_grant: revoked)", for good
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> 1000 s pass
+== refresh: new tokens that can't be saved
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> refresh, for one
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Refresh token rotated
+  log D Token refreshed, expires in 3600s
+  log E Keychain: refresh_token not saved
+  log E AuthService: failed to store the refresh token in the Keychain; the stored session is unchanged
+  log I refreshToken: success, new expiry in 3600s
+  refreshed for one: yes [worker]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a1 r1 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  last refresh +0.000, error -
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> refresh, for two
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 200 {"access_token":"a2","refresh_token":"r2","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r1 client=pkce client_secret
+  log D Refresh token rotated
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"pkce","rt":"r2"}
+  log E Keychain: access_token not saved
+  log E AuthService: failed to store the access token in the Keychain; the next launch refreshes first
+  detail token_expiry = long ago
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  refreshed for two: yes [worker]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a2 r2 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r2"} country_code=CZ email=ada@example.com token_expiry=long ago user_id=1 username=ada
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log D Stored token needs refresh
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> look: idle
+  session a0 r2 pkce until +0.000 user "1" "ada" "ada@example.com" "CZ"
+  authenticated no, has session yes
+  last refresh -, error -
+  open requests 1
+== refresh: nobody is signed in
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> refresh, for one
+  log I refreshToken: no refresh token available
+  refreshed for one: no [main]
+> refresh if needed, for two
+  log I refreshToken: no refresh token available
+  refreshed for two: no [main]
+> a request needs a token
+  log E ensureValidToken: no usable session (state=0, session=no) — playback will fail
+  token: no, 100 Not authenticated [main]
+== token: expired, renewed for a request
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> asleep for 4000 s
+> look: signed in
+  session a0 r0 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated no, has session yes
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> a request needs a token
+  log I ensureValidToken: token expired/expiring (valid=0, needsRefresh=1), refreshing on-demand
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> a request needs a token
+  log I ensureValidToken: token expired/expiring (valid=0, needsRefresh=1), refreshing on-demand
+  log I refreshToken: refresh already in flight, waiting for its result
+> answer 200 {"access_token":"a1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"pkce","rt":"r0"}
+  keep access_token = a1
+  detail token_expiry = +7600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  token: yes [worker]
+  token: yes [worker]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a1 r0 pkce until +7600.000 user "1" "ada" "ada@example.com" "CZ"
+  authenticated yes, has session yes
+  last refresh +4000.000, error -
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+7600.000 user_id=1 username=ada
+> a request needs a token
+  token: yes [main]
+== token: expired, not renewed
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> a request needs a token
+  log I ensureValidToken: token expired/expiring (valid=0, needsRefresh=1), refreshing on-demand
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 503 
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log E Token refresh HTTP 503 (browser (PKCE) client)
+  log E refreshToken: failed - HTTP 503
+  log E ensureValidToken: on-demand refresh failed — playback will fail until reconnect
+  token: no, 104 Failed to refresh token [worker]
+> look: signed in
+  session a0 r0 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated no, has session yes
+  last refresh +4000.000, error "HTTP 503"
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+== client: a refused request asks for new tokens
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> a request
+  log D API request: GET api.tidal.com/v1/tracks/7 (countryCode=CZ)
+> answer 401 {}
+  to GET https://api.tidal.com/v1/tracks/7?countryCode=CZ Bearer a0
+  log D Got 401, forcing token refresh and retry
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 200 {"access_token":"a1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"pkce","rt":"r0"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  log D API request: GET api.tidal.com/v1/tracks/7 (countryCode=CZ)
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> answer 200 {"id":7}
+  to GET https://api.tidal.com/v1/tracks/7?countryCode=CZ Bearer a1
+  request ended: yes
+> look: signed in
+  session a1 r0 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  last refresh +0.000, error -
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+== sign out: everything goes
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> sign out
+  drop access_token
+  drop refresh_token
+  drop detail token_expiry
+  drop detail user_id
+  drop detail username
+  drop detail email
+  drop detail country_code
+  log I Signed out
+  changed: idle
+> look: idle
+> 4000 s pass
+> sign out
+  drop access_token
+  drop refresh_token
+  drop detail token_expiry
+  drop detail user_id
+  drop detail username
+  drop detail email
+  drop detail country_code
+  log I Signed out
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> look: idle
+  kept country_code=NZ
+== sign out: during a refresh
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> refresh, for one
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> refresh, for two
+  log I refreshToken: refresh already in flight, waiting for its result
+> sign out
+  drop access_token
+  drop refresh_token
+  drop detail token_expiry
+  drop detail user_id
+  drop detail username
+  drop detail email
+  drop detail country_code
+  refreshed for one: no [main]
+  refreshed for two: no [main]
+  log I Signed out
+  changed: idle
+> look: idle
+  open requests 1
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Refresh token rotated
+  log D Token refreshed, expires in 3600s
+  log I refreshToken: result discarded (signed out or signed in again during refresh)
+> look: idle
+  open requests 0
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> look: idle
+  kept country_code=NZ
+== sign out: between the refresh's answer and the main thread
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> refresh, for one
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Refresh token rotated
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"pkce","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  refreshed for one: yes [worker]
+> sign out
+  drop access_token
+  drop refresh_token
+  drop detail token_expiry
+  drop detail user_id
+  drop detail username
+  drop detail email
+  drop detail country_code
+  log I Signed out
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: idle
+> look: idle
+  last refresh +0.000, error -
+> 3300 s pass
+  log D Proactive token refresh triggered
+  log I refreshToken: no refresh token available
+  log E Token refresh failed
+  timer in 300.000 s
+  log D Token refresh scheduled in 300 seconds
+> look: idle
+== sign out: while the refreshed tokens are being saved
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> refresh, for one
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> on the main thread
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Refresh token rotated
+  log D Token refreshed, expires in 3600s
+  -- signs out
+  drop access_token
+  drop refresh_token
+  drop detail token_expiry
+  drop detail user_id
+  drop detail username
+  drop detail email
+  drop detail country_code
+  log I Signed out
+  -- goes on saving
+  keep refresh_token = {"kind":"pkce","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  refreshed for one: yes [main]
+  changed: idle
+> look: idle
+  last refresh +0.000, error -
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a1 r1 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  last refresh -, error -
+== sign out: between the two tokens being saved
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> refresh, for one
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> on the main thread
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Refresh token rotated
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"pkce","rt":"r1"}
+  -- signs out
+  drop access_token
+  drop refresh_token
+  drop detail token_expiry
+  drop detail user_id
+  drop detail username
+  drop detail email
+  drop detail country_code
+  log I Signed out
+  -- goes on saving
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  refreshed for one: yes [main]
+  changed: idle
+> look: idle
+  last refresh +0.000, error -
+  kept access_token=a1 country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> start
+> look: idle
+  last refresh -, error -
+== sign out: during the timer's refresh
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> 3300 s pass
+  log D Proactive token refresh triggered
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> sign out
+  drop access_token
+  drop refresh_token
+  drop detail token_expiry
+  drop detail user_id
+  drop detail username
+  drop detail email
+  drop detail country_code
+  log E Token refresh failed
+  log I Signed out
+  changed: idle
+  timer in 300.000 s
+  log D Token refresh scheduled in 300 seconds
+> look: idle
+  open requests 1
+> answer 200 {"access_token":"a1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Token refreshed, expires in 3600s
+  log I refreshToken: result discarded (signed out or signed in again during refresh)
+> 300 s pass
+  log D Token refresh retry triggered
+  log I refreshToken: no refresh token available
+  log E Token refresh failed
+  timer in 300.000 s
+  log D Token refresh scheduled in 300 seconds
+> 300 s pass
+  log D Token refresh retry triggered
+  log I refreshToken: no refresh token available
+  log E Token refresh failed
+  timer in 300.000 s
+  log D Token refresh scheduled in 300 seconds
+> look: idle
+  open requests 0
+== sign out: during the refresh at the start
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log D Stored token needs refresh
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> sign out
+  drop access_token
+  drop refresh_token
+  drop detail token_expiry
+  drop detail user_id
+  drop detail username
+  drop detail email
+  drop detail country_code
+  log I Startup refresh failed (transient); keeping the session and retrying
+  log I Signed out
+  changed: signed in
+  timer in 300.000 s
+  log D Token refresh scheduled in 300 seconds
+> look: signed in
+  open requests 1
+> answer 200 {"access_token":"a1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Token refreshed, expires in 3600s
+  log I refreshToken: result discarded (signed out or signed in again during refresh)
+> 300 s pass
+  log D Token refresh retry triggered
+  log I refreshToken: no refresh token available
+  log E Token refresh failed
+  timer in 300.000 s
+  log D Token refresh scheduled in 300 seconds
+> look: signed in
+  open requests 0
+== sign out: with sign-ins on the way
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> 5 s pass
+> sign out
+  drop access_token
+  drop refresh_token
+  drop detail token_expiry
+  drop detail user_id
+  drop detail username
+  drop detail email
+  drop detail country_code
+  log I Signed out
+  changed: idle
+> look: idle
+  open requests 1
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  log D Discarding stale device-code poll result
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: idle
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: idle
+> sign out
+  drop access_token
+  drop refresh_token
+  drop detail token_expiry
+  drop detail user_id
+  drop detail username
+  drop detail email
+  drop detail country_code
+  log I Signed out
+> look: idle
+> answer 200 {"access_token":"a2","refresh_token":"r2","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  log I Browser sign-in: result dropped (the sign-in was cancelled or restarted)
+> look: idle
+  open requests 0
+> 400 s pass
+== browser: signed in
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: idle
+> look: idle
+  browser pending, message -
+  kept country_code=NZ
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: idle
+> look: idle
+  browser pending, exchanging, message -
+  open requests 1
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  browser sign-in ended: no, The sign-in is already being finished. [main]
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  keep refresh_token = {"kind":"pkce","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: browser (PKCE) (new sign-in)
+  log I Browser sign-in: finished
+  browser sign-in ended: yes [main]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  changed: signed in
+> look: signed in
+  session a1 r1 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  browser -, message -
+  streams cleared 1
+  open requests 0
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: pasted text not accepted (reason 2)
+  browser sign-in ended: no, No browser sign-in is waiting. Start again with the browser sign-in button. [main]
+  changed: signed in
+== browser: the account from a second request
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: idle
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: idle
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  log I Browser sign-in: reading userId and countryCode from /v1/sessions
+> answer 200 {"userId":1,"countryCode":"CZ"}
+  to GET https://api.tidal.com/v1/sessions Bearer a1
+  keep refresh_token = {"kind":"pkce","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  drop detail username
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: browser (PKCE) (new sign-in)
+  log I Browser sign-in: finished
+  browser sign-in ended: yes [main]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  changed: signed in
+> look: signed in
+  session a1 r1 pkce until +3600.000 user "1" - - "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  streams cleared 1
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r1"} country_code=CZ token_expiry=+3600.000 user_id=1
+> sign out
+  drop access_token
+  drop refresh_token
+  drop detail token_expiry
+  drop detail user_id
+  drop detail username
+  drop detail email
+  drop detail country_code
+  log I Signed out
+  changed: idle
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: idle
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: idle
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  log I Browser sign-in: reading userId and countryCode from /v1/sessions
+> answer 500 
+  to GET https://api.tidal.com/v1/sessions Bearer a1
+  log E Browser sign-in: /v1/sessions gave no userId (HTTP 500)
+  browser sign-in ended: no, TIDAL did not accept the sign-in (TIDAL did not say which account signed in). Each address works once and only for a few minutes: start again with the browser sign-in button. [main]
+  changed: idle
+> look: idle
+  session -
+  client's session -
+  authenticated no, has session no
+  browser -, message "TIDAL did not accept the sign-in (TIDAL did not say which account signed in). Each address works once and only for a few minutes: start again with the browser sign-in button."
+  kept -
+== browser: doesn't open
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with the browser
+  open https://login.tidal.com/authorize: failed
+  log E Browser sign-in: could not open the default browser
+  not begun
+  changed: idle
+> look: idle
+  browser -, message "Could not open the default browser."
+  kept country_code=NZ
+> cancel the browser sign-in
+  log I Browser sign-in: cancelled
+  changed: idle
+> cancel the browser sign-in
+> look: idle
+  browser -, message -
+== browser: other things pasted
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: pasted text not accepted (reason 2)
+  browser sign-in ended: no, No browser sign-in is waiting. Start again with the browser sign-in button. [main]
+  changed: idle
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: idle
+> finish with 
+  log I Browser sign-in: pasted text not accepted (reason 1)
+  browser sign-in ended: no, Paste the address of the page TIDAL opened after you signed in. [main]
+  changed: idle
+> finish with https://example.com/?code=x
+  log I Browser sign-in: pasted text not accepted (reason 4)
+  browser sign-in ended: no, That address is not on tidal.com. Copy the address of the page TIDAL opened after you signed in. [main]
+  changed: idle
+> finish with https://tidal.com/android/login/auth?state=na
+  log I Browser sign-in: pasted text not accepted (reason 5)
+  browser sign-in ended: no, That address has no sign-in code. Copy the whole address of the page TIDAL opened after you signed in. [main]
+  changed: idle
+> look: idle
+  browser pending, message "That address has no sign-in code. Copy the whole address of the page TIDAL opened after you signed in."
+  kept country_code=NZ
+> 601 s pass
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: pasted text not accepted (reason 3)
+  browser sign-in ended: no, This sign-in was started more than 10 minutes ago. Start again with the browser sign-in button. [main]
+  changed: idle
+> look: idle
+  browser -, message "This sign-in was started more than 10 minutes ago. Start again with the browser sign-in button."
+== browser: pasted from a worker
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: idle
+> finish on a worker
+> look: idle
+  browser pending, message -
+  kept country_code=NZ
+  log I Browser sign-in: pasted text not accepted (reason 5)
+  browser sign-in ended: no, That address has no sign-in code. Copy the whole address of the page TIDAL opened after you signed in. [main]
+  changed: idle
+> look: idle
+  browser pending, message "That address has no sign-in code. Copy the whole address of the page TIDAL opened after you signed in."
+== browser: no network, then again
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: signed in
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: signed in
+> no connection
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  log E Browser sign-in: token request failed: https://auth.tidal.com/: offline
+  browser sign-in ended: no, Could not reach TIDAL (https://auth.tidal.com/: offline). Check the connection and click Finish sign-in again. [main]
+  changed: signed in
+> look: signed in
+  session a0 r0 device until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  browser pending, message "Could not reach TIDAL (https://auth.tidal.com/: offline). Check the connection and click Finish sign-in again."
+  kept access_token=a0 refresh_token={"kind":"device","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: signed in
+> answer 503 
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  log E Browser sign-in: token exchange failed (HTTP 503)
+  browser sign-in ended: no, Could not reach TIDAL (HTTP 503). Check the connection and click Finish sign-in again. [main]
+  changed: signed in
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: signed in
+> answer 429 
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  log E Browser sign-in: token exchange failed (HTTP 429)
+  browser sign-in ended: no, Could not reach TIDAL (HTTP 429). Check the connection and click Finish sign-in again. [main]
+  changed: signed in
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: signed in
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  keep refresh_token = {"kind":"pkce","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: browser (PKCE) (new sign-in)
+  log I Browser sign-in: finished
+  browser sign-in ended: yes [main]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  changed: signed in
+> look: signed in
+  session a1 r1 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  browser -, message -
+  streams cleared 1
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+== browser: rejected
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: signed in
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: signed in
+> answer 400 {"error":"invalid_grant","sub_status":11003,"error_description":"browser-code"}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  log E Browser sign-in: token exchange failed (HTTP 400, invalid_grant (11003))
+  browser sign-in ended: no, TIDAL did not accept the sign-in (HTTP 400, invalid_grant (11003)). Each address works once and only for a few minutes: start again with the browser sign-in button. [main]
+  changed: signed in
+> look: signed in
+  session a0 r0 device until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  browser -, message "TIDAL did not accept the sign-in (HTTP 400, invalid_grant (11003)). Each address works once and only for a few minutes: start again with the browser sign-in button."
+  kept access_token=a0 refresh_token={"kind":"device","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: signed in
+> look: signed in
+  browser pending, message -
+== browser: cancelled or begun again during the exchange
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: signed in
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: signed in
+> cancel the browser sign-in
+  log I Browser sign-in: cancelled
+  changed: signed in
+> look: signed in
+  session a0 r0 device until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  open requests 1
+  kept access_token=a0 refresh_token={"kind":"device","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  log I Browser sign-in: result dropped (the sign-in was cancelled or restarted)
+> look: signed in
+  open requests 0
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: signed in
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: signed in
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: signed in
+> answer 200 {"access_token":"a2","refresh_token":"r2","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  log I Browser sign-in: result dropped (the sign-in was cancelled or restarted)
+> look: signed in
+  browser pending, message -
+== browser: cancelled between the tokens and the main thread
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: idle
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: idle
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+> cancel the browser sign-in
+  log I Browser sign-in: cancelled
+  log I Browser sign-in: result dropped (the sign-in was cancelled or restarted)
+  changed: idle
+> look: idle
+  kept country_code=NZ
+== browser: the tokens can't be saved
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: idle
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: idle
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  log E Keychain: refresh_token not saved
+  log E AuthService: failed to store the refresh token in the Keychain; the stored session is unchanged
+  browser sign-in ended: no, Signed in, but the sign-in could not be saved to the Keychain. Try again. [main]
+  changed: idle
+> look: idle
+  browser -, message "Signed in, but the sign-in could not be saved to the Keychain. Try again."
+  kept country_code=NZ
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: signed in
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: signed in
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  log E Keychain: refresh_token not saved
+  log E AuthService: failed to store the refresh token in the Keychain; the stored session is unchanged
+  browser sign-in ended: no, Signed in, but the sign-in could not be saved to the Keychain. The previous sign-in stays active. [main]
+  changed: signed in
+> look: signed in
+  session a0 r0 device until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  browser -, message "Signed in, but the sign-in could not be saved to the Keychain. The previous sign-in stays active."
+  kept access_token=a0 refresh_token={"kind":"device","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> 3300 s pass
+  log D Proactive token refresh triggered
+  log I refreshToken: starting refresh
+  log I Token refresh: using the device code client
+> look: signed in
+  open requests 1
+== browser: another account
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: signed in
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: signed in
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":2,"countryCode":"SK"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  keep refresh_token = {"kind":"pkce","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 2
+  drop detail username
+  detail country_code = SK
+  drop detail email
+  drop detail username
+  log I TIDAL sign-in: a different account than before. Pulled playlists and their sync records are kept; Pull's preview lists any removals before it changes anything
+  log D StreamCache cleared
+  log I TIDAL session: browser (PKCE) (new sign-in)
+  log I Browser sign-in: finished
+  browser sign-in ended: yes [main]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  changed: signed in
+> look: signed in
+  session a1 r1 pkce until +3600.000 user "2" - - "SK"
+  client's session the same
+  authenticated yes, has session yes
+  streams cleared 1
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r1"} country_code=SK token_expiry=+3600.000 user_id=2
+== browser: the same account without its names
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: signed in
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: signed in
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  keep refresh_token = {"kind":"pkce","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  drop detail username
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: browser (PKCE) (new sign-in)
+  log I Browser sign-in: finished
+  browser sign-in ended: yes [main]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  changed: signed in
+> look: signed in
+  session a1 r1 pkce until +3600.000 user "1" - - "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  streams cleared 1
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a1 r1 pkce until +3600.000 user "1" - "ada@example.com" "CZ"
+== browser: signed in during a refresh
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> refresh, for one
+  log I refreshToken: starting refresh
+  log I Token refresh: using the device code client
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: signed in
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: signed in
+> answer 200 {"access_token":"a9","refresh_token":"r9","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  keep refresh_token = {"kind":"pkce","rt":"r9"}
+  keep access_token = a9
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: browser (PKCE) (new sign-in)
+  refreshed for one: yes [main]
+  log I Browser sign-in: finished
+  browser sign-in ended: yes [main]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  changed: signed in
+> look: signed in
+  session a9 r9 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  streams cleared 1
+  open requests 1
+  kept access_token=a9 refresh_token={"kind":"pkce","rt":"r9"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret refresh_token=r0 grant_type=refresh_token scope
+  log D Refresh token rotated
+  log D Token refreshed, expires in 3600s
+  log I refreshToken: result discarded (signed out or signed in again during refresh)
+> look: signed in
+  open requests 0
+> refresh, for two
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> answer 200 {"access_token":"a10","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r9 client=pkce client_secret
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"pkce","rt":"r9"}
+  keep access_token = a10
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  refreshed for two: yes [worker]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a10 r9 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  last refresh +0.000, error -
+  kept access_token=a10 refresh_token={"kind":"pkce","rt":"r9"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+== browser: signed in during a refresh that is rejected
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> refresh, for one
+  log I refreshToken: starting refresh
+  log I Token refresh: using the device code client
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: signed in
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: signed in
+> answer 200 {"access_token":"a9","refresh_token":"r9","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  keep refresh_token = {"kind":"pkce","rt":"r9"}
+  keep access_token = a9
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: browser (PKCE) (new sign-in)
+  refreshed for one: yes [main]
+  log I Browser sign-in: finished
+  browser sign-in ended: yes [main]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  changed: signed in
+> answer 400 {"error":"invalid_grant","error_description":"revoked"}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret refresh_token=r0 grant_type=refresh_token scope
+  log E Token refresh HTTP 400 (invalid_grant: revoked) (device code client)
+  log I refreshToken: result discarded (signed out or signed in again during refresh)
+> look: signed in
+  session a9 r9 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  streams cleared 1
+  kept access_token=a9 refresh_token={"kind":"pkce","rt":"r9"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+== browser: signed in while refreshed tokens are being saved
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> refresh, for one
+  log I refreshToken: starting refresh
+  log I Token refresh: using the device code client
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: signed in
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: signed in
+> on the main thread
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret refresh_token=r0 grant_type=refresh_token scope
+  log D Refresh token rotated
+  log D Token refreshed, expires in 3600s
+> answer 200 {"access_token":"a9","refresh_token":"r9","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  keep refresh_token = {"kind":"pkce","rt":"r9"}
+  keep access_token = a9
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: browser (PKCE) (new sign-in)
+  log I Browser sign-in: finished
+  browser sign-in ended: yes [main]
+  -- goes on saving
+  keep refresh_token = {"kind":"device","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  refreshed for one: yes [main]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a9 r9 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  streams cleared 1
+  kept access_token=a1 refresh_token={"kind":"device","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  session a1 r1 device until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+== browser: signed in during the refresh at the start
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=1, countryCode=CZ
+  log D Stored token needs refresh
+  log I refreshToken: starting refresh
+  log I Token refresh: using the device code client
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: idle
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: exchanging the authorization code
+  changed: idle
+> answer 200 {"access_token":"a9","refresh_token":"r9","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token code=browser-code client=pkce grant_type=authorization_code redirect_uri=https:%2F%2Ftidal.com%2Fandroid%2Flogin%2Fauth scope code_verifier client_unique_key
+  keep refresh_token = {"kind":"pkce","rt":"r9"}
+  keep access_token = a9
+  detail token_expiry = +3600.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: browser (PKCE) (new sign-in)
+  log I Browser sign-in: finished
+  browser sign-in ended: yes [main]
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  changed: signed in
+> look: signed in
+  session a9 r9 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  streams cleared 1
+  open requests 1
+  kept access_token=a9 refresh_token={"kind":"pkce","rt":"r9"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> answer 400 {"error":"invalid_grant","error_description":"revoked"}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret refresh_token=r0 grant_type=refresh_token scope
+  log E Token refresh HTTP 400 (invalid_grant: revoked) (device code client)
+  log I refreshToken: result discarded (signed out or signed in again during refresh)
+> look: signed in
+  open requests 0
+== one sign-in at a time
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> 5 s pass
+> sign in with the browser
+  open https://login.tidal.com/authorize
+  log I Browser sign-in: opened login.tidal.com in the default browser
+  begun
+  changed: idle
+  changed: idle
+> look: idle
+  browser pending, message -
+  open requests 1
+  kept country_code=NZ
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  log D Discarding stale device-code poll result
+> look: idle
+  open requests 0
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+  changed: requesting
+> look: requesting
+  browser -, message -
+  open requests 1
+> finish with https://tidal.com/android/login/auth?code=browser-code&state=na
+  log I Browser sign-in: pasted text not accepted (reason 2)
+  browser sign-in ended: no, No browser sign-in is waiting. Start again with the browser sign-in button. [main]
+  changed: requesting
+> answer 200 {"deviceCode":"device-B","userCode":"CODEB","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEB","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEB
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> finish with 
+  log I Browser sign-in: pasted text not accepted (reason 1)
+  browser sign-in ended: no, Paste the address of the page TIDAL opened after you signed in. [main]
+  changed: waiting
+> look: waiting
+  code "CODEB", link "https://link.tidal.com/CODEB", error -
+  browser -, message "Paste the address of the page TIDAL opened after you signed in."
+  open requests 0
+== quit: during a refresh
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> refresh, for one
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> the client closes
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log E refreshToken: failed - https://auth.tidal.com/v1/oauth2/token
+  refreshed for one: no [worker]
+> look: signed in
+  session a0 r0 pkce until +3600.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  last refresh +0.000, error "https://auth.tidal.com/v1/oauth2/token"
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=+3600.000 user_id=1 username=ada
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
+  last refresh -, error -
+== device code: started twice, no code for the first
+> start
+  log D Using system locale countryCode: NZ
+  detail country_code = NZ
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 500 
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log E Device code request failed with status: 500
+  log E Authentication failed: HTTP 500
+  changed: error
+  sign-in ended: no, 203 HTTP 500 [main]
+> look: error
+  code -, link -, error "HTTP 500"
+  open requests 1
+  kept country_code=NZ
+> answer 200 {"deviceCode":"device-B","userCode":"CODEB","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEB","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEB
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> look: waiting
+  code "CODEB", link "https://link.tidal.com/CODEB", error "HTTP 500"
+  open requests 0
+> 5 s pass
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"userId":1,"username":"ada","email":"ada@example.com","countryCode":"CZ"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-B grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  keep refresh_token = {"kind":"device","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3605.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log D StreamCache cleared
+  log I TIDAL session: device code (new sign-in)
+  log I Authentication successful
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+> look: signed in
+  session a1 r1 device until +3605.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated yes, has session yes
+  code -, link -, error "HTTP 500"
+  streams cleared 1
+  kept access_token=a1 refresh_token={"kind":"device","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+3605.000 user_id=1 username=ada
+== device code: the refresh at the start ends while the code waits
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log D Stored token needs refresh
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":12,"interval":5}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 12.000 s
+> look: waiting
+  session a0 r0 pkce until +0.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated no, has session yes
+  code "CODEA", link "https://link.tidal.com/CODEA", error -
+  open requests 1
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=-100.000 user_id=1 username=ada
+> 5 s pass
+> answer 200 {"access_token":"a1","refresh_token":"r1","expires_in":3600}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log D Refresh token rotated
+  log D Token refreshed, expires in 3600s
+  keep refresh_token = {"kind":"pkce","rt":"r1"}
+  keep access_token = a1
+  detail token_expiry = +3605.000
+  detail user_id = 1
+  detail username = ada
+  detail email = ada@example.com
+  detail country_code = CZ
+  log I refreshToken: success, new expiry in 3600s
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+> look: signed in
+  session a1 r1 pkce until +3605.000 user "1" "ada" "ada@example.com" "CZ"
+  authenticated yes, has session yes
+  last refresh +5.000, error -
+  kept access_token=a1 refresh_token={"kind":"pkce","rt":"r1"} country_code=CZ email=ada@example.com token_expiry=+3605.000 user_id=1 username=ada
+> answer 200 {"access_token":"a9","refresh_token":"r9","expires_in":3600,"user":{"userId":2,"countryCode":"SK"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  log D Discarding stale device-code poll result
+> look: signed in
+  open requests 0
+> 7 s pass
+  log E Authentication timed out
+  changed: error
+  sign-in ended: no, 101 Authentication timed out. Please try again. [main]
+> look: error
+  authenticated no, has session yes
+  code -, link -, error "Authentication timed out. Please try again."
+  open requests 1
+> a request needs a token
+  token: yes [main]
+== device code: the refresh at the start is rejected while the code waits
+> start
+  log I TIDAL session: browser (PKCE)
+  log D Loaded session: userId=1, countryCode=CZ
+  log D Stored token needs refresh
+  log I refreshToken: starting refresh
+  log I Token refresh: using the browser (PKCE) client
+> sign in with a code
+  log I Starting device code authentication...
+  log D Requesting device code...
+  changed: requesting
+  changed: requesting
+> answer 200 {"deviceCode":"device-A","userCode":"CODEA","verificationUri":"link.tidal.com","verificationUriComplete":"link.tidal.com/CODEA","expiresIn":300,"interval":2}
+  to POST https://auth.tidal.com/v1/oauth2/device_authorization client=device client_secret scope
+  log D Got device code response
+  log D Opening link.tidal.com for device authorization
+  open https://link.tidal.com/CODEA
+  changed: waiting
+  timer every 5.000 s
+  timer in 300.000 s
+> 5 s pass
+> answer 400 {"error":"invalid_grant","error_description":"revoked"}
+  to POST https://auth.tidal.com/v1/oauth2/token grant_type=refresh_token refresh_token=r0 client=pkce client_secret
+  log E Token refresh HTTP 400 (invalid_grant: revoked) (browser (PKCE) client)
+  log E refreshToken: failed - HTTP 400 (invalid_grant: revoked)
+  log E Stored refresh token was rejected; sign-in required
+  changed: idle
+> look: idle
+  session a0 r0 pkce until +0.000 user "1" "ada" "ada@example.com" "CZ"
+  client's session the same
+  authenticated no, has session yes
+  code "CODEA", link "https://link.tidal.com/CODEA", error -
+  last refresh +5.000, error "HTTP 400 (invalid_grant: revoked)", for good
+  open requests 1
+  kept access_token=a0 refresh_token={"kind":"pkce","rt":"r0"} country_code=CZ email=ada@example.com token_expiry=-100.000 user_id=1 username=ada
+> answer 200 {"access_token":"a9","refresh_token":"r9","expires_in":3600,"user":{"userId":2,"countryCode":"SK"}}
+  to POST https://auth.tidal.com/v1/oauth2/token client=device client_secret device_code=device-A grant_type=urn:ietf:params:oauth:grant-type:device_code scope
+  log I Successfully obtained access token
+  keep refresh_token = {"kind":"device","rt":"r9"}
+  keep access_token = a9
+  detail token_expiry = +3605.000
+  detail user_id = 2
+  drop detail username
+  detail country_code = SK
+  drop detail email
+  drop detail username
+  log I TIDAL sign-in: a different account than before. Pulled playlists and their sync records are kept; Pull's preview lists any removals before it changes anything
+  log D StreamCache cleared
+  log I TIDAL session: device code (new sign-in)
+  log I Authentication successful
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+  changed: signed in
+  sign-in ended: yes [main]
+> look: signed in
+  session a9 r9 device until +3605.000 user "2" - - "SK"
+  authenticated yes, has session yes
+  code -, link -, error -
+  last refresh -, error -
+  streams cleared 1
+  open requests 0
+  kept access_token=a9 refresh_token={"kind":"device","rt":"r9"} country_code=SK token_expiry=+3605.000 user_id=2
+> start
+  log I TIDAL session: device code
+  log D Loaded session: userId=2, countryCode=SK
+  log I Loaded stored session
+  changed: signed in
+  timer in 3300.000 s
+  log D Token refresh scheduled in 3300 seconds
+> look: signed in
