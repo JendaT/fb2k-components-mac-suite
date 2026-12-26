@@ -20,6 +20,7 @@ public:
     void edited(metadb_handle_list_cref tracks);                   // sorted by pointer
     // foobar2000 reports the same tracks again after a new track or an edit of the playlist: that is no change.
     void selected(metadb_handle_list_cref tracks);
+    void quit();                                                   // lets go of the tracks: nothing destroys this, and foobar2000 is about to shut down
 
 private:
     bool look(metadb_handle_list_cref tracks);

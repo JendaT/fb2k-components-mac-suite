@@ -72,6 +72,14 @@ void ArtistWatch::selected(metadb_handle_list_cref tracks) {
     tell();
 }
 
+void ArtistWatch::quit() {
+    playing_.release();
+    stream_.reset();
+    selection_.remove_all();
+    selected_.release();
+    looked_ = true;                                                // the selection isn't asked for again
+}
+
 // Whether they are others than before.
 bool ArtistWatch::look(metadb_handle_list_cref tracks) {
     looked_ = true;
