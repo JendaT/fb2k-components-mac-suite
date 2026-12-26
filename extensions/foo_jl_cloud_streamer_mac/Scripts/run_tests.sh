@@ -21,7 +21,7 @@ core_begin -O1
 MAC_DIR="$PROJECT_DIR/../../shared/mac"
 CXXFLAGS=(-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall -framework Foundation -framework AppKit
     -DJL_OBJC_PREFIX=cloud_streamer_test)
-MAC=("$MAC_DIR/MacBridge.mm" "$MAC_DIR/MacClock.cpp" "$MAC_DIR/MacExecutor.mm" "$MAC_DIR/MacFiles.cpp"
+MAC=("$MAC_DIR/MacBridge.mm" "$MAC_DIR/MacClock.cpp" "$MAC_DIR/MacDecomposing.mm" "$MAC_DIR/MacExecutor.mm" "$MAC_DIR/MacFiles.cpp"
     "$MAC_DIR/MacHttp.mm" "$MAC_DIR/MacProcesses.cpp" "$MAC_DIR/MacReachability.mm")
 
 echo "==> Compiling unit tests (YtDlpProcess)..."

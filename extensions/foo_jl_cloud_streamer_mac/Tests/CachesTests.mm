@@ -173,6 +173,28 @@ TEST(ranges) {
     CHECK_EQ(fetched("http://127.0.0.1:1/a").message, "Could not connect to the server.");
 }
 
+// What is searched for reaches yt-dlp in the form that NSTask gives it.
+TEST(argumentsOfYtDlp) {
+    const std::string search = "scsearch50:Bj\u00f6rk";
+    std::string said;
+    std::atomic<bool> there{false};
+    const auto started = macPlatform(jl::makeMemorySettings(), std::make_shared<Quiet>()).processes;
+    const auto run = started->start({.program = "/bin/echo", .arguments = {search}}, [&](jl::ProcessResult r) { said = r.output; there = true; });
+    CHECK(run);
+    CHECK(spinUntil([&] { return there.load(); }));
+
+    NSTask* task = [[NSTask alloc] init];
+    task.executableURL = [NSURL fileURLWithPath:@"/bin/echo"];
+    task.arguments = @[ @(search.c_str()) ];
+    NSPipe* pipe = [NSPipe pipe];
+    task.standardOutput = pipe;
+    CHECK([task launchAndReturnError:nil]);
+    NSData* theirs = [pipe.fileHandleForReading readDataToEndOfFile];
+    [task waitUntilExit];
+    CHECK_EQ(said, std::string(static_cast<const char*>(theirs.bytes), theirs.length));
+    CHECK_EQ(said, "scsearch50:Bjo\u0308rk\n");
+}
+
 TEST(noAnswerAfterShutdown) {
     int calls = 0;
     server.hold = true;
