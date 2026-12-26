@@ -572,7 +572,6 @@ void PanelController::selectAndShow(int64_t index) {
 void PanelController::pressed(PanelPart part, const PanelPointer &p) {
     if (!open() || p.secondary) return;
     if (part == PanelPart::Header) {
-        leaveForInput(false);
         m_header->press(p);
         return;
     }
@@ -581,12 +580,12 @@ void PanelController::pressed(PanelPart part, const PanelPointer &p) {
         return;
     }
     if (part != PanelPart::List) return;
-    leaveForInput(true);
+    leaveForInput();
     m_links.sawEvent(*m_list, m_edit, BrowserLinks::InputEvent::Press, p.modifiers);
     m_links.dropPressed(m_edit);
     PointerInput input = p;
     input.at = m_list->toDocument(p.at);
-    m_pressed = input.at;
+    m_pressed = p.at;
     if (style() == kDisplayStyleGrid && m_grid.press(*m_gridHost, input)) return;
     m_edit.press(*m_list, input.at, p.modifiers, p.focuses);
     if (m_linksOffered) m_links.press(*m_list, p.at);
@@ -598,7 +597,7 @@ void PanelController::dragged(PanelPart part, const PanelPointer &p) {
     if (!open()) return;
     if (part == PanelPart::Header) m_header->drag(p);
     if (part != PanelPart::List || m_dragging || !m_pressed) return;
-    if (!draggedFrom(*m_pressed, m_list->toDocument(p.at))) return;
+    if (!draggedFrom(*m_pressed, p.at)) return;
     m_links.dragBegan(*m_list, m_edit);
     m_dragging = ListInput::dragBegins(*m_list);
     if (m_dragging) startDrag();
@@ -608,8 +607,8 @@ void PanelController::released(PanelPart part, const PanelPointer &p) {
     if (!open()) return;
     if (part == PanelPart::Header) m_header->release(p);
     if (part != PanelPart::List || !m_pressed) return;
-    const Point at = m_list->toDocument(p.at), from = *std::exchange(m_pressed, std::nullopt);
-    if (style() == kDisplayStyleGrid) m_grid.release(*m_gridHost, p.clicks, {at.x - from.x, at.y - from.y}, m_dragging);
+    const Point from = *std::exchange(m_pressed, std::nullopt);
+    if (style() == kDisplayStyleGrid) m_grid.release(*m_gridHost, p.clicks, {p.at.x - from.x, p.at.y - from.y}, m_dragging);
     ListInput::release(*m_list, p.clicks);
     if (open()) m_links.release(*m_list, m_edit, p.at, p, p.time);
 }

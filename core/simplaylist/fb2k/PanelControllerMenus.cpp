@@ -138,10 +138,10 @@ std::optional<std::vector<MenuItem>> PanelController::styles() { return styleIte
 // MARK: - Menus
 
 // A press ends the tag field as if the focus had left it, and takes the click that was still waiting.
-void PanelController::leaveForInput(bool focusesList) {
+void PanelController::leaveForInput() {
     const bool field = m_edit.open();
     leaveTagField();
-    if (field && focusesList && m_view->scene().inWindow) m_view->focus(PanelPart::List);
+    if (field && m_view->scene().inWindow) m_view->focus(PanelPart::List);
 }
 
 void PanelController::withStyleMenu(PanelMenu &menu, int submenu, std::function<void(int id)> chosen) {
@@ -191,7 +191,6 @@ std::optional<Point> PanelController::focusPoint() const {
 void PanelController::menuWanted(PanelPart part, std::optional<Point> at) {
     if (!open()) return;
     if (part == PanelPart::Header) {
-        leaveForInput(false);
         const Point point = at.value_or(Point{0, m_frames.header.h});
         showColumnMenu(at ? m_header->columnAt(point.x) : HeaderBarModel::kNoColumn, point);
         return;
@@ -208,7 +207,7 @@ void PanelController::menuWanted(PanelPart part, std::optional<Point> at) {
     }
     if (part != PanelPart::List) return;
 
-    leaveForInput(true);
+    leaveForInput();
     m_links.sawEvent(*m_list, m_edit, BrowserLinks::InputEvent::Press, 0);
     m_links.dropPressed(m_edit);
     int64_t clicked = -1;
@@ -364,6 +363,7 @@ void PanelController::sortColumn(const columns::ColumnPtr &column, std::optional
             m_view->beep();
             return;
         }
+        leaveTagField();
         if (m_view->scene().inWindow && !m_view->listFocused()) m_view->focus(PanelPart::List);
         flush();
         const std::optional<PlaylistRef> ref = m_commands->gatedPlaylist();

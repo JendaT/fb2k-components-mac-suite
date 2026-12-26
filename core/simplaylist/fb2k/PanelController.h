@@ -344,7 +344,7 @@ private:
     // Menus, drags
     metadb_handle_list tracksAt(const IndexSet &indices) const;
     metadb_handle_ptr trackAt(int64_t index) const;
-    void leaveForInput(bool focusesList);
+    void leaveForInput();
     PanelMenu trackMenu(metadb_handle_list_cref tracks, const metadb_handle_ptr &clicked);
     PanelMenu columnMenu(int column);
     PanelDragContent dragContent(const IndexSet &indices, const std::optional<DragCapture> &capture) const;   // no capture: they couldn't be read
@@ -443,7 +443,7 @@ private:
     int64_t m_dropRow = -1;
     bool m_dragging = false;
     std::optional<bool> m_takesCopies;   // of the drag that is over it
-    std::optional<Point> m_pressed;
+    std::optional<Point> m_pressed;      // in the view: a correction or the wheel moves the rows under a mouse that hasn't moved
     bool m_focusRingHidden = false;
 
     // Each with the panel, from opened() on

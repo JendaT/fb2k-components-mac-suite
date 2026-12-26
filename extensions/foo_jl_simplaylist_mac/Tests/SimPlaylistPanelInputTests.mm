@@ -401,6 +401,21 @@ void testHeaderMouse() {
     CHECK_STR(in.heard->take(), "hover header 150,10; cursor header 150,10; hover header none", "the pointer over it");
 }
 
+void testBandMouse() {
+    g_context = "the band's mouse";
+    const In in;
+    in.panel->place({.list = {0, 56, 400, 244}, .header = {0, 28, 400, 28}, .band = {0, 0, 400, 28}});
+    SimPlaylistPanelPart *const band = in.panel->part(PanelPart::Band);
+    const NSPoint where = NSMakePoint(150, 290);
+    in.heard->take();
+    [band mouseDown:in.mouse(NSEventTypeLeftMouseDown, where, kControl)];
+    CHECK_STR(in.heard->take(), "menu band 150,10", "Control opens its menu");
+    [band rightMouseDown:in.mouse(NSEventTypeRightMouseDown, where)];
+    CHECK_STR(in.heard->take(), "menu band 150,10", "as the other button does");
+    [band mouseDown:in.mouse(NSEventTypeLeftMouseDown, where)];
+    CHECK_STR(in.heard->take(), "", "a click is the layout's");
+}
+
 NSEvent *wheel(int amount, bool precise, CGEventFlags flags) {
     CGEventRef cg = CGEventCreateScrollWheelEvent(nullptr, precise ? kCGScrollEventUnitPixel : kCGScrollEventUnitLine, 1, amount);
     CGEventSetFlags(cg, flags);
@@ -823,6 +838,7 @@ int main() {
         testFocus();
         testMouse();
         testHeaderMouse();
+        testBandMouse();
         testWheel();
         testDrops();
         testScene();

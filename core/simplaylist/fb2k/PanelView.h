@@ -245,8 +245,9 @@ struct PanelInput {
     virtual void sawInput(InputSeen what, unsigned modifiers) = 0; // watchInput's
 
     // Menus and commands
-    // A secondary press, or the keyboard's key: no point then, and the menu is at the focused row. Ends the tag field, as if the
-    // focus had left it, and a click that waits; selects what the menu is about; then shows it. The pill has none.
+    // A secondary press, or the keyboard's key: no point then, and the menu is at the focused row. On the list it ends
+    // the tag field, as if the focus had left it, and a click that waits, and selects what the menu is about. On the header the
+    // field stays, as it does for a press there that doesn't sort. The pill has no menu.
     virtual void menuWanted(PanelPart part, std::optional<Point> at) = 0;
     virtual void bandPressed() = 0;                                // its button
     virtual bool pillPressed() = 0;                                // by a screen reader. Whether the list is open now

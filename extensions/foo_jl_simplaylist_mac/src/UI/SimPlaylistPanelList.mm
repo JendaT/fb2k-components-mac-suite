@@ -569,14 +569,16 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
     return jl::point([self convertPoint:event.locationInWindow fromView:nil]);
 }
 
-// A click on the band is the layout's, but for its button.
+// A click on the band is the layout's, but for its button and its menu.
 - (void)mouseDown:(NSEvent *)event {
     const std::shared_ptr<PanelInput> input = _input;
-    if (!input || _part == PanelPart::Band) return [super mouseDown:event];
-    if (isPrimary(event)) {
+    if (!input) return [super mouseDown:event];
+    if (!isPrimary(event)) {
+        if (_part != PanelPart::StatusPill) input->menuWanted(_part, [self at:event]);
+    } else if (_part == PanelPart::Band) {
+        [super mouseDown:event];
+    } else {
         input->pressed(_part, pointerOf(event, self, [self at:event]));
-    } else if (_part == PanelPart::Header) {
-        input->menuWanted(_part, [self at:event]);
     }
 }
 

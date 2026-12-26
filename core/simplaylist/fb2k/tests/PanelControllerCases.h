@@ -980,6 +980,22 @@ TEST(a_drag_within_the_panel_moves_the_tracks) {
     }
 }
 
+// A corrected layout or the wheel moves the rows under a mouse that hasn't moved.
+TEST(a_scroll_under_a_held_button_is_no_drag) {
+    reset();
+    addAlbums("A", 90);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    const Point from = at(window, 1);
+    window.input->pressed(PanelPart::List, pointer(from));
+    window.scroll(30);
+    window.input->dragged(PanelPart::List, pointer({from.x + 1, from.y}));
+    CHECK_EQ(window.count("drag"), 0);
+    window.input->dragged(PanelPart::List, pointer({from.x + 9, from.y + 9}));
+    CHECK_EQ(window.count("drag"), 1);
+    window.input->dragEnded(DropEffect::None);
+}
+
 TEST(a_drag_that_cannot_start_leaves_the_mouse_free) {
     reset();
     addAlbums("A", 9);
@@ -1735,6 +1751,33 @@ TEST(a_menu_a_press_and_a_drop_end_the_field) {
     }
 }
 
+TEST(the_header_leaves_an_open_field_alone_until_it_sorts) {
+    for (const int how : {0, 1, 2}) {
+        reset();
+        addAlbums("A", 9);
+        Editing rig;
+        FakeWindow &window = rig.opened();
+        window.typed = "Better";
+        const auto cell = [&] { return window.input->headerPlan({window.frames.header.w, window.frames.header.h}, {0, 0, 2000, 100}).cells.at(3).box; };
+        const Rect was = cell();
+        if (how == 0) {
+            window.input->pressed(PanelPart::Header, pointer({was.right(), 8}));
+            window.input->dragged(PanelPart::Header, pointer({was.right() + 33, 8}));
+            window.input->released(PanelPart::Header, pointer({was.right() + 33, 8}));
+            CHECK_NEAR(cell().w, was.w + 33, 0.01);
+        }
+        if (how == 1) menuAt(rig, window, PanelPart::Header, Point{was.x + 20, 8});
+        if (how == 2) {
+            const PanelPointer p = pointer({(double)columnX(window, kTitle), 8});
+            window.input->pressed(PanelPart::Header, p);
+            window.input->released(PanelPart::Header, p);
+        }
+        rig.settle();
+        CHECK_EQ(window.field.has_value(), how != 2);
+        CHECK_EQ(writes(), size_t(how == 2 ? 1 : 0));
+    }
+}
+
 TEST(the_field_moves_with_the_document_and_goes_when_its_track_does) {
     reset();
     addAlbums("A", 300);
@@ -2406,6 +2449,23 @@ TEST(a_grid_selects_opens_and_plays_albums) {
     CHECK_EQ(std::count(did.begin(), did.end(), std::string("play 0:3")), 1);
     window.input->menuWanted(PanelPart::List, middle);
     CHECK_EQ(window.menu.host->tracks.get_count(), size_t(3));
+}
+
+TEST(a_grid_that_scrolls_under_a_click_opens_the_album) {
+    reset();
+    addAlbums("A", 200);
+    Rig rig;
+    FakeWindow &window = rig.open({{"jl_style", "grid"}});
+    const RowPaintPlan plan = window.paint();
+    CHECK(plan.tiles.size() >= 4);
+    if (plan.tiles.size() < 4) return;
+    const Rect tile = plan.tiles[1].cover;
+    const Point middle{tile.x + tile.w / 2 - window.offset.x, tile.y + tile.h / 2 - window.offset.y};
+    window.input->pressed(PanelPart::List, pointer(middle));
+    window.scroll(30);
+    window.input->released(PanelPart::List, pointer(middle));
+    rig.settle();
+    CHECK(window.paint().block.has_value());
 }
 
 // MARK: - The panels of the component
