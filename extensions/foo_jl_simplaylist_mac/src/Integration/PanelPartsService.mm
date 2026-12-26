@@ -60,6 +60,7 @@ std::shared_ptr<const jl::simplaylist::PanelParts> panelParts() {
         made->columns = &columnStore();
         made->covers = &coverSource();
         made->callbacks = &panelCallbacks();
+        made->panels = &openPanels();
         made->browsing = &browsingVerbs();
         made->kinds = &playlistKindsReader();
         made->layouts = &profileLayouts();

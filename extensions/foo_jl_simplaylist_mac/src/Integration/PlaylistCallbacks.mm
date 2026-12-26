@@ -80,6 +80,7 @@ private:
 class ControllerPanels final : public EventPanels {
 public:
     bool any() override {
+        if (simplaylist::openPanels().any()) return true;
         std::lock_guard<std::mutex> lock(g_controllersMutex);
         return g_controllers.count > 0;
     }
@@ -88,6 +89,7 @@ public:
         for (SimPlaylistController *controller in copyControllers()) {
             panels.push_back(std::make_shared<ControllerPanel>(controller));
         }
+        for (std::shared_ptr<EventPanel> &panel : simplaylist::openPanels().all()) panels.push_back(std::move(panel));
         return panels;
     }
 };
@@ -170,6 +172,11 @@ PanelCallbacks &callbacks() {
 }  // namespace
 
 simplaylist::PanelCallbacks &simplaylist::panelCallbacks() { return callbacks(); }
+
+simplaylist::OpenPanels &simplaylist::openPanels() {
+    static OpenPanels *const panels = new OpenPanels([] { return SdkPlaylistHost().activePlaylist(); });   // never destroyed
+    return *panels;
+}
 
 SimPlaylistCallbackManager& SimPlaylistCallbackManager::instance() {
     static SimPlaylistCallbackManager manager;

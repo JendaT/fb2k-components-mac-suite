@@ -90,6 +90,7 @@ struct Art {
     std::map<std::string, NSImage *> standIns;     // by cover
     std::set<std::string> none, confirmedNone, outOfDate, wanted;
     uint64_t generation = 1, panels = 0;
+    NSImage *placeholder = nil;                    // else one that draws nothing
 };
 inline Art g_art;
 
@@ -109,7 +110,7 @@ inline Art g_art;
 + (void)sweepArtStore {}
 + (NSImage *)placeholderImage {
     static NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(1, 1)];
-    return image;
+    return panel_fixture::g_art.placeholder ?: image;
 }
 @end
 
