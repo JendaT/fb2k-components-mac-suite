@@ -5,6 +5,7 @@
 
 #include "intake/IntakeActionTable.h"
 
+#include "intake/IntakePath.h"
 #include "intake/IntakeReviewRule.h"
 
 #include <algorithm>
@@ -69,13 +70,6 @@ ActionEntry refreshEntry() {
     e.title = actionBaseTitle(IntakeAction::Refresh);
     e.enabled = true;
     return e;
-}
-
-std::string lastComponent(const std::string &path) {
-    std::string p = path;
-    while (p.size() > 1 && p.back() == '/') p.pop_back();
-    const size_t slash = p.rfind('/');
-    return slash == std::string::npos ? p : p.substr(slash + 1);
 }
 
 } // anonymous namespace
@@ -430,20 +424,20 @@ bool requestForEntry(const ActionEntry &entry, const std::string &reason, CliReq
     return true;
 }
 
-std::string albumLabel(const ActionRoot &root) {
+std::string albumLabel(const ActionRoot &root, path::Style style) {
     if (!root.albumartist.empty() && !root.album.empty()) return root.albumartist + kEnDash + root.album;
     if (!root.album.empty()) return root.album;
     if (!root.albumartist.empty()) return root.albumartist;
-    std::string folder = lastComponent(root.rootPath);
+    std::string folder = lastComponent(root.rootPath, style);
     return folder.empty() ? root.id : folder;
 }
 
-std::string affectedAlbumsText(const std::vector<ActionRoot> &roots, size_t maxListed) {
+std::string affectedAlbumsText(const std::vector<ActionRoot> &roots, path::Style style, size_t maxListed) {
     std::string out;
     const size_t listed = std::min(roots.size(), maxListed);
     for (size_t i = 0; i < listed; i++) {
         if (!out.empty()) out += "\n";
-        out += albumLabel(roots[i]);
+        out += albumLabel(roots[i], style);
     }
     if (roots.size() > listed) {
         if (!out.empty()) out += "\n";

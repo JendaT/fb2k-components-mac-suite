@@ -80,7 +80,7 @@ static void testShareKey() {
 static void testTwoAliasesOfOneShare() {
     g_context = "two-aliases";
     auto a = MountAliases::build(withSystem({smb("/Volumes/share", "//user@nas-lan.local/share"),
-                                             smb("/Volumes/share-1", "//user@10.8.0.1/share")}));
+                                             smb("/Volumes/share-1", "//user@10.8.0.1/share")}), kPosix);
     CHECK_EQ(a->aliasCount(), 2, "two smbfs aliases");
     const std::string lan = rw(*a, "/Volumes/share/income/dump/Fixture Artist - Album/01.wav");
     const std::string vpn = rw(*a, "/Volumes/share-1/income/dump/Fixture Artist - Album/01.wav");
@@ -100,15 +100,15 @@ static void testTwoAliasesOfOneShare() {
 static void testDifferentShares() {
     g_context = "different-shares";
     auto a = MountAliases::build(withSystem({smb("/Volumes/music", "//user@host/music"),
-                                             smb("/Volumes/downloads", "//user@host/downloads")}));
+                                             smb("/Volumes/downloads", "//user@host/downloads")}), kPosix);
     CHECK(rw(*a, "/Volumes/music/a.wav") == "/smbfs:music/a.wav", "music share");
     CHECK(rw(*a, "/Volumes/downloads/a.wav") == "/smbfs:downloads/a.wav", "downloads share");
     CHECK(rw(*a, "/Volumes/music/a.wav") != rw(*a, "/Volumes/downloads/a.wav"), "different shares stay apart");
-    auto cased = MountAliases::build({smb("/Volumes/Music", "//user@nas/Music"), smb("/Volumes/music-1", "//u@10.0.0.2/music")});
+    auto cased = MountAliases::build({smb("/Volumes/Music", "//user@nas/Music"), smb("/Volumes/music-1", "//u@10.0.0.2/music")}, kPosix);
     CHECK(rw(*cased, "/Volumes/Music/a.wav") == rw(*cased, "/Volumes/music-1/a.wav"),
           "share names compare case-insensitively");
     auto sub = MountAliases::build({smb("/Volumes/share", "//user@host/share"),
-                                    smb("/Volumes/sub", "//user@host/share/income")});
+                                    smb("/Volumes/sub", "//user@host/share/income")}, kPosix);
     CHECK(rw(*sub, "/Volumes/sub/dump/a.wav") == rw(*sub, "/Volumes/share/income/dump/a.wav"),
           "a mount of a folder inside the share matches the share mount");
 }
@@ -117,7 +117,7 @@ static void testNested() {
     g_context = "nested";
     auto a = MountAliases::build(withSystem({smb("/Volumes/outer", "//user@host/outer"),
                                              smb("/Volumes/outer/inner", "//user@host/inner"),
-                                             local("/Volumes/outer/disk", "hfs")}));
+                                             local("/Volumes/outer/disk", "hfs")}), kPosix);
     CHECK(rw(*a, "/Volumes/outer/inner/a.wav") == "/smbfs:inner/a.wav", "the longest mount point wins");
     CHECK(rw(*a, "/Volumes/outer/a.wav") == "/smbfs:outer/a.wav", "outside the nested mount");
     CHECK(rw(*a, "/Volumes/outer/innerx/a.wav") == "/smbfs:outer/innerx/a.wav", "a sibling with a longer name");
@@ -125,18 +125,18 @@ static void testNested() {
           "a local mount inside a share passes through");
     auto reordered = MountAliases::build(withSystem({local("/Volumes/outer/disk", "hfs"),
                                                      smb("/Volumes/outer/inner", "//user@host/inner"),
-                                                     smb("/Volumes/outer", "//user@host/outer")}));
+                                                     smb("/Volumes/outer", "//user@host/outer")}), kPosix);
     CHECK(reordered->sameAs(*a), "the table does not depend on the input order");
     CHECK(rw(*reordered, "/Volumes/outer/inner/a.wav") == "/smbfs:inner/a.wav", "same answer reordered");
 }
 
 static void testMountPointItself() {
     g_context = "mount-point";
-    auto a = MountAliases::build({smb("/Volumes/share-1", "//user@host/share")});
+    auto a = MountAliases::build({smb("/Volumes/share-1", "//user@host/share")}, kPosix);
     CHECK(rw(*a, "/Volumes/share-1") == "/smbfs:share", "the mount point itself");
     CHECK(rw(*a, "/Volumes/share-1/") == "/smbfs:share", "with a trailing slash (normalized away)");
     CHECK(rw(*a, "/Volumes") == "/Volumes", "its parent is unchanged");
-    auto trailing = MountAliases::build({smb("/Volumes/share-1/", "//user@host/share")});
+    auto trailing = MountAliases::build({smb("/Volumes/share-1/", "//user@host/share")}, kPosix);
     CHECK(rw(*trailing, "/Volumes/share-1/a") == "/smbfs:share/a", "a mount point listed with a trailing slash");
 }
 
@@ -145,19 +145,19 @@ static void testNoMounts() {
     auto none = MountAliases::none();
     CHECK(!none->hasAliases() && none->aliasCount() == 0, "none has no aliases");
     CHECK(rw(*none, "/Volumes/share/a.wav") == "/Volumes/share/a.wav", "none changes nothing");
-    auto empty = MountAliases::build({});
+    auto empty = MountAliases::build({}, kPosix);
     CHECK(empty->sameAs(*none), "an empty list is none");
-    auto localOnly = MountAliases::build(withSystem({}));
+    auto localOnly = MountAliases::build(withSystem({}), kPosix);
     CHECK(localOnly->sameAs(*none), "local mounts alone are none");
     CHECK(none->describe() == "no smbfs mounts", "describe without aliases");
     auto otherNetwork = MountAliases::build({MountEntry{"/Volumes/nfs", "host:/export", "nfs"},
-                                             MountEntry{"/Volumes/afp", "//user@host/share", "afpfs"}});
+                                             MountEntry{"/Volumes/afp", "//user@host/share", "afpfs"}}, kPosix);
     CHECK(!otherNetwork->hasAliases() && rw(*otherNetwork, "/Volumes/afp/a") == "/Volumes/afp/a",
           "only smbfs is rewritten");
-    auto badSource = MountAliases::build({smb("/Volumes/odd", "not-a-source")});
+    auto badSource = MountAliases::build({smb("/Volumes/odd", "not-a-source")}, kPosix);
     CHECK(!badSource->hasAliases() && rw(*badSource, "/Volumes/odd/a") == "/Volumes/odd/a",
           "an smbfs mount with an unusable source passes through");
-    auto relative = MountAliases::build({smb("relative/mount", "//h/share")});
+    auto relative = MountAliases::build({smb("relative/mount", "//h/share")}, kPosix);
     CHECK(!relative->hasAliases(), "a relative mount point is skipped");
 }
 
@@ -166,54 +166,54 @@ static void testNfd() {
     const std::string nfc = "M\xC3\xBAsica";   // "Música", U+00FA precomposed
     const std::string nfd = "Mu\xCC\x81sica";  // u + U+0301 combining acute
     auto a = MountAliases::build({smb("/Volumes/" + nfd, "//user@host/" + nfd),
-                                  smb("/Volumes/" + nfc + "-1", "//user@10.0.0.3/" + nfc)});
+                                  smb("/Volumes/" + nfc + "-1", "//user@10.0.0.3/" + nfc)}, kPosix);
     const std::string viaNfd = rw(*a, "/Volumes/" + nfc + "/Fixture Artist/" + nfd + ".wav");
     const std::string viaNfc = rw(*a, "/Volumes/" + nfc + "-1/Fixture Artist/" + nfc + ".wav");
     CHECK(viaNfd == "/smbfs:m\xC3\xBAsica/Fixture Artist/" + nfc + ".wav",
           "an NFD mount point matches an NFC query; the key is NFC");
     CHECK(viaNfd == viaNfc, "NFD and NFC sources of one share give one key");
     auto encoded = MountAliases::build({smb("/Volumes/x", "//user@host/Mu%CC%81sica"),
-                                        smb("/Volumes/y", "//user@host/M%C3%BAsica")});
+                                        smb("/Volumes/y", "//user@host/M%C3%BAsica")}, kPosix);
     CHECK(rw(*encoded, "/Volumes/x/a") == rw(*encoded, "/Volumes/y/a"), "percent-encoded NFD and NFC agree");
 }
 
 static void testStackedAndSame() {
     g_context = "stacked";
     auto a = MountAliases::build({smb("/Volumes/share", "//user@host/first"),
-                                  smb("/Volumes/share", "//user@host/second")});
+                                  smb("/Volumes/share", "//user@host/second")}, kPosix);
     CHECK_EQ(a->aliasCount(), 1, "one mount point, one entry");
     CHECK(rw(*a, "/Volumes/share/a") == "/smbfs:second/a", "the later (top) mount wins");
-    auto b = MountAliases::build({smb("/Volumes/share", "//user@host/second")});
+    auto b = MountAliases::build({smb("/Volumes/share", "//user@host/second")}, kPosix);
     CHECK(a->sameAs(*b), "same entries compare equal");
-    auto c = MountAliases::build({smb("/Volumes/share", "//user@host/other")});
+    auto c = MountAliases::build({smb("/Volumes/share", "//user@host/other")}, kPosix);
     CHECK(!c->sameAs(*b), "a different alias differs");
-    auto d = MountAliases::build({smb("/Volumes/share", "//other-user@other-host/second")});
+    auto d = MountAliases::build({smb("/Volumes/share", "//other-user@other-host/second")}, kPosix);
     CHECK(d->sameAs(*b), "user and host do not matter");
 }
 
 static void testChangedBases() {
     g_context = "changed-bases";
     using Bases = std::vector<std::string>;
-    auto a = MountAliases::build(withSystem({smb("/Volumes/share", "//user@host/share")}));
+    auto a = MountAliases::build(withSystem({smb("/Volumes/share", "//user@host/share")}), kPosix);
     CHECK(MountAliases::changedBases(*a, *a).empty(), "the same table: none");
     auto b = MountAliases::build(withSystem({smb("/Volumes/share", "//user@host/share"),
-                                             smb("/Volumes/backup", "//user@host/backup")}));
+                                             smb("/Volumes/backup", "//user@host/backup")}), kPosix);
     CHECK(MountAliases::changedBases(*a, *b) == Bases({"/Volumes/backup", "/smbfs:backup"}),
           "an added mount: its mount point as each table rewrites it");
     CHECK(MountAliases::changedBases(*b, *a) == Bases({"/smbfs:backup", "/Volumes/backup"}), "a removed one");
-    auto c = MountAliases::build({smb("/Volumes/share", "//user@host/other")});
+    auto c = MountAliases::build({smb("/Volumes/share", "//user@host/other")}, kPosix);
     CHECK(MountAliases::changedBases(*a, *c) == Bases({"/smbfs:share", "/smbfs:other"}),
           "another share at the same mount point");
-    auto nested = MountAliases::build({smb("/Volumes/share", "//user@host/share"), local("/Volumes/share/disk", "hfs")});
+    auto nested = MountAliases::build({smb("/Volumes/share", "//user@host/share"), local("/Volumes/share/disk", "hfs")}, kPosix);
     CHECK(MountAliases::changedBases(*nested, *a) == Bases({"/Volumes/share/disk", "/smbfs:share/disk"}),
           "a nested pass-through mount going away: its keys now go through the share's alias");
-    auto withUsb = MountAliases::build(withSystem({smb("/Volumes/share", "//user@host/share"), local("/Volumes/usb")}));
+    auto withUsb = MountAliases::build(withSystem({smb("/Volumes/share", "//user@host/share"), local("/Volumes/usb")}), kPosix);
     CHECK(MountAliases::changedBases(*a, *withUsb).empty(), "a local mount outside every share changes nothing");
 }
 
 static void testMountPointCase() {
     g_context = "mount-case";
-    auto a = MountAliases::build({smb("/Volumes/Music", "//user@host/Music")});
+    auto a = MountAliases::build({smb("/Volumes/Music", "//user@host/Music")}, kPosix);
     CHECK(rw(*a, "/Volumes/music/income/Fixture Album") == "/smbfs:music/income/Fixture Album",
           "a CLI root spelled in another case is aliased");
     CHECK(rw(*a, "/Volumes/Music/income/Fixture Album/01.wav") == "/smbfs:music/income/Fixture Album/01.wav",
@@ -221,11 +221,11 @@ static void testMountPointCase() {
     CHECK(rw(*a, "/VOLUMES/MUSIC") == "/smbfs:music", "the mount point itself, in any case");
     CHECK(rw(*a, "/Volumes/music/Income/x") == "/smbfs:music/Income/x", "the rest of the path keeps its case");
     CHECK(rw(*a, "/Volumes/musicx/a") == "/Volumes/musicx/a", "still only at a path boundary");
-    auto accented = MountAliases::build({smb("/Volumes/\xC3\x89T\xC3\x89", "//user@host/ete")});  // "ÉTÉ"
+    auto accented = MountAliases::build({smb("/Volumes/\xC3\x89T\xC3\x89", "//user@host/ete")}, kPosix);  // "ÉTÉ"
     CHECK(rw(*accented, "/Volumes/\xC3\xA9t\xC3\xA9/a") == "/Volumes/\xC3\xA9t\xC3\xA9/a",
           "non-ASCII letters are compared as bytes");
     CHECK(rw(*accented, "/volumes/\xC3\x89t\xC3\x89/a") == "/smbfs:ete/a", "ASCII around them is folded");
-    auto nested = MountAliases::build({smb("/Volumes/Share", "//user@host/share"), local("/Volumes/Share/Disk", "hfs")});
+    auto nested = MountAliases::build({smb("/Volumes/Share", "//user@host/share"), local("/Volumes/Share/Disk", "hfs")}, kPosix);
     CHECK(rw(*nested, "/volumes/share/disk/a") == "/volumes/share/disk/a",
           "a nested pass-through mount is matched ignoring case too");
 }
@@ -233,7 +233,7 @@ static void testMountPointCase() {
 static void testMountBelow() {
     g_context = "mount-below";
     auto a = MountAliases::build(withSystem({smb("/Volumes/Music", "//user@host/music"),
-                                             local("/Volumes/Music/Disk", "hfs")}));
+                                             local("/Volumes/Music/Disk", "hfs")}), kPosix);
     CHECK(a->hasMountBelow("/Volumes"), "a share mounted in the folder");
     CHECK(a->hasMountBelow("/volumes"), "ASCII case ignored, as rewrite() does");
     CHECK(a->hasMountBelow("/"), "everything lies below \"/\"");
@@ -286,8 +286,8 @@ static bool hasNote(const MountAliases &a, const std::string &part) {
 static void testShareLinkOnShare() {
     g_context = "link-on-share";
     const std::vector<MountEntry> mounts = bothMounts();
-    auto lan = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")});
-    auto vpn = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music-1")});
+    auto lan = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")}, kPosix);
+    auto vpn = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music-1")}, kPosix);
     const std::string rootKey = rw(*lan, "/Volumes/music/income/dump/Fixture Artist - Album");
     CHECK(rootKey == "/smbfs:music/income/dump/Fixture Artist - Album", "the /Volumes-form root key names the share");
     CHECK(rw(*lan, kLink + "/income/dump/Fixture Artist - Album") == rootKey,
@@ -320,7 +320,7 @@ static void testShareLinkOnShare() {
 static void testShareLinkOffShare() {
     g_context = "link-mirror";
     const std::vector<MountEntry> mounts = bothMounts();
-    auto mirror = MountAliases::build(mounts, {linkRead(kLink, "/Users/x/mirror/music")});
+    auto mirror = MountAliases::build(mounts, {linkRead(kLink, "/Users/x/mirror/music")}, kPosix);
     const std::string row = kLink + "/income/dump/Fixture Artist - Album/01.wav";
     CHECK(rw(*mirror, row) == "/Users/x/mirror/music/income/dump/Fixture Artist - Album/01.wav",
           "link -> mirror: the mirror's key, no share key");
@@ -337,7 +337,7 @@ static void testShareLinkOffShare() {
 
     g_context = "link-placeholder";
     // Unmounted: no smbfs entry; the agent points the link at /Volumes/music.
-    auto placeholder = MountAliases::build(withSystem({}), {linkRead(kLink, "/Volumes/music")});
+    auto placeholder = MountAliases::build(withSystem({}), {linkRead(kLink, "/Volumes/music")}, kPosix);
     CHECK(rw(*placeholder, kLink + "/income/a") == rw(*placeholder, "/Volumes/music/income/a") &&
               rw(*placeholder, "/Volumes/music/income/a") == "/Volumes/music/income/a",
           "link -> placeholder: the unaliased /Volumes/music root key, as /Volumes rows have while unmounted");
@@ -351,7 +351,7 @@ static void testShareLinkOffShare() {
     // A local disk mounted inside the share passes through: not on the share.
     auto nested = MountAliases::build(withSystem({smb("/Volumes/music", "//user@host/music"),
                                                   local("/Volumes/music/disk", "hfs")}),
-                                      {linkRead(kLink, "/Volumes/music/disk/sub")});
+                                      {linkRead(kLink, "/Volumes/music/disk/sub")}, kPosix);
     CHECK(nested->links().size() == 1 && !nested->links()[0].onShare &&
               nested->links()[0].targetKey == "/Volumes/music/disk/sub",
           "a target on a local mount inside the share is off the share");
@@ -360,7 +360,7 @@ static void testShareLinkOffShare() {
 static void testShareLinkMatching() {
     g_context = "link-boundary";
     const std::vector<MountEntry> mounts = bothMounts();
-    auto a = MountAliases::build(mounts, {linkRead("/Users/x/music", "/Volumes/music")});
+    auto a = MountAliases::build(mounts, {linkRead("/Users/x/music", "/Volumes/music")}, kPosix);
     CHECK(rw(*a, "/Users/x/music2/a.wav") == "/Users/x/music2/a.wav", "/Users/x/music2 is not under /Users/x/music");
     CHECK(rw(*a, "/Users/x/music/a.wav") == "/smbfs:music/a.wav", "/Users/x/music/a.wav is");
     CHECK(rw(*a, "/Users/x/mus") == "/Users/x/mus", "a shorter name is not");
@@ -376,7 +376,7 @@ static void testShareLinkMatching() {
     g_context = "link-nfd";
     const std::string nfc = "/Users/x/M\xC3\xBAsica/NAS";   // "Música", precomposed
     const std::string nfd = "/Users/x/Mu\xCC\x81sica/NAS";  // decomposed
-    auto n = MountAliases::build(mounts, {linkRead(nfd, "/Volumes/music")});
+    auto n = MountAliases::build(mounts, {linkRead(nfd, "/Volumes/music")}, kPosix);
     CHECK(rw(*n, nfc + "/Fixture Artist/01.wav") == "/smbfs:music/Fixture Artist/01.wav",
           "NFD link text meets an NFC row");
     CHECK(rw(*n, nfd + "/Fixture Artist/01.wav") == "/smbfs:music/Fixture Artist/01.wav", "and an NFD row");
@@ -387,7 +387,7 @@ static void testShareLinkMatching() {
     // A link inside another link's folder (as the kernel would resolve it):
     // the longer one wins for its own rows.
     auto nestedLinks = MountAliases::build(mounts, {linkRead("/Users/x/a", "/Users/x/mirror"),
-                                                    linkRead("/Users/x/a/b", "/Volumes/music-1/sub")});
+                                                    linkRead("/Users/x/a/b", "/Volumes/music-1/sub")}, kPosix);
     CHECK(rw(*nestedLinks, "/Users/x/a/b/c.wav") == "/smbfs:music/sub/c.wav", "the longer link wins");
     CHECK(rw(*nestedLinks, "/Users/x/a/c.wav") == "/Users/x/mirror/c.wav", "the shorter one elsewhere");
     CHECK(!nestedLinks->underOffShareLink(key("/Users/x/a/b/c.wav")) &&
@@ -397,7 +397,7 @@ static void testShareLinkMatching() {
           "links() by link key");
 
     g_context = "link-to-root";
-    auto toRoot = MountAliases::build(mounts, {linkRead("/Users/x/rootlink", "/")});
+    auto toRoot = MountAliases::build(mounts, {linkRead("/Users/x/rootlink", "/")}, kPosix);
     CHECK(rw(*toRoot, "/Users/x/rootlink/etc/a") == "/etc/a" && rw(*toRoot, "/Users/x/rootlink") == "/",
           "a link to / maps onto the rest of the path (no //)");
 }
@@ -406,9 +406,9 @@ static void testShareLinkChanges() {
     g_context = "link-changed-bases";
     using Bases = std::vector<std::string>;
     const std::vector<MountEntry> mounts = withSystem({smb("/Volumes/music", "//user@host/music")});
-    auto onShare = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")});
-    auto repointed = MountAliases::build(mounts, {linkRead(kLink, "/Users/x/mirror/music")});
-    auto removed = MountAliases::build(mounts);
+    auto onShare = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")}, kPosix);
+    auto repointed = MountAliases::build(mounts, {linkRead(kLink, "/Users/x/mirror/music")}, kPosix);
+    auto removed = MountAliases::build(mounts, kPosix);
     CHECK(MountAliases::changedBases(*onShare, *onShare).empty(), "the same table: none");
     CHECK(MountAliases::changedBases(*onShare, *repointed) == Bases({"/smbfs:music", "/Users/x/mirror/music"}),
           "a re-point: the link as each table rewrites it");
@@ -416,13 +416,13 @@ static void testShareLinkChanges() {
           "a removed link: the old target is still reported");
     CHECK(MountAliases::changedBases(*removed, *onShare) == Bases({kLink, "/smbfs:music"}), "an added link");
     // The share unmounts; the agent points the link at the placeholder.
-    auto unmounted = MountAliases::build(withSystem({}), {linkRead(kLink, "/Volumes/music")});
+    auto unmounted = MountAliases::build(withSystem({}), {linkRead(kLink, "/Volumes/music")}, kPosix);
     const Bases unmount = MountAliases::changedBases(*onShare, *unmounted);
     CHECK(unmount == Bases({"/smbfs:music", "/Volumes/music", "/smbfs:music", "/Volumes/music"}),
           "the mount and the link entry both change (the link's target key moved)");
     // A link and a mount point spelled alike in two tables stay apart.
-    auto mountX = MountAliases::build({smb("/Volumes/x", "//user@host/x")});
-    auto linkX = MountAliases::build(withSystem({}), {linkRead("/Volumes/x", "/Users/x/mirror")});
+    auto mountX = MountAliases::build({smb("/Volumes/x", "//user@host/x")}, kPosix);
+    auto linkX = MountAliases::build(withSystem({}), {linkRead("/Volumes/x", "/Users/x/mirror")}, kPosix);
     CHECK(MountAliases::changedBases(*mountX, *linkX).size() == 4, "a link never merges with a mount key");
 
     g_context = "link-same";
@@ -430,14 +430,14 @@ static void testShareLinkChanges() {
                                               linkRead("/Users/x/other", "/Users/x/mirror"),
                                               linkRead("/Users/x/plain", "", ShareLinkStatus::NotLink)};
     const std::vector<ShareLinkRead> reordered = {reads[2], reads[1], reads[0]};
-    auto first = MountAliases::build(mounts, reads);
-    auto second = MountAliases::build(mounts, reordered);
+    auto first = MountAliases::build(mounts, reads, kPosix);
+    auto second = MountAliases::build(mounts, reordered, kPosix);
     CHECK(first->sameAs(*second) && second->sameAs(*first), "links (and notes) in another order: the same table");
     CHECK(rw(*first, kLink + "/a") == rw(*second, kLink + "/a"), "same answers");
     CHECK(!first->sameAs(*onShare), "more links: another table");
     CHECK(!repointed->sameAs(*onShare), "a re-point: another table");
-    CHECK(MountAliases::build(mounts, {})->sameAs(*removed), "no links is the one-argument table");
-    CHECK(!MountAliases::build(mounts, {linkRead("/Users/x/plain", "", ShareLinkStatus::NotLink)})->sameAs(*removed),
+    CHECK(MountAliases::build(mounts, {}, kPosix)->sameAs(*removed), "no links is the one-argument table");
+    CHECK(!MountAliases::build(mounts, {linkRead("/Users/x/plain", "", ShareLinkStatus::NotLink)}, kPosix)->sameAs(*removed),
           "a new note alone is another table (logged once)");
 }
 
@@ -455,7 +455,7 @@ static void testShareLinkRejected() {
         linkRead("/Users/x/NAS/music", "", ShareLinkStatus::OnNetwork),
         linkRead("/Users/x/loop", "", ShareLinkStatus::Loop),
         linkRead("/Users/x/no-target", ""),                   // a Link without a usable target
-    });
+    }, kPosix);
     CHECK(t->links().empty(), "no link entry for any of them");
     CHECK_EQ(t->notes().size(), 10, "one note each");
     CHECK(hasNote(*t, "\"/Volumes/music\": a mount point") && hasNote(*t, "\"/volumes/MUSIC-1\": a mount point") &&
@@ -481,9 +481,9 @@ static void testShareLinkRejected() {
               linkRead("/System/Volumes/Data", "/Users/x/mirror"), linkRead("/Volumes/music/link", "/Volumes/music-1"),
               linkRead("/Users/x/plain", "", ShareLinkStatus::NotLink),
               linkRead("/Users/x/none", "", ShareLinkStatus::Missing),
-              linkRead("/Users/x/NAS/music", "", ShareLinkStatus::OnNetwork), linkRead("/Users/x/no-target", "")})),
+              linkRead("/Users/x/NAS/music", "", ShareLinkStatus::OnNetwork), linkRead("/Users/x/no-target", "")}, kPosix)),
           "notes are sorted: the input order does not matter");
-    auto noMounts = MountAliases::build({}, {linkRead(kLink, "/Volumes/music")});
+    auto noMounts = MountAliases::build({}, {linkRead(kLink, "/Volumes/music")}, kPosix);
     CHECK(noMounts->links().empty() && hasNote(*noMounts, "on a network volume"),
           "with no mount table nothing is known to be local: no entry");
 }
@@ -496,39 +496,39 @@ static void testShareLinkSummary() {
     std::vector<std::string> reasons;
     auto t = MountAliases::build(mounts,
                                  {linkRead(kLink, "/Volumes/music-1"), linkRead("/Users/x/plain", "", ShareLinkStatus::NotLink),
-                                  linkRead("/Volumes/music", "/Users/x/mirror")},
+                                  linkRead("/Volumes/music", "/Users/x/mirror")}, kPosix,
                                  &reasons);
     CHECK(reasons == std::vector<std::string>({"", "not a symlink", "a mount point"}),
           "one reason per link, in input order; empty for the mapped one");
     CHECK(t->links().size() == 1, "the reasons change nothing in the table");
     std::vector<std::string> none = {"stale"};
-    MountAliases::build(mounts, {}, &none);
+    MountAliases::build(mounts, {}, kPosix, &none);
     CHECK(none.empty(), "no links: no reasons (the vector is reset)");
 
     g_context = "link-summary";
     const std::string arrow = "\xE2\x86\x92 ";
-    ShareLinkSummary s = summarizeShareLink(linkRead(kLink, "/Volumes/music-1"), mounts);
+    ShareLinkSummary s = summarizeShareLink(linkRead(kLink, "/Volumes/music-1"), mounts, kPosix);
     CHECK(s.used && s.onShare && s.text == arrow + "/Volumes/music-1 (share music)",
           "on the share: the raw target and the share name");
-    s = summarizeShareLink(linkRead(kLink, "/Volumes/music-1/sub/dir"), mounts);
+    s = summarizeShareLink(linkRead(kLink, "/Volumes/music-1/sub/dir"), mounts, kPosix);
     CHECK(s.used && s.onShare && s.text == arrow + "/Volumes/music-1/sub/dir (share music)",
           "a folder inside the share: the share name alone");
-    s = summarizeShareLink(linkRead(kLink, "/Users/x/mirror/music"), mounts);
+    s = summarizeShareLink(linkRead(kLink, "/Users/x/mirror/music"), mounts, kPosix);
     CHECK(s.used && !s.onShare && s.text == arrow + "/Users/x/mirror/music (not on a share)", "a mirror");
-    s = summarizeShareLink(linkRead(kLink, "/Volumes/music"), withSystem({}));
+    s = summarizeShareLink(linkRead(kLink, "/Volumes/music"), withSystem({}), kPosix);
     CHECK(s.used && !s.onShare && s.text == arrow + "/Volumes/music (not on a share)",
           "the unmounted placeholder: used, not on a share");
-    s = summarizeShareLink(linkRead("/Users/x/plain", "", ShareLinkStatus::NotLink), mounts);
+    s = summarizeShareLink(linkRead("/Users/x/plain", "", ShareLinkStatus::NotLink), mounts, kPosix);
     CHECK(!s.used && s.text == "not a symlink", "not a symlink");
-    s = summarizeShareLink(linkRead("/Users/x/none", "", ShareLinkStatus::Missing), mounts);
+    s = summarizeShareLink(linkRead("/Users/x/none", "", ShareLinkStatus::Missing), mounts, kPosix);
     CHECK(!s.used && s.text == "missing", "missing");
-    s = summarizeShareLink(linkRead("/Users/x/loop", "", ShareLinkStatus::Loop), mounts);
+    s = summarizeShareLink(linkRead("/Users/x/loop", "", ShareLinkStatus::Loop), mounts, kPosix);
     CHECK(!s.used && s.text == "a symlink loop", "a loop");
-    s = summarizeShareLink(linkRead("/Users/x/NAS/music", "", ShareLinkStatus::OnNetwork), mounts);
+    s = summarizeShareLink(linkRead("/Users/x/NAS/music", "", ShareLinkStatus::OnNetwork), mounts, kPosix);
     CHECK(!s.used && s.text == "on a network volume: ignored", "on a network volume");
-    s = summarizeShareLink(linkRead("/Volumes/music", "/Users/x/mirror"), mounts);
+    s = summarizeShareLink(linkRead("/Volumes/music", "/Users/x/mirror"), mounts, kPosix);
     CHECK(!s.used && s.text == "a mount point: ignored", "read as a link, rejected by the table");
-    s = summarizeShareLink(linkRead(kLink, "/Volumes/music"), {});
+    s = summarizeShareLink(linkRead(kLink, "/Volumes/music"), {}, kPosix);
     CHECK(!s.used && s.text == "on a network volume: ignored", "no mount table: nothing is known to be local");
 }
 

@@ -1,0 +1,76 @@
+0 lane: free, a scan may start; build: 
+
+# none unchecked
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy…
+0 Info [intake] gc dry run: starting for 1 root: itk_00000001
+0 bar: Checking what Delete removes for Artist 1 – Album 1…
+0 read the sidecars of 1
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root, with a gc dry run
+0 Debug [intake] run: gc itk_00000001 --dry-run --json
+0 runs gc | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 exit 0
+0 Debug [intake] gc: ok, exit 0, 0.00 s
+0 bar: Checked what Delete removes for Artist 1 – Album 1 [check]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 2 income entries in 1, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 3 path(s): /Income/1/a.flac | /Income/1/low.mp3 (lower-quality copy) | /Income/1/cover.jpg (other file); gc's list for 1 of 1 root(s); Swap, then delete offered (2 income row(s))
+0 lane: free; build: the open question
+0 sheet:
+    Delete the local copy of this album?
+    /Income/1/a.flac
+/Income/1/low.mp3 (lower-quality copy)
+/Income/1/cover.jpg (other file)
+
+2 rows in the active playlist still play these files. "Swap, then delete" points them at the library copies first.
+
+The library copies stay. gc checks them against the journal before it deletes anything.
+    buttons: [Delete] [Cancel] [Swap, then delete]
+0 the button Swap, then delete
+0 Debug [intake] delete: income-row census over 1 playlist(s): 2 income entries in 1, 0 unchecked
+0 swap of 1
+0 the swap ends
+0 Debug [intake] delete: income-row census over 1 playlist(s): 2 income entries in 1, 0 unchecked
+0 ERROR [intake] delete-local: not run: 2 row(s) in 1 playlist(s) still point at the income paths of these roots; nothing deleted
+0 lane: free, a scan may start; build: 
+
+# and gc's list comes meanwhile
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy…
+0 Info [intake] gc dry run: starting for 1 root: itk_00000001
+0 bar: Checking what Delete removes for Artist 1 – Album 1…
+0 read the sidecars of 1
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root, with a gc dry run
+0 Debug [intake] run: gc itk_00000001 --dry-run --json
+0 runs gc | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 10 s have passed
+0 Debug [intake] gc: no exit within the time budget
+0 Info [intake] gc dry run: no answer within 10 s; the lane is free again, and its list is shown if it comes while the confirmation is open
+0 lane: free; build: the open question
+10000 bar: Checked what Delete removes for Artist 1 – Album 1 [check]
+10000 Debug [intake] delete: income-row census over 1 playlist(s): 2 income entries in 1, 0 unchecked
+10000 Debug [intake] delete-local: confirmation: 2 path(s): /Income/1/a.flac | /Income/1/b.flac; from the records: gc's list is late; Swap, then delete offered (2 income row(s))
+10000 sheet:
+    Delete the local copy of this album?
+    /Income/1/a.flac
+/Income/1/b.flac
+
+Intake's exact list did not come within 10 s; this list comes from the album's record.
+
+The other files in these folders that were copied to the library (covers, cues, logs) are deleted too.
+
+2 rows in the active playlist still play these files. "Swap, then delete" points them at the library copies first.
+
+The library copies stay. gc checks them against the journal before it deletes anything.
+    buttons: [Delete] [Cancel] [Swap, then delete]
+10000 the button Swap, then delete
+10000 Debug [intake] delete: income-row census over 1 playlist(s): 2 income entries in 1, 0 unchecked
+10000 swap of 1
+10000 exit 0
+10000 Debug [intake] gc: ok, exit 0, 0.00 s
+10000 the swap ends
+10000 Debug [intake] delete: income-row census over 1 playlist(s): 2 income entries in 1, 0 unchecked
+10000 ERROR [intake] delete-local: not run: 2 row(s) in 1 playlist(s) still point at the income paths of these roots; nothing deleted
+10000 lane: free, a scan may start; build: 
+10000 the others: tags begin in /cache;setup begins in /cache;

@@ -6,11 +6,10 @@
 //  as foobar2000 on Windows has them.
 //
 
-#include "fb2k/tests/FakeHost.h"
 #include "intake/IntakeLog.h"
 #include "intake/fb2k/IntakeConfig.h"
 #include "intake/fb2k/IntakeNativePath.h"
-#include "intake/fb2k/IntakePlatform.h"
+#include "intake/fb2k/tests/FakeFoobar.h"
 #include "intake/tests/Suite.h"
 
 using namespace jl::intake;
@@ -18,10 +17,6 @@ using namespace jl::intake;
 namespace {
 std::vector<std::string> g_log;
 }
-
-JL_COMPONENT_BEGIN(intake)
-std::chrono::steady_clock::time_point steadyNow() { return {}; }
-JL_COMPONENT_END
 
 TEST(settings) {
     FakeStore &store = *host().store;

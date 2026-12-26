@@ -295,4 +295,11 @@ TEST(windows) {
     CHECK(normalizePath(buffer, buffer, view, kWindows) == PathStatus::Ok && view == "D:/b", "in place");
     CHECK(pathOfKey("D:/Music/A", kWindows) == "D:\\Music\\A" && pathOfKey("/a/b", kPosix) == "/a/b", "a key as a path");
     CHECK(normalizePath("D:\\Music", key, kPosix) == PathStatus::Relative, "Posix knows no drive");
+
+    CHECK(lastComponent("D:\\Music/A\\/", kWindows) == "A" && lastComponent("\\\\nas\\music", kWindows) == "music" &&
+              lastComponent("D:\\", kWindows) == "D:" && lastComponent("A", kWindows) == "A" && lastComponent("", kWindows).empty(),
+          "the last component");
+    CHECK(lastComponent("/a/b//", kPosix) == "b" && lastComponent("/a\\b", kPosix) == "a\\b" && lastComponent("//", kPosix).empty() &&
+              lastComponent("", kPosix).empty(),
+          "from \"/\"");
 }

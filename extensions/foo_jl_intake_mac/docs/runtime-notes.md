@@ -197,8 +197,8 @@ or `[]` is 2; otherwise 1. A truncated or empty output is `E_NO_CLI`.
 ### Tag reads and tag writes
 
 [`core/intake/IntakeTagFlowRules.h`, `core/intake/IntakeTagWriteRun.h`,
-`core/intake/IntakeTagReread.h`, `core/intake/IntakeTagAddress.h`, `src/UI/IntakeTagSession.h`,
-`src/Integration/IntakeTagFlow.h`; doc 04 "Tag review"]
+`core/intake/IntakeTagReread.h`, `core/intake/IntakeTagAddress.h`, `core/intake/IntakeTagSession.h`,
+`core/intake/fb2k/IntakeTagFlow.h`; doc 04 "Tag review"]
 
 - **Two runners.** The window has one for lookups and one for offline reads
   and dry runs, so Stop ends the lookup alone. Its late reply is dropped;
@@ -531,7 +531,7 @@ probe, 2026-11-15). What the component does with them:
     is rebuilt on mount and unmount.
   - An unmounted share is absent from the table: its rows match nothing
     and never hang.
-- **Swap to library paths** [`src/Integration/IntakeSwap.h`]:
+- **Swap to library paths** [`core/intake/fb2k/IntakeSwap.h`]:
   - `filesystem::g_get_canonical_path` maps a `/Volumes/...` path back to
     `mac-volume://<UUID>/...`, and `metadb::handle_create` on that returns
     the playlist's own handle (no duplicate metadb entry).

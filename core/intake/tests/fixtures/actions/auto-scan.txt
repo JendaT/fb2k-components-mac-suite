@@ -1,0 +1,331 @@
+0 lane: free, a scan may start; build: 
+
+# nothing new
+0 Info [intake] auto-scan: scanning income web (startup)
+0 bar: Scanning income web…
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 menu: [Propose (scan running) -] [Assign to other collection (scan running)… -] [Approve (scan running) -] [Reject (scan running)… -] [Execute placement (scan running)… -] [Resume placement (scan running) -] [Swap to library paths -] [Delete local copy (scan running)… -] [Refresh intake status]
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Propose (scan running)
+0 Debug [intake] menu: Propose (scan running): not run: the item is disabled
+0 auto-scan of other: lane taken
+0 10 s have passed
+0 Debug [intake] scan: no exit within the time budget
+0 Info [intake] auto-scan: web still running (E_CLI_TIMEOUT: no reply after 10 s; the scan continues)
+0 exit 0
+0 Debug [intake] scan: ok, exit 0, 0.00 s
+0 Info [intake] auto-scan: web done in 0.0 s: 0 new roots, 1 kept
+0 bar: Scanned web [check]
+0 refresh
+0 the auto-scan hears: finished
+0 lane: free, a scan may start; build: 
+0 loaded
+
+# new albums, none to propose
+0 Info [intake] auto-scan: scanning income web (new files)
+0 bar: Scanning income web…
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+0 exit 1
+0 Debug [intake] scan: partial, exit 1, 0.00 s, errors: E_IO
+0 Info [intake] auto-scan: web done in 0.0 s with errors: 2 new roots, 1 kept; E_IO: no way (/Income/3)
+0 Debug [intake] auto-scan: web: no propose for 2 roots: itk_00000001 (new), itk_00000002 (new)
+0 bar: Scan failed: E_IO: no way [cross]
+0 refresh
+0 the auto-scan hears: finished
+0 lane: free, a scan may start; build: 
+0 loaded
+
+# a propose follows
+0 Info [intake] auto-scan: scanning income web (new files)
+0 bar: Scanning income web…
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+0 exit 0
+0 Debug [intake] scan: ok, exit 0, 0.00 s
+0 Info [intake] auto-scan: web done in 0.0 s: 2 new roots, 1 kept
+0 Info [intake] propose: starting after auto-scan of web for 2 roots: itk_00000001 itk_00000002
+0 bar: Proposing 2 albums…
+0 Debug [intake] run: propose itk_00000001 itk_00000002 --json
+0 runs propose | itk_00000001 | itk_00000002 | --json > /cache/
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 menu: [Propose (scan running) -] [Assign to other collection (scan running)… -] [Approve (scan running) -] [Reject (scan running)… -] [Execute placement (scan running)… -] [Resume placement (scan running) -] [Swap to library paths -] [Delete local copy (scan running)… -] [Refresh intake status]
+0 10 s have passed
+0 Debug [intake] propose: no exit within the time budget
+0 Info [intake] propose: still running after auto-scan of web (E_CLI_TIMEOUT: no reply after 10 s; the propose continues)
+0 exit 0
+0 Debug [intake] propose: ok, exit 0, 0.00 s
+0 Info [intake] propose: done for 2 roots
+0 bar: Scanned web, proposed 2 albums [check]
+0 refresh
+0 the auto-scan hears: finished
+0 lane: free, a scan may start; build: 
+0 loaded
+
+# the scan had errors and so has the propose
+0 Info [intake] auto-scan: scanning income web (new files)
+0 bar: Scanning income web…
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+0 exit 1
+0 Debug [intake] scan: partial, exit 1, 0.00 s, errors: E_IO
+0 Info [intake] auto-scan: web done in 0.0 s with errors: 2 new roots, 1 kept; E_IO: no way (/Income/3)
+0 Info [intake] propose: starting after auto-scan of web for 2 roots: itk_00000001 itk_00000002
+0 bar: Proposing 2 albums…
+0 Debug [intake] run: propose itk_00000001 itk_00000002 --json
+0 runs propose | itk_00000001 | itk_00000002 | --json > /cache/
+0 exit 1
+0 Debug [intake] propose: partial, exit 1, 0.00 s, errors: E_LOCKED
+0 Debug [intake] tooltip itk_00000002 until its status changes: propose: Album busy: no way
+0 Info [intake] propose: done for 1 of 2 roots; Album busy: no way (/Income/2)
+0 bar: Scan failed: E_IO: no way [cross]
+0 refresh
+0 the auto-scan hears: finished
+0 lane: free, a scan may start; build: 
+    itk_00000002 propose: Album busy: no way
+0 loaded
+0 Info [intake] auto-scan: scanning income web (new files)
+0 bar: Scanning income web…
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+    itk_00000002 propose: Album busy: no way
+0 exit 0
+0 Debug [intake] scan: ok, exit 0, 0.00 s
+0 Info [intake] auto-scan: web done in 0.0 s: 1 new root, 1 kept
+0 Info [intake] propose: starting after auto-scan of web for 1 root: itk_00000003
+0 bar: Proposing 1 album…
+0 Debug [intake] run: propose itk_00000003 --json
+0 runs propose | itk_00000003 | --json > /cache/
+0 killed at the 15-minute cap
+0 Debug [intake] propose: timeout, signal 15, 0.00 s, errors: E_CLI_TIMEOUT
+0 Debug [intake] tooltip itk_00000003 until its status changes or Refresh: propose: Intake CLI timed out: still running at the hard cap; terminated
+0 Info [intake] propose failed for 1 root: Intake CLI timed out: still running at the hard cap; terminated
+0 bar: Propose failed: hit the 15-min limit [cross]
+0 refresh
+0 the auto-scan hears: finished
+0 lane: free, a scan may start; build: 
+    itk_00000002 propose: Album busy: no way
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 loaded
+
+# the propose can't start
+0 Info [intake] auto-scan: scanning income web (new files)
+0 bar: Scanning income web…
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+    itk_00000002 propose: Album busy: no way
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 exit 0
+0 Debug [intake] scan: ok, exit 0, 0.00 s
+0 Info [intake] auto-scan: web done in 0.0 s: 1 new root, 1 kept
+0 Info [intake] propose: not run after auto-scan of web: intake is not running or has no CLI path
+0 bar: Propose failed: not started [cross]
+0 refresh
+0 the auto-scan hears: finished
+0 lane: intake is not running or has no CLI path, a scan may start; build: 
+    itk_00000002 propose: Album busy: no way
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 loaded
+0 lane: free, a scan may start; build: 
+    itk_00000002 propose: Album busy: no way
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 Info [intake] auto-scan: scanning income web (new files)
+0 bar: Scanning income web…
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+    itk_00000002 propose: Album busy: no way
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 exit 0
+0 Debug [intake] scan: ok, exit 0, 0.00 s
+0 Info [intake] auto-scan: web done in 0.0 s: 1 new root, 1 kept
+0 Info [intake] propose: not run after auto-scan of web: intake is inert: too old
+0 bar: Propose failed: not started [cross]
+0 refresh
+0 the auto-scan hears: finished
+0 lane: free, a scan may start; build: 
+    itk_00000002 propose: Album busy: no way
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 Info [intake] auto-scan: web not started: intake is inert: too old
+0 auto-scan of web: refused
+0 loaded
+0 Info [intake] auto-scan: web not started: intake is not running or has no CLI path
+0 auto-scan of web: refused
+0 lane: intake is not running or has no CLI path, a scan may start; build: 
+    itk_00000002 propose: Album busy: no way
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 Info [intake] auto-scan: scanning income web (new files)
+0 bar: Scanning income web…
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+    itk_00000002 propose: Album busy: no way
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 exit 0
+0 Debug [intake] scan: ok, exit 0, 0.00 s
+0 Info [intake] auto-scan: web done in 0.0 s: 1 new root, 0 kept
+0 Info [intake] propose: starting after auto-scan of web for 1 root: itk_bad
+0 bar: Proposing 1 album…
+0 Debug [intake] propose: refused: propose: not a sidecar id: itk_bad
+0 Info [intake] propose: not started after auto-scan of web (propose: not a sidecar id: itk_bad)
+0 bar: Propose failed: not started [cross]
+0 refresh
+0 the auto-scan hears: finished
+0 lane: free, a scan may start; build: 
+    itk_00000002 propose: Album busy: no way
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 loaded
+
+# many albums
+0 Info [intake] auto-scan: scanning income web (new files)
+0 bar: Scanning income web…
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+    itk_00000002 propose: Album busy: no way
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 exit 0
+0 Debug [intake] scan: ok, exit 0, 0.00 s
+0 Info [intake] auto-scan: web done in 0.0 s: 6 new roots, 1 kept
+0 bar: Scanned web: 6 new albums [check]
+0 the auto-scan hears: finished
+0 Info [intake] propose: starting after auto-scan of web for 6 roots, in chunks of 4: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 itk_00000006
+0 bar: Proposing 6 albums…
+0 refresh, and tell
+0 lane: free, a scan may start; build: the propose in chunks
+    itk_00000002 propose: Album busy: no way
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 loaded
+0 Info [intake] propose: chunk 1 of 2 starting for 4 roots: itk_00000001 itk_00000002 itk_00000003 itk_00000004
+0 bar: Proposing 6 albums… 0/6
+0 Debug [intake] run: propose itk_00000001 itk_00000002 itk_00000003 itk_00000004 --json
+0 runs propose | itk_00000001 | itk_00000002 | itk_00000003 | itk_00000004 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000002 propose: Album busy: no way
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 auto-scan of web: lane taken
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 menu: [Propose -] [Assign to other collection… -] [Approve -] [Reject… -] [Execute placement… -] [Resume placement -] [Swap to library paths -] [Delete local copy… -] [Refresh intake status]
+0 exit 0
+0 Debug [intake] propose: ok, exit 0, 0.00 s
+0 Info [intake] propose: done for 4 roots (chunk 1 of 2)
+0 bar: Proposing 4/6 4/6
+0 refresh, and tell
+0 lane: free, a scan may start; build: the propose in chunks
+0 Info [intake] auto-scan: scanning income web (new files)
+0 bar: Scanning income web… (+1 more)
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+0 loaded
+0 Info [intake] propose: waiting for the lane (a background scan) before the next chunk
+0 exit 0
+0 Debug [intake] scan: ok, exit 0, 0.00 s
+0 Info [intake] auto-scan: web done in 0.0 s: 0 new roots, 1 kept
+0 bar: Proposing 4/6 4/6
+0 refresh
+0 the auto-scan hears: finished
+0 lane: free, a scan may start; build: the propose in chunks
+2000 refresh, and tell
+2000 loaded
+2000 Info [intake] propose: chunk 2 of 2 starting for 2 roots: itk_00000005 itk_00000006
+2000 bar: Proposing 4/6: Artist 5 – Album 5 4/6
+2000 Debug [intake] run: propose itk_00000005 itk_00000006 --json
+2000 runs propose | itk_00000005 | itk_00000006 | --json > /cache/
+2000 lane: another intake command is still running (busy); build: another intake command
+2000 exit 0
+2000 Debug [intake] propose: ok, exit 0, 0.00 s
+2000 Info [intake] propose: done for 2 roots (chunk 2 of 2)
+2000 bar: Proposing 6/6 6/6
+2000 Info [intake] propose: done for 6 roots in 2 chunks
+2000 bar: Proposing 6 albums…
+2000 bar: Proposed 6 albums [check]
+2000 refresh
+2000 lane: free, a scan may start; build: 
+2000 loaded
+
+# the scan fails
+2000 Info [intake] auto-scan: scanning income web (new files)
+2000 bar: Scanning income web…
+2000 auto-scan of web: started
+2000 Debug [intake] run: scan web --json
+2000 runs scan | web | --json > /cache/
+2000 lane: a background scan is running (busy); build: a background scan
+2000 exit 2
+2000 Debug [intake] scan: failed, exit 2, 0.00 s, errors: E_NO_RULES
+2000 Info [intake] auto-scan: web failed: E_NO_RULES: no rules
+2000 bar: Scan failed: E_NO_RULES: no rules [cross]
+2000 refresh
+2000 the auto-scan hears: finished
+2000 lane: free, a scan may start; build: 
+2000 loaded
+2000 Info [intake] auto-scan: scanning income web (new files)
+2000 bar: Scanning income web…
+2000 auto-scan of web: started
+2000 Debug [intake] run: scan web --json
+2000 runs scan | web | --json > /cache/
+2000 lane: a background scan is running (busy); build: a background scan
+2000 10 s have passed
+2000 Debug [intake] scan: no exit within the time budget
+2000 Info [intake] auto-scan: web still running (E_CLI_TIMEOUT: no reply after 10 s; the scan continues)
+2000 killed at the 15-minute cap
+2000 Debug [intake] scan: timeout, signal 15, 0.00 s, errors: E_CLI_TIMEOUT
+2000 Info [intake] auto-scan: web failed: E_CLI_TIMEOUT: still running at the hard cap; terminated
+2000 bar: Scan failed: hit the 15-min limit [cross]
+2000 refresh
+2000 the auto-scan hears: cap killed
+2000 lane: free, a scan may start; build: 
+2000 loaded
+2000 Info [intake] auto-scan: scanning income web (new files)
+2000 bar: Scanning income web…
+2000 auto-scan of web: started
+2000 Debug [intake] run: scan web --json
+2000 runs scan | web | --json > /cache/
+2000 lane: a background scan is running (busy); build: a background scan
+2000 the CLI cannot be started
+2000 Debug [intake] scan: no-cli, spawn failed (spawn, errno 2), 0.00 s, errors: E_NO_CLI
+2000 Info [intake] auto-scan: web failed: E_NO_CLI: cannot start the intake CLI (spawn): No such file
+2000 bar: Scan failed: E_NO_CLI: cannot start the intake CLI (spawn): No such file [cross]
+2000 refresh
+2000 the auto-scan hears: refused
+2000 lane: free, a scan may start; build: 
+2000 loaded
+2000 Info [intake] auto-scan: scanning income -web (new files)
+2000 bar: Scanning income -web…
+2000 auto-scan of -web: started
+2000 Debug [intake] run: scan /Income --json
+2000 runs scan | /Income | --json > /cache/
+2000 lane: a background scan is running (busy); build: a background scan
+2000 exit 0
+2000 Debug [intake] scan: ok, exit 0, 0.00 s
+2000 Info [intake] auto-scan: -web done in 0.0 s: 0 new roots, 1 kept
+2000 bar: Scanned -web [check]
+2000 refresh
+2000 the auto-scan hears: finished
+2000 lane: free, a scan may start; build: 
+2000 Info [intake] auto-scan: scanning income  (new files)
+2000 bar: Scanning income …
+2000 auto-scan of : started
+2000 Debug [intake] scan: refused: refusing scan with no income: the CLI would need --all
+2000 Info [intake] auto-scan:  not started (refusing scan with no income: the CLI would need --all)
+2000 bar: Scan failed: not started [cross]
+2000 the auto-scan hears: refused

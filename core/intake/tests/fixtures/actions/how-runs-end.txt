@@ -1,0 +1,300 @@
+0 lane: free, a scan may start; build: 
+
+# it is over before its pid is known
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run without its pid: it had already exited)
+0 run files: /cache/execute-20241004-000000-000.run
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free, a scan may start; build: 
+0 loaded
+
+# its pid can't be written
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+0 ERROR [intake] execute: the pid could not be added to the run file execute-20241004-000000-000.run (disk full); if foobar2000 quits before the run ends, the next start finds it by its output file
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run without its pid)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free, a scan may start; build: 
+0 run files:
+0 loaded
+
+# it can't be started
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+0 the CLI cannot be started
+0 Debug [intake] execute: no-cli, spawn failed (spawn, errno 2), 0.00 s, errors: E_NO_CLI
+0 Debug [intake] tooltip itk_00000001 until its status changes: execute: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 ERROR [intake] execute failed for 1 root: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 refresh
+0 bar: Execute failed: Intake CLI not available: cannot start the intake CLI (spawn): No such file [cross]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free, a scan may start; build: 
+    itk_00000001 execute: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 run files:
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000001 execute: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000001 execute: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001
+0 Debug [intake] execute: no environment snapshot was given
+0 Debug [intake] execute: no-cli, not run, 0.00 s, errors: E_NO_CLI
+0 Debug [intake] tooltip itk_00000001 until its status changes: execute: Intake CLI not available: no environment snapshot was given
+0 ERROR [intake] execute failed for 1 root: Intake CLI not available: no environment snapshot was given
+0 refresh
+0 bar: Execute failed: Intake CLI not available: no environment snapshot was given [cross]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free, a scan may start; build: 
+    itk_00000001 execute: Intake CLI not available: no environment snapshot was given
+0 run files:
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Resume placement
+0 bar: Resuming placement of Artist 5 – Album 5… 0/1
+0 Info [intake] resume: starting for 1 root: itk_bad
+0 Debug [intake] menu: Resume placement: starting for 1 root
+0 Debug [intake] resume: refused: resume: not a sidecar id: itk_bad
+0 bar: Resume failed: not started [cross]
+0 ERROR [intake] resume: not started (resume: not a sidecar id: itk_bad)
+0 run files:
+
+# as the albums are placed
+0 Debug [intake] menu: 9 item(s) for 3 roots in 3 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 3 roots: itk_00000001 itk_00000002 itk_00000003
+0 bar: Checking placement of 3 albums…
+0 Debug [intake] menu: Execute placement…: checking 3 roots with a dry run
+0 Debug [intake] run: execute itk_00000001 itk_00000002 itk_00000003 --dry-run --json
+0 runs execute | itk_00000001 | itk_00000002 | itk_00000003 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000001 execute: Intake CLI not available: no environment snapshot was given
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of 3 albums [check]
+0 Debug [intake] execute dry run: 3 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files) | Artist 2 – Album 2 → /Library/[Dub]/2 (2 files) | Artist 3 – Album 3 → /Library/[Dub]/3 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000001 execute: Intake CLI not available: no environment snapshot was given
+0 the button Execute
+0 bar: Placing 3 albums… 0/3
+0 Info [intake] execute: starting for 3 roots: itk_00000001 itk_00000002 itk_00000003
+0 Debug [intake] run: execute itk_00000001 itk_00000002 itk_00000003 --json
+0 runs execute | itk_00000001 | itk_00000002 | itk_00000003 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000001 execute: Intake CLI not available: no environment snapshot was given
+0 Info [intake] execute: started for 3 roots: itk_00000001 itk_00000002 itk_00000003 (pid 4321, run file execute-20241004-000000-000.run)
+0 bar: Placing 0/3: Artist 1 – Album 1 0/3
+0 exit 1
+0 Debug [intake] execute: partial, exit 1, 0.00 s, errors: E_IO
+0 Debug [intake] tooltip itk_00000003 until its status changes: execute: File error: no way
+0 ERROR [intake] execute: done for 2 of 3 roots; File error: no way (/Income/3)
+0 refresh
+0 bar: Execute failed: 1 of 3 albums [cross]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free, a scan may start; build: 
+    itk_00000003 execute: File error: no way
+0 loaded
+
+# every album fails
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 2 roots: itk_00000001 itk_00000002
+0 bar: Checking placement of 2 albums…
+0 Debug [intake] menu: Execute placement…: checking 2 roots with a dry run
+0 Debug [intake] run: execute itk_00000001 itk_00000002 --dry-run --json
+0 runs execute | itk_00000001 | itk_00000002 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of 2 albums [check]
+0 Debug [intake] execute dry run: 2 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files) | Artist 2 – Album 2 → /Library/[Dub]/2 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000003 execute: File error: no way
+0 the button Execute
+0 bar: Placing 2 albums… 0/2
+0 Info [intake] execute: starting for 2 roots: itk_00000001 itk_00000002
+0 Debug [intake] run: execute itk_00000001 itk_00000002 --json
+0 runs execute | itk_00000001 | itk_00000002 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000003 execute: File error: no way
+0 Info [intake] execute: started for 2 roots: itk_00000001 itk_00000002 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 2
+0 Debug [intake] execute: failed, exit 2, 0.00 s, errors: E_IO E_IO
+0 Debug [intake] tooltip itk_00000001 until its status changes: execute: File error: no way
+0 Debug [intake] tooltip itk_00000002 until its status changes: execute: File error: exists (/Library/[Dub]/2)
+0 ERROR [intake] execute failed for 2 roots: File error: no way (/Income/1) (+1 more)
+0 refresh
+0 bar: Execute failed: File error: no way [cross]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free, a scan may start; build: 
+    itk_00000001 execute: File error: no way
+    itk_00000002 execute: File error: exists (/Library/[Dub]/2)
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000001 execute: File error: no way
+    itk_00000002 execute: File error: exists (/Library/[Dub]/2)
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000001 execute: File error: no way
+    itk_00000002 execute: File error: exists (/Library/[Dub]/2)
+    itk_00000003 execute: File error: no way
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000001 execute: File error: no way
+    itk_00000002 execute: File error: exists (/Library/[Dub]/2)
+    itk_00000003 execute: File error: no way
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 Debug [intake] execute: no-cli, exit 0, 0.00 s, errors: E_NO_CLI
+0 Debug [intake] tooltip itk_00000001 until its status changes: execute: Intake CLI not available: stdout is not one JSON value
+0 ERROR [intake] execute failed for 1 root: Intake CLI not available: stdout is not one JSON value
+0 refresh
+0 bar: Execute failed: Intake CLI not available: stdout is not one JSON value [cross]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free, a scan may start; build: 
+    itk_00000001 execute: Intake CLI not available: stdout is not one JSON value
+    itk_00000002 execute: File error: exists (/Library/[Dub]/2)
+    itk_00000003 execute: File error: no way
+0 loaded
+
+# resume gives up
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Resume placement
+0 bar: Resuming placement of 2 albums… 0/2
+0 Info [intake] resume: starting for 2 roots: itk_00000001 itk_00000002
+0 Debug [intake] menu: Resume placement: starting for 2 roots
+0 Debug [intake] run: execute itk_00000001 itk_00000002 --resume --json
+0 runs execute | itk_00000001 | itk_00000002 | --resume | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000001 execute: Intake CLI not available: stdout is not one JSON value
+    itk_00000002 execute: File error: exists (/Library/[Dub]/2)
+    itk_00000003 execute: File error: no way
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 menu: [Propose (execute running) -] [Assign to other collection (1 of 2) (execute running)… -] [Approve (execute running) -] [Reject (1 of 2) (execute running)… -] [Execute placement (1 of 2) (execute running)… -] [Resume placement (execute running) -] [Swap to library paths -] [Delete local copy (execute running)… -] [Refresh intake status]
+0 Info [intake] resume: started for 2 roots: itk_00000001 itk_00000002 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] resume: ok, exit 0, 0.00 s
+0 Debug [intake] tooltip itk_00000001 until its status changes: resume: reverted to approved: the library copy was missing or did not verify; execute it again
+0 ERROR [intake] resume: done for 1 of 2 roots; reverted to approved: the library copy was missing or did not verify; execute it again (itk_00000001)
+0 refresh
+0 bar: Resume failed: 1 of 2 albums [cross]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free, a scan may start; build: 
+    itk_00000001 resume: reverted to approved: the library copy was missing or did not verify; execute it again
+    itk_00000003 execute: File error: no way
+0 loaded
+0 loaded
+0 loaded
+
+# the lane goes to it once
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 bar: Resuming placement of Artist 1 – Album 1… 0/1
+0 Info [intake] resume: starting for 1 root: itk_00000001
+0 Debug [intake] menu: Resume placement: starting for 1 root
+0 Debug [intake] run: execute itk_00000001 --resume --json
+0 runs execute | itk_00000001 | --resume | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000001 resume: reverted to approved: the library copy was missing or did not verify; execute it again
+    itk_00000003 execute: File error: no way
+0 ERROR [intake] resume: not run: another intake command is still running (execute)
+0 Debug [intake] resume: not run: another intake command is still running (execute)
+0 Debug [intake] menu: Resume placement: not run: another intake command is still running (execute)
+0 exit 0
+0 Debug [intake] resume: ok, exit 0, 0.00 s
+0 Info [intake] resume: done for 1 root
+0 refresh
+0 bar: Resumed placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free, a scan may start; build: 
+    itk_00000003 execute: File error: no way
+0 the others: tags begin in /cache;setup begins in /cache;

@@ -1,0 +1,23 @@
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 9 roots in 9 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 9 roots, in chunks of 4: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 itk_00000006 itk_00000007 itk_00000008 itk_00000009
+0 bar: Proposing 9 albums…
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 9 roots, in chunks of 4
+0 lane: free, a scan may start; build: the propose in chunks
+0 loaded
+0 Info [intake] propose: chunk 1 of 3 starting for 4 roots: itk_00000001 itk_00000002 itk_00000003 itk_00000004
+0 bar: Proposing 9 albums… 0/9
+0 Debug [intake] run: propose itk_00000001 itk_00000002 itk_00000003 itk_00000004 --json
+0 runs propose | itk_00000001 | itk_00000002 | itk_00000003 | itk_00000004 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 quit
+0 bar: -
+0 Info [intake] propose: 5 roots not proposed (quit): itk_00000005 itk_00000006 itk_00000007 itk_00000008 itk_00000009
+0 lane: intake is not running (busy); build: the check for an execute run left by an earlier session
+0 10 s have passed
+0 Debug [intake] propose: no exit within the time budget
+0 exit 0
+0 lane: intake is not running; build: the check for an execute run left by an earlier session
+0 loaded

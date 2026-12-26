@@ -152,7 +152,8 @@ PathStatus normalizePath(std::string_view input, std::string &buffer, std::strin
     out = std::string_view();
     if (input.empty()) return PathStatus::Empty;
 
-    if (style == path::Style::Windows) {
+    // The keys of shares are the same in either style, and pass a second time.
+    if (style == path::Style::Windows && !input.starts_with("/smbfs:")) {
         const size_t sep = input.find("://");
         const bool hasScheme = sep != std::string_view::npos && isScheme(input.substr(0, sep)) && sep > 1;
         if (hasScheme) {
@@ -288,6 +289,14 @@ std::string pathInFolder(std::string_view directory, std::string_view name, path
     if (out.empty() || out.back() != '/') out += '/';
     out += name;
     return out;
+}
+
+std::string lastComponent(const std::string &path, path::Style style) {
+    const std::string_view separators = style == path::Style::Windows ? "/\\" : "/";
+    size_t end = path.size();
+    while (end > 1 && separators.find(path[end - 1]) != std::string_view::npos) end--;
+    const size_t slash = path.find_last_of(separators, end - 1);
+    return slash == std::string::npos ? path.substr(0, end) : path.substr(slash + 1, end - slash - 1);
 }
 
 const char *pathStatusName(PathStatus status) {

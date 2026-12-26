@@ -100,13 +100,19 @@ bool isNetworkMount(const MountEntry &mount);
 
 // The longest mount point holding `path` (see the top of this file), or
 // null.
-const MountEntry *mountHolding(std::string_view path, const std::vector<MountEntry> &mounts);
+const MountEntry *mountHolding(std::string_view path, const std::vector<MountEntry> &mounts,
+                               path::Style style);
+
+// A Windows path that names a server ("\\nas\music\a"), whether or not the
+// mount table lists the share.
+bool isSharePath(std::string_view path, path::Style style);
 
 // True only when the mount holding `path` is known and local: then an
 // lstat of `path` cannot reach a server.
-bool mayResolvePath(std::string_view path, const std::vector<MountEntry> &mounts);
+bool mayResolvePath(std::string_view path, const std::vector<MountEntry> &mounts, path::Style style);
 
-// One lstat of `path` (a final symlink is not followed).
+// One lstat of `path` (a final symlink is not followed). On Windows a junction
+// is a link too, and `target` a drive or share path without "\??\".
 enum class LinkCheck {
     NotLink, // exists, not a symlink
     Link,    // a symlink; `target` holds readlink's text
@@ -130,7 +136,8 @@ enum class ResolveEnd {
 // on paths mayResolvePath allows; `touched` (optional) is set when it ran;
 // `end` (optional) says how the walk ended.
 std::string resolveLocalPath(const std::string &path, const std::vector<MountEntry> &mounts,
-                             const LinkReader &readLink, bool *touched = nullptr, ResolveEnd *end = nullptr);
+                             const LinkReader &readLink, path::Style style, bool *touched = nullptr,
+                             ResolveEnd *end = nullptr);
 
 // B11: what readShareLink found at a configured share link.
 enum class ShareLinkStatus {
@@ -151,9 +158,9 @@ struct ShareLinkRead {
 };
 
 // See the top of this file. `readLink` runs only on paths mayResolvePath
-// allows, never past a network mount point. "/" is NotLink without a read.
+// allows, never past a network mount point. A root is NotLink without a read.
 ShareLinkRead readShareLink(const std::string &link, const std::vector<MountEntry> &mounts,
-                            const LinkReader &readLink);
+                            const LinkReader &readLink, path::Style style = path::kNative);
 
 // "symlink", "not a symlink", "missing", "on a network volume" or "a
 // symlink loop", for log lines and the preferences page.

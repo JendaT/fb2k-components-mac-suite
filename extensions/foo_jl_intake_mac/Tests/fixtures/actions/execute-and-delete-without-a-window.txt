@@ -1,0 +1,164 @@
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 app-modal:
+    Place this album in the library?
+    Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+
+The placement runs in the background and keeps running if foobar2000 quits.
+    buttons: [Execute] [Cancel]
+    [x] Swap playlist rows to the library copies when done
+    [ ] Then delete the local copies
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+0 loaded
+0 Debug [intake] execute: run execute-20241004-000000-000: no swap for itk_00000001: now approved, not placed
+0 Info [intake] execute: no swap or delete after run execute-20241004-000000-000: none of its roots is placed with placed.verified
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy…
+0 bar: Counting playlist rows for Artist 2 – Album 2…
+0 read the sidecars of 1
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root
+0 bar: Counted playlist rows for Artist 2 – Album 2 [check]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 2 path(s): /Income/2/a.flac | /Income/2/b.flac; Swap, then delete not offered (no income row)
+0 app-modal:
+    Delete the local copy of this album?
+    /Income/2/a.flac
+/Income/2/b.flac
+
+The other files in these folders that were copied to the library (covers, cues, logs) are deleted too.
+
+The library copies stay. gc checks them against the journal before it deletes anything.
+    buttons: [Delete] [Cancel]
+0 Info [intake] gc: starting for 1 root: itk_00000002
+0 bar: Deleting local copies of Artist 2 – Album 2…
+0 mute /Income/2
+0 Debug [intake] delete-local: started for 1 root
+0 Debug [intake] run: gc itk_00000002 --json
+0 runs gc | itk_00000002 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 exit 0
+0 unmute 1
+0 Debug [intake] gc: ok, exit 0, 0.00 s
+0 Info [intake] gc: done for 1 root
+0 bar: Deleted local copies of Artist 2 – Album 2 [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy…
+0 bar: Counting playlist rows for Artist 2 – Album 2…
+0 read the sidecars of 1
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root
+0 bar: Counted playlist rows for Artist 2 – Album 2 [check]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 1 income entries in 1, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 2 path(s): /Income/2/a.flac | /Income/2/b.flac; Swap, then delete offered (1 income row(s))
+0 app-modal:
+    Delete the local copy of this album?
+    /Income/2/a.flac
+/Income/2/b.flac
+
+The other files in these folders that were copied to the library (covers, cues, logs) are deleted too.
+
+1 row in the active playlist still plays these files. "Swap, then delete" points it at the library copies first.
+
+The library copies stay. gc checks them against the journal before it deletes anything.
+    buttons: [Delete] [Cancel] [Swap, then delete]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 1 income entries in 1, 0 unchecked
+0 swap of 1
+0 lane: free, a scan may start; build: the open question
+0 the swap ends
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Info [intake] gc: starting for 1 root: itk_00000002
+0 bar: Deleting local copies of Artist 2 – Album 2…
+0 mute /Income/2
+0 Debug [intake] delete-local: started for 1 root
+0 Debug [intake] run: gc itk_00000002 --json
+0 runs gc | itk_00000002 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 exit 0
+0 unmute 2
+0 Debug [intake] gc: ok, exit 0, 0.00 s
+0 Info [intake] gc: done for 1 root
+0 bar: Deleted local copies of Artist 2 – Album 2 [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy…
+0 bar: Counting playlist rows for Artist 2 – Album 2…
+0 read the sidecars of 1
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root
+0 bar: Counted playlist rows for Artist 2 – Album 2 [check]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 2 path(s): /Income/2/a.flac | /Income/2/b.flac; Swap, then delete not offered (no income row)
+0 app-modal:
+    Delete the local copy of this album?
+    /Income/2/a.flac
+/Income/2/b.flac
+
+The other files in these folders that were copied to the library (covers, cues, logs) are deleted too.
+
+The library copies stay. gc checks them against the journal before it deletes anything.
+    buttons: [Delete] [Cancel]
+0 Debug [intake] delete-local: cancelled in the confirmation
+
+# the window at the click
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+0 in foobar2000's window
+0 the button Cancel
+0 Debug [intake] execute: cancelled in the sheet
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+0 in the one of the click
+0 the button Cancel
+0 Debug [intake] execute: cancelled in the sheet
+0 lane: free, a scan may start; build: 
+0 the others: tags begin in /cache;setup begins in /cache;

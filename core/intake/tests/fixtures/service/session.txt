@@ -1,0 +1,765 @@
+
+# before on_init
+info: running 0 cli 0 '' reject 1 gc 1 []
+status: Stopped / state 6
+before mutation: no  source 1 reason '' bun '' rules '' version '' commands 0 env none
+before setup: no  source 1 reason '' bun '' rules '' version '' commands 0 env none
+why: Intake is not running.
+reload finished: state 6
+refresh finished: state 6
+Test CLI failed: not running
+asked
+doctor: error 'not running' not run ''
+asked
+
+# on_init
+decorate counters on
+console: [intake] decor_stats on: one line per decorate batch
+status line starts
+fields start
+auto-scan off
+console: [intake] auto-scan: off (foo_jl_intake.auto_scan is 0)
+console: [intake] watch_folders: ignoring "relative/folder" (not an absolute path)
+console: [intake] share_links: ignoring "NAS" (not an absolute path)
+console: [intake] tint_review: not a colour
+console: [intake] row colours: new 0x11223344; the rest default
+run scan
+info: running 1 cli 1 '' reject 1 gc 1 [/Extra,/Income]
+status: Loading… / state 1
+starting mutation: yes /opt/intake source 1 reason '' bun '' rules '/Rules' version '' commands 0 env [PATH=/bin]
+starting setup: yes /opt/intake source 1 reason '' bun '' rules '/Rules' version '' commands 0 env [PATH=/bin]
+console: [intake] mount aliases: /Volumes/music -> /smbfs:music; link /Users/me/NAS -> /smbfs:music (exact case, on a share)
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules
+console: [intake] run: version --json
+status changed: Loading…
+loader runs [/opt/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] version: cli 0.6.0, schema 1, commands listed
+console: [intake] run: income --json
+loader runs [/opt/intake,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load all itk_0000000a itk_0000000b itk_0000000b
+console: [intake] loaded 2 roots (CLI 0.6.0) in 0.00 s
+console: [intake] watch set: 3 folder(s) from 3 candidate(s)
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+stream on [/Extra,/Income,/Volumes/music] from 101
+console: [intake] watching 3 folder(s) for sidecar changes
+console: [intake] watch: /Extra /Income /Volumes/music (replaying since event 101)
+info: running 1 cli 1 '0.6.0' reject 1 gc 1 [/Extra,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+loaded mutation: yes /opt/intake source 1 reason '' bun '' rules '/Rules' version '0.6.0' commands 1 env [PATH=/bin]
+loaded setup: yes /opt/intake source 1 reason '' bun '' rules '/Rules' version '' commands 0 env [PATH=/bin]
+
+# a changed sidecar
+auto-scan events 1
+console: [intake] watch: changes in 1 folder(s); reloading
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules
+console: [intake] run: status --json
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (incremental): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load itk_0000000a itk_0000000b itk_0000000b
+console: [intake] reloaded 2 roots (CLI 0.6.0) in 0.00 s; no change
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+
+# reload
+slow volumes: refresh
+fields' volumes: refresh
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules
+console: [intake] run: version --json
+loader runs [/opt/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] version: cli 0.6.0, schema 1, commands listed
+console: [intake] run: income --json
+loader runs [/opt/intake,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) itk_0000000b(E_MOVE)
+console: [intake] reloaded 2 roots (CLI 0.6.0) in 0.00 s; decorations changed
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules
+console: [intake] run: status --json
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+reload finished: state 2
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) itk_0000000b(E_MOVE)
+console: [intake] reloaded 2 roots (CLI 0.6.0) in 0.00 s; no change
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+refresh finished: state 2
+
+# reload with a slow volume
+slow volumes: refresh
+every row anew
+fields' volumes: refresh
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules
+console: [intake] run: status --json
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) itk_0000000b(E_MOVE)
+console: [intake] reloaded 2 roots (CLI 0.6.0) in 0.00 s; no change
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+
+# refresh with a slow volume
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules
+console: [intake] run: status --json
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) itk_0000000b(E_MOVE)
+console: [intake] reloaded 2 roots (CLI 0.6.0) in 0.00 s; no change
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+
+# relink
+console: [intake] mount aliases changed: /Volumes/music -> /smbfs:music; link /Users/me/NAS -> /Volumes/elsewhere (exact case, not on a share)
+console: [intake] share link "/Users/me/NAS" points at "/Volumes/elsewhere", not at a mounted share: its rows match only intake roots there
+publish all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+
+# a volume comes
+slow volumes: mount change
+every row anew
+fields' volumes: mount change
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules
+console: [intake] run: status --json
+console: [intake] watch: restarting the stream from the reload's status call
+stream on [/Extra,/Income,/Volumes/music] from 107
+console: [intake] watching 3 folder(s) for sidecar changes
+console: [intake] watch: /Extra /Income /Volumes/music (replaying since event 107)
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] reloaded 2 roots (CLI 0.6.0) in 0.00 s; no change
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+stream ends
+2 s
+console: [intake] mount aliases changed: /Volumes/music -> /smbfs:music; link /Users/me/NAS -> /smbfs:music (exact case, on a share)
+publish all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) itk_0000000b(E_MOVE)
+10 s
+console: [intake] mount aliases changed: /Volumes/music -> /smbfs:music; link /Users/me/NAS -> /Volumes/elsewhere (exact case, not on a share)
+console: [intake] share link "/Users/me/NAS" points at "/Volumes/elsewhere", not at a mounted share: its rows match only intake roots there
+publish all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+
+# two volumes go
+slow volumes: mount change
+fields' volumes: mount change
+console: [intake] mount aliases changed: no smbfs mounts; link /Users/me/NAS -> /Volumes/elsewhere (exact case, not on a share)
+publish all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules
+console: [intake] run: status --json
+console: [intake] watch: restarting the stream from the reload's status call
+stream on [/Extra,/Income,/Volumes/music] from 108
+console: [intake] watching 3 folder(s) for sidecar changes
+console: [intake] watch: /Extra /Income /Volumes/music (replaying since event 108)
+slow volumes: mount change
+fields' volumes: mount change
+console: [intake] watch: restarting the stream from now; the reload's status follows
+stream on [/Extra,/Income,/Volumes/music] from now
+console: [intake] watching 3 folder(s) for sidecar changes
+console: [intake] watch: /Extra /Income /Volumes/music (from now)
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] reloaded 2 roots (CLI 0.6.0) in 0.00 s; no change
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules
+console: [intake] run: status --json
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] reloaded 2 roots (CLI 0.6.0) in 0.00 s; no change
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+stream ends
+stream ends
+console: [intake] mount aliases changed: no smbfs mounts; link /Users/me/NAS -> /Volumes/music (exact case, not on a share)
+console: [intake] share link "/Users/me/NAS" points at "/Volumes/music", not at a mounted share: its rows match only intake roots there
+publish all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) itk_0000000b(E_MOVE)
+console: [intake] mount aliases changed: no smbfs mounts; link /Users/me/NAS -> /Volumes/elsewhere (exact case, not on a share)
+console: [intake] share link "/Users/me/NAS" points at "/Volumes/elsewhere", not at a mounted share: its rows match only intake roots there
+publish all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+
+# nothing changed
+info: running 1 cli 1 '0.6.0' reject 1 gc 1 [/Extra,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# less to log
+info: running 1 cli 1 '0.6.0' reject 1 gc 1 [/Extra,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# more to log
+console: [intake] log level 2
+info: running 1 cli 1 '0.6.0' reject 1 gc 1 [/Extra,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# confirmations
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Extra,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# hidden ones wait for the next start
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Extra,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# auto-scan on
+console: [intake] auto-scan on: new files in an income folder are scanned
+auto-scan on
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Extra,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# auto-scan off
+console: [intake] auto-scan off: income folders are no longer scanned automatically
+auto-scan off
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Extra,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# watched folders
+console: [intake] watch_folders: ignoring "x" (not an absolute path)
+console: [intake] watch_folders: ignoring "y" (not an absolute path)
+console: [intake] watch set: 3 folder(s) from 3 candidate(s)
+stream on [/Else,/Income,/Volumes/music] from 109
+console: [intake] watching 3 folder(s) for sidecar changes
+console: [intake] watch: /Else /Income /Volumes/music (replaying since event 109)
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Else,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# share links
+console: [intake] mount aliases changed: no smbfs mounts; link /Users/me/NAS -> /Volumes/elsewhere (exact case, not on a share)
+console: [intake] share link "/Users/me/Other": not a symlink; ignored
+publish itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] mount aliases changed under no intake root: no row changes, no invalidation
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Else,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# a colour
+console: [intake] tint_review: not a colour
+console: [intake] row colours: new 0x11223344, proposed none; the rest default
+publish all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] row colours changed: rows rebuilt, invalidate-all
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Else,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# a malformed colour
+console: [intake] tint_new: not a colour
+console: [intake] tint_placed: not a colour
+console: [intake] row colours: new 0x11223344, proposed none; the rest default
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Else,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# another bun
+forget the errors
+publish all - - -
+console: [intake] CLI settings changed: loading with the new settings
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules
+console: [intake] run: version --json
+status changed: Loading…
+loader runs [/opt/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] version: cli 0.6.0, schema 1, commands listed
+console: [intake] run: income --json
+loader runs [/opt/intake,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] loaded 2 roots (CLI 0.6.0) in 0.00 s
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Else,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# other rules
+forget the errors
+publish all - - -
+console: [intake] CLI settings changed: loading with the new settings
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules2
+console: [intake] run: version --json
+status changed: Loading…
+loader runs [/opt/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] version: cli 0.6.0, schema 1, commands listed
+console: [intake] run: income --json
+loader runs [/opt/intake,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] loaded 2 roots (CLI 0.6.0) in 0.00 s
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Else,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# another CLI
+forget the errors
+publish all - - -
+console: [intake] CLI settings changed: loading with the new settings
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules2
+console: [intake] run: version --json
+status changed: Loading…
+loader runs [/opt/other,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] version: cli 0.6.0, schema 1, commands listed
+console: [intake] run: income --json
+loader runs [/opt/other,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
+loader runs [/opt/other,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] loaded 2 roots (CLI 0.6.0) in 0.00 s
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Else,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# no CLI
+forget the errors
+publish all - - -
+console: [intake] CLI settings changed: no CLI to run
+console: [intake] not configured: Not set up: Preferences › Tools › Intake › Set Up…; no CLI runs and nothing is decorated
+console: [intake] watch set: 0 folder(s) from 0 candidate(s)
+status changed: Not set up: Preferences › Tools › Intake › Set Up…
+auto-scan after load: not ready, 0 incomes
+console: [intake] watch: no folders, no stream
+info: running 1 cli 0 '' reject 0 gc 0 [/Else]
+status: Not set up: Preferences › Tools › Intake › Set Up… / state 0
+
+# the bundled CLI
+check /Bundle/intake
+forget the errors
+publish - - -
+console: [intake] CLI settings changed: loading with the new settings
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules2
+console: [intake] run: version --json
+status changed: Loading…
+loader runs [/Bundle/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] version: cli 0.6.0, schema 1, commands listed
+console: [intake] run: income --json
+loader runs [/Bundle/intake,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
+loader runs [/Bundle/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] loaded 2 roots (CLI 0.6.0) in 0.00 s
+console: [intake] watch set: 3 folder(s) from 3 candidate(s)
+status changed: Ready · CLI 0.6.0 (bundled) · 2 roots
+auto-scan after load: ready, 1 incomes
+stream on [/Else,/Income,/Volumes/music] from 113
+console: [intake] watching 3 folder(s) for sidecar changes
+console: [intake] watch: /Else /Income /Volumes/music (replaying since event 113)
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Else,/Income]
+status: Ready · CLI 0.6.0 (bundled) · 2 roots / state 2
+
+# one that can't run
+check /Bundle/intake
+forget the errors
+publish all - - -
+console: [intake] CLI settings changed: no CLI to run
+console: [intake] not configured: The bundled CLI cannot run (not executable): reinstall Intake, or set your own CLI under "Use another CLI (advanced)"; no CLI runs and nothing is decorated
+console: [intake] watch set: 0 folder(s) from 0 candidate(s)
+status changed: The bundled CLI cannot run (not executable): reinstall Intake, or set your own CLI under "Use another CLI (advanced)"
+auto-scan after load: not ready, 0 incomes
+console: [intake] watch: no folders, no stream
+info: running 1 cli 0 '' reject 0 gc 0 [/Else]
+status: The bundled CLI cannot run (not executable): reinstall Intake, or set your own CLI under "Use another CLI (advanced)" / state 0
+
+# everything at once
+console: [intake] log level 1
+forget the errors
+console: [intake] watch_folders: ignoring "x" (not an absolute path)
+console: [intake] watch_folders: ignoring "y" (not an absolute path)
+console: [intake] share_links: ignoring "NAS" (not an absolute path)
+console: [intake] auto-scan on: new files in an income folder are scanned
+auto-scan on
+console: [intake] mount aliases changed: no smbfs mounts; link /Users/me/NAS -> /Volumes/elsewhere (exact case, not on a share)
+publish - - -
+console: [intake] CLI settings changed: loading with the new settings
+status changed: Loading…
+loader runs [/opt/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+loader runs [/opt/intake,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+annotate 2
+publish load all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] loaded 2 roots (CLI 0.6.0) in 0.00 s
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+stream on [/Extra,/Income,/Volumes/music] from 114
+console: [intake] watching 3 folder(s) for sidecar changes
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Extra,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# more to log again
+console: [intake] log level 2
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Extra,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+
+# Test CLI: passes
+asked
+console: [intake] run: version --json
+check runs [/opt/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] Test CLI: CLI 0.6.0, schema 1, 5 commands
+Test CLI passed: CLI 0.6.0, schema 1, 5 commands
+
+# Test CLI: another schema
+asked
+console: [intake] run: version --json
+check runs [/opt/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] Test CLI: Unsupported CLI: schema 2, supported 1, cli 9.0.0
+Test CLI failed: Unsupported CLI: schema 2, supported 1, cli 9.0.0
+
+# Test CLI: partial
+asked
+console: [intake] run: version --json
+check runs [/opt/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: partial, exit 1, 0.00 s, errors: E_PARSE
+console: [intake] Test CLI: CLI 0.6.0, schema 1
+Test CLI passed: CLI 0.6.0, schema 1
+
+# Test CLI: an error
+asked
+console: [intake] run: version --json
+check runs [/opt/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: failed, exit 2, 0.00 s, errors: E_NO_RULES
+console: [intake] Test CLI: Failed: Intake rules not configured: no rules
+Test CLI failed: Failed: Intake rules not configured: no rules
+
+# Test CLI: no JSON
+asked
+console: [intake] run: version --json
+check runs [/opt/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: no-cli, exit 3, 0.00 s, errors: E_NO_CLI
+console: [intake] Test CLI: Failed: Intake CLI not available: exit code 3
+Test CLI failed: Failed: Intake CLI not available: exit code 3
+
+# Test CLI: with what was just typed
+forget the errors
+asked
+publish all - - -
+console: [intake] CLI settings changed: loading with the new settings
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules2
+console: [intake] run: version --json
+console: [intake] run: version --json
+status changed: Loading…
+loader runs [/opt/other,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] version: cli 0.6.0, schema 1, commands listed
+console: [intake] run: income --json
+loader runs [/opt/other,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
+loader runs [/opt/other,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] loaded 2 roots (CLI 0.6.0) in 0.00 s
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+check runs [/opt/other,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] Test CLI: CLI 0.6.0, schema 1, 5 commands
+Test CLI passed: CLI 0.6.0, schema 1, 5 commands
+
+# Test CLI: a file that isn't there
+forget the errors
+asked
+publish all - - -
+console: [intake] CLI settings changed: loading with the new settings
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules2
+console: [intake] run: version --json
+console: [intake] run: version --json
+status changed: Loading…
+loader runs [/opt/none,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] version: cli 0.6.0, schema 1, commands listed
+console: [intake] run: income --json
+loader runs [/opt/none,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
+loader runs [/opt/none,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] loaded 2 roots (CLI 0.6.0) in 0.00 s
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+
+# doctor: a CLI that isn't there
+asked
+console: [intake] run: doctor --json
+forget the errors
+
+# doctor: before the version is known
+asked
+publish all - - -
+console: [intake] CLI settings changed: loading with the new settings
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules2
+console: [intake] run: version --json
+console: [intake] run: doctor --json
+status changed: Loading…
+loader runs [/opt/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] version: cli 0.6.0, schema 1, commands listed
+console: [intake] run: income --json
+loader runs [/opt/intake,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] loaded 2 roots (CLI 0.6.0) in 0.00 s
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+
+# doctor: findings
+asked
+console: [intake] run: doctor --json
+check runs [/opt/intake,doctor,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] doctor: ok, exit 0, 0.00 s
+doctor: error '' not run ''
+  python Found: Python 3.12.1: /usr/bin/python3
+  beets Missing: beets not found: Intake cannot identify albums with beets. brew install beets
+  mutagen Found: mutagen 1.47
+  scripts.shim Problem: Part of the CLI is missing: beets_identify.py. Check your CLI's checkout.
+  tools.flac Found: flac: /bin/flac
+  tools.unar Missing: unar not found: solid RAR archives are not unpacked. brew install unar
+  discogs_token Missing: No Discogs token: Discogs lookups are skipped. Put your token in /t, readable only by you (chmod 600).
+
+# doctor: another shape
+asked
+console: [intake] run: doctor --json
+check runs [/opt/intake,doctor,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] doctor: ok, exit 0, 0.00 s
+doctor: error 'doctor data is not an object' not run ''
+
+# doctor: an error
+asked
+console: [intake] run: doctor --json
+check runs [/opt/intake,doctor,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] doctor: failed, exit 2, 0.00 s, errors: E_INTERNAL
+doctor: error 'Intake CLI internal error: broken' not run ''
+
+# doctor: no JSON
+asked
+console: [intake] run: doctor --json
+check runs [/opt/intake,doctor,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] doctor: no-cli, exit 3, 0.00 s, errors: E_NO_CLI
+doctor: error 'Intake CLI not available: exit code 3' not run ''
+
+# doctor: no end
+asked
+console: [intake] run: doctor --json
+console: [intake] doctor: timeout, signal 15, 0.00 s, errors: E_CLI_TIMEOUT
+doctor: error 'Intake CLI timed out: no exit within the time budget; terminated' not run ''
+
+# the bundled CLI again
+check /Bundle/intake
+forget the errors
+publish all - - -
+console: [intake] CLI settings changed: loading with the new settings
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules2
+console: [intake] run: version --json
+status changed: Loading…
+loader runs [/Bundle/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] version: cli 0.6.0, schema 1, commands listed
+console: [intake] run: income --json
+loader runs [/Bundle/intake,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
+loader runs [/Bundle/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] loaded 2 roots (CLI 0.6.0) in 0.00 s
+status changed: Ready · CLI 0.6.0 (bundled) · 2 roots
+auto-scan after load: ready, 1 incomes
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Extra,/Income]
+status: Ready · CLI 0.6.0 (bundled) · 2 roots / state 2
+
+# doctor: findings of the bundled CLI
+asked
+console: [intake] run: doctor --json
+check runs [/Bundle/intake,doctor,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] doctor: ok, exit 0, 0.00 s
+doctor: error '' not run ''
+  python Found: Python 3.12.1: /usr/bin/python3
+  beets Missing: beets not found: Intake cannot identify albums with beets. brew install beets
+  mutagen Found: mutagen 1.47
+  scripts.shim Problem: Part of the CLI is missing: beets_identify.py. Reinstall Intake.
+  tools.flac Found: flac: /bin/flac
+  tools.unar Missing: unar not found: solid RAR archives are not unpacked. brew install unar
+  discogs_token Missing: No Discogs token: Discogs lookups are skipped. Put your token in /t, readable only by you (chmod 600).
+
+# no CLI again
+forget the errors
+publish all - - -
+console: [intake] CLI settings changed: no CLI to run
+console: [intake] not configured: Not set up: Preferences › Tools › Intake › Set Up…; no CLI runs and nothing is decorated
+console: [intake] watch set: 0 folder(s) from 0 candidate(s)
+status changed: Not set up: Preferences › Tools › Intake › Set Up…
+auto-scan after load: not ready, 0 incomes
+console: [intake] watch: no folders, no stream
+info: running 1 cli 0 '' reject 0 gc 0 [/Extra]
+status: Not set up: Preferences › Tools › Intake › Set Up… / state 0
+
+# doctor: no CLI
+doctor: error '' not run 'Checked once a CLI is in use.'
+asked
+
+# Test CLI: no CLI
+asked
+console: [intake] version: Not set up: Preferences › Tools › Intake › Set Up…
+console: [intake] version: no-cli, not run, 0.00 s, errors: E_NO_CLI
+console: [intake] Test CLI: Failed: Intake CLI not available: Not set up: Preferences › Tools › Intake › Set Up…
+Test CLI failed: Failed: Intake CLI not available: Not set up: Preferences › Tools › Intake › Set Up…
+
+# setup without a CLI in use
+info: running 1 cli 0 '' reject 0 gc 0 [/Extra]
+status: Not set up: Preferences › Tools › Intake › Set Up… / state 0
+bundled mutation: no  source 1 reason '' bun '' rules '' version '' commands 0 env none
+check /Bundle/intake
+bundled setup: yes /Bundle/intake source 2 reason '' bun '/opt/bun' rules '/Rules2' version '' commands 0 env [PATH=/bin]
+info: running 1 cli 0 '' reject 0 gc 0 [/Extra]
+status: Not set up: Preferences › Tools › Intake › Set Up… / state 0
+can't run mutation: no  source 1 reason '' bun '' rules '' version '' commands 0 env none
+check /Bundle/intake
+can't run setup: no  source 1 reason '' bun '' rules '' version '' commands 0 env none
+why: The bundled CLI cannot run (not executable): reinstall Intake, or set your own CLI under "Use another CLI (advanced)"
+info: running 1 cli 0 '' reject 0 gc 0 [/Extra]
+status: Not set up: Preferences › Tools › Intake › Set Up… / state 0
+missing mutation: no  source 1 reason '' bun '' rules '' version '' commands 0 env none
+missing setup: no  source 1 reason '' bun '' rules '' version '' commands 0 env none
+why: The bundled CLI is missing from this copy of Intake: reinstall it.
+
+# an own CLI
+forget the errors
+publish - - -
+console: [intake] CLI settings changed: loading with the new settings
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules2
+console: [intake] run: version --json
+status changed: Loading…
+loader runs [/opt/intake,version,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] version: ok, exit 0, 0.00 s
+console: [intake] version: cli 0.6.0, schema 1, commands listed
+console: [intake] run: income --json
+loader runs [/opt/intake,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
+loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules2]
+console: [intake] status: ok, exit 0, 0.00 s
+annotate 2
+console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 sidecar reads, 0 kept from the last load
+publish load all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
+console: [intake] loaded 2 roots (CLI 0.6.0) in 0.00 s
+console: [intake] watch set: 3 folder(s) from 3 candidate(s)
+status changed: Ready · CLI 0.6.0 · 2 roots
+auto-scan after load: ready, 1 incomes
+stream on [/Extra,/Income,/Volumes/music] from 119
+console: [intake] watching 3 folder(s) for sidecar changes
+console: [intake] watch: /Extra /Income /Volumes/music (replaying since event 119)
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Extra,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+info: running 1 cli 1 '0.6.0' reject 0 gc 0 [/Extra,/Income]
+status: Ready · CLI 0.6.0 · 2 roots / state 2
+own mutation: yes /opt/intake source 1 reason '' bun '/opt/bun' rules '/Rules2' version '0.6.0' commands 1 env [PATH=/bin]
+own setup: yes /opt/intake source 1 reason '' bun '/opt/bun' rules '/Rules2' version '' commands 0 env [PATH=/bin]
+
+# on_quit
+slow volumes: refresh
+fields' volumes: refresh
+console: [intake] load: rules from rules folder from the rules_dir preference: /Rules2
+console: [intake] run: status --json
+asked
+console: [intake] run: version --json
+slow volumes: mount change
+fields' volumes: mount change
+console: [intake] watch: restarting the stream from now; the reload's status follows
+stream on [/Extra,/Income,/Volumes/music] from now
+console: [intake] watching 3 folder(s) for sidecar changes
+console: [intake] watch: /Extra /Income /Volumes/music (from now)
+actions end
+auto-scan ends
+fields end
+stream ends
+stream ends
+stream ends
+stream ends
+stream ends
+stream ends
+decorate counters off
+closed: loader 1, checks 1
+
+# after on_quit
+info: running 0 cli 0 '' reject 1 gc 1 []
+status: Stopped / state 6
+after mutation: no  source 1 reason '' bun '' rules '' version '' commands 0 env none
+after setup: no  source 1 reason '' bun '' rules '' version '' commands 0 env none
+why: Intake is not running.
+reload finished: state 6
+refresh finished: state 6
+Test CLI: not running
+doctor: error 'not running' not run ''
+asked
+
+# late answers
+Test CLI passed: CLI 0.6.0, schema 1, 5 commands
+doctor: error 'doctor data: python is not an object' not run ''
+doctor: error 'doctor data: python is not an object' not run ''
+Test CLI passed: CLI 0.6.0, schema 1, 5 commands

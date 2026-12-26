@@ -293,7 +293,8 @@ static void testTheSameRowsAgain(jl::path::Style style) {
     CHECK_EQ(tint(), 0x55667788u, "the new colour");
 
     g_context = context + "-mounts";
-    t.mounts = {{"/Volumes/other", "//user@nas/other", "smbfs"}};
+    const bool windows = style == kWindows;
+    t.mounts = {{windows ? "Z:\\" : "/Volumes/other", windows ? "\\\\nas\\other" : "//user@nas/other", "smbfs"}};
     t.loader->remount();
     t.run();
     CHECK(t.published.size() == 4 && t.published.back().reason == PublishReason::Remount && !t.published.back().invalidate,

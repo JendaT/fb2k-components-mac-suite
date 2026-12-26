@@ -1,0 +1,16 @@
+0 lane: intake is still checking for an execute run left by an earlier session; build: the check for an execute run left by an earlier session
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 menu: [Propose -] [Assign to other collection… -] [Approve -] [Reject… -] [Execute placement… -] [Resume placement -] [Swap to library paths -] [Delete local copy… -] [Refresh intake status]
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Propose
+0 Debug [intake] menu: Propose: not run: the item is disabled
+0 auto-scan of web: lane taken
+0 setup lane: 0 Intake is still starting
+
+# the scan is done
+0 told: first
+0 told: second
+0 lane: free, a scan may start; build: 
+0 told: at once
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 menu: [Propose] [Assign to other collection…] [Approve -] [Reject…] [Execute placement… -] [Resume placement -] [Swap to library paths -] [Delete local copy… -] [Refresh intake status]

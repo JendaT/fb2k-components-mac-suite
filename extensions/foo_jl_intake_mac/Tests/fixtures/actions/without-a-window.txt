@@ -1,0 +1,60 @@
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Reject…
+0 app-modal:
+    Reject this album?
+    Artist 1 – Album 1
+
+Reject only changes the intake state. No files are deleted.
+    buttons: [Reject] [Cancel]
+    Reason: *Already in library; Lower quality than library copy; Not wanted; Other…;
+    Reason for rejecting (Reason (optional)): "Already in library" -
+0 Info [intake] reject: starting for 1 root: itk_00000001 (with a reason)
+0 bar: Rejecting Artist 1 – Album 1…
+0 Debug [intake] reject: started for 1 root
+0 Debug [intake] menu: Reject…: asking for confirmation
+0 Debug [intake] run: reject itk_00000001 --reason Already in library --json
+0 runs reject | itk_00000001 | --reason | Already in library | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 exit 0
+0 Debug [intake] reject: ok, exit 0, 0.00 s
+0 Info [intake] reject: done for 1 root
+0 bar: Rejected Artist 1 – Album 1 [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Assign to other collection…
+0 Debug [intake] assign-other: loading the collections for 1 root
+0 Debug [intake] menu: Assign to other collection…: loading the collections
+0 Debug [intake] run: collections --json
+0 runs collections | --json
+0 lane: free, a scan may start; build: the open question
+0 exit 0
+0 Debug [intake] collections: ok, exit 0, 0.00 s
+0 Debug [intake] collections: 1 entry without a usable name skipped, 1 repeated name(s) dropped
+0 app-modal:
+    Assign to another collection
+    Artist 3 – Album 3
+    buttons: [Assign -] [Cancel]
+    Search collections (Search collections): ""
+    Collections:
+      # All collections
+      [Dub]
+      [Ambient]
+      [Folktronica & Ezo techno]
+      [Café]
+0 Info [intake] assign: starting for 1 root: itk_00000003 to "[Dub]"
+0 bar: Assigning Artist 3 – Album 3…
+0 Debug [intake] assign-other: started for 1 root
+0 Debug [intake] run: assign itk_00000003 --collection [Dub] --by user --json
+0 runs assign | itk_00000003 | --collection | [Dub] | --by | user | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 exit 0
+0 Debug [intake] assign: ok, exit 0, 0.00 s
+0 Info [intake] assign: done for 1 root
+0 Info [intake] propose: starting after assign for 1 root: itk_00000003
+0 bar: Proposing Artist 3 – Album 3…
+0 Debug [intake] run: propose itk_00000003 --json
+0 runs propose | itk_00000003 | --json > /cache/
+0 the others: tags begin in /cache;setup begins in /cache;

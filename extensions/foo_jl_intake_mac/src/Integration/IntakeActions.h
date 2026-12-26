@@ -2,26 +2,11 @@
 //  IntakeActions.h
 //  foo_jl_intake
 //
-//  The intake context menu, the mutation lane, the collection picker, the
-//  detached execute and resume runs, Swap to library paths and Delete local
-//  copy (PLAN.md B6, B7, B8, B9; doc 04 v1.2 "Context actions", "CLI
-//  invocation", "Failure behavior").
-//
-//  Menu (main thread, from the provider's context_actions): the selected
-//  rows go through the decorate pipeline (IntakeNativePath, IntakeView), the
-//  roots they map to and the live context (CLI path set, CLI features from
-//  the last `version`, inert view, lane busy, confirm_reject, confirm_gc)
-//  build an ActionTable (IntakeActionTable), which is kept until the next
-//  menu. B9: a row that maps to no root by its path but is a placed root's
-//  library copy (the view's library index, IntakeView libraryRecordFor:
-//  a row already swapped) adds that root for Delete local copy… only. Each
-//  item's action_id encodes the menu serial and its index, so a click on an
-//  item of an older menu does nothing. The rows may include ones decorate()
-//  never saw, so mac-volume conversions run under a per-menu budget
-//  (NativePathMenuBudget): a volume with 3 slow conversions in the menu
-//  makes no more calls, and its remaining rows map to nothing (one Info
-//  line). Such a menu has no quick assign (ActionContext
-//  selectionIncomplete): the rows left out may be other roots.
+//  The actions on the Mac: their questions as alerts (IntakeActions.mm), and
+//  the session's menu and lane (core's IntakeActionMenu, wired up in
+//  fb2k/IntakeActionFlow) for the rest of this component. What follows is how
+//  the actions behave, core's part included (PLAN.md B6 to B9; doc 04 v1.2
+//  "Context actions", "CLI invocation", "Failure behavior").
 //
 //  Dispatch (main thread, from execute_context_action): the item's entry is
 //  copied out of the kept table; the host's selection is used only by Swap,
@@ -51,7 +36,7 @@
 //     kProposeChunkSize (4) roots to propose go to the chunked propose
 //     (below): the assign's run ends as when nothing is proposed, and the
 //     chain's first refresh shows it.
-//   - Assign to other collection… (B7): the picker. The sheet's window is
+//   - Assign to other collection… (B7, IntakeAskingActions): the picker. The sheet's window is
 //     chosen at the click, as for Reject. `collections --json` runs first,
 //     off the main thread (read-only: E_CLI_TIMEOUT at 10 s and killed,
 //     killed on quit too; the reply is parsed there too). Only when it has
@@ -60,7 +45,7 @@
 //     foobar2000 main window, else app-modal (started from a run-loop callout, never inside
 //     a main-queue block, so the main queue keeps draining while it is
 //     up). It has a search field over a list visible from the start
-//     (JLIntakeCollectionPicker, IntakeCollectionSearch), in sections:
+//     (IntakeCollectionPicker, IntakeCollectionSearch), in sections:
 //     "Suggested" (the selected roots' proposal.ranked[0]: one when they
 //     agree, else their distinct values, up to 3; left out when none),
 //     "Recent" (the last five collections assigned to, the hidden
@@ -91,12 +76,12 @@
 //     entries, a partial reply) or an empty list logs one Error line and
 //     shows no sheet; never modal, never inert. Results that arrive after
 //     on_quit are dropped.
-//   - Reject…: with confirm_reject on (default), an NSAlert first, as a
+//   - Reject… (IntakeAskingActions): with confirm_reject on (default), an NSAlert first, as a
 //     sheet on the window under the pointer (where the menu was opened),
 //     else the main, key or foobar2000 main window, else app-modal; it lists
 //     up to 10 albums ("and N more") and has a reason pop-up ("Already in
 //     library", "Lower quality than library copy", "Not wanted", "Other…";
-//     IntakeRejectReason) above a free-text field. A preset's text is the
+//     IntakeRejectForm) above a free-text field. A preset's text is the
 //     reason and the field shows it, disabled; "Other…" enables the field
 //     (empty: no reason). The last choice is kept for the session only
 //     ("Already in library" at first, IntakeRejectReason
@@ -188,7 +173,7 @@
 //  running)", Resume is disabled on its roots, Refresh stays enabled.
 //  Progress shows through the FSEvents watcher (the CLI flips the sidecars
 //  to placing, then placed); nothing polls. On exit (the runner's PROC
-//  source and waitpid for our own child; a ProcessExitWatch, whose
+//  source and waitpid for our own child; a watchExit, whose
 //  waitpid gets ECHILD, for an adopted one) the output is parsed by the
 //  envelope rules (an adopted run's exit code is inferred from the
 //  envelope), per-root errors are set (baseline: the status the next load
@@ -206,7 +191,7 @@
 //  rows of its roots now placed with placed.verified are swapped in every
 //  playlist (the chain "Swap, then delete" uses, IntakeSwap, no lane);
 //  with delete on, the lane is taken, the Delete census counts the entries
-//  still on their income paths, and gc runs (runMutation on that token)
+//  still on their income paths, and gc runs (LaneRuns run on that token)
 //  for the roots that pass the gc guard and whose census is clear: the
 //  checkbox is their confirm_gc confirmation, no sheet. The others get one
 //  Info line and a tooltip each (baseline: their status then) and a
@@ -230,7 +215,7 @@
 //  menu shows mutating items disabled), and the auto-scan's startup check
 //  (B12) waits for it (actionsAfterRunScan).
 //
-//  Mutation lane (IntakeMutationLane, main thread): one mutating call at a
+//  Mutation lane (IntakeLaneRuns, IntakeMutationLane; main thread): one mutating call at a
 //  time. A call that finds the lane busy is not started (one Error line).
 //  Calls are built and started on a private serial queue (building stats
 //  the CLI and bun paths), with output files in
@@ -252,7 +237,7 @@
 //  (doc 03: mutating calls are not killed before the 15-minute cap, the
 //  runner enforces it).
 //
-//  Auto-scan (B12, actionsStartAutoScan; IntakeAutoScanDriver decides when
+//  Auto-scan (B12, IntakeLaneRuns; IntakeAutoScanDriver decides when
 //  and which income): `scan <income> --json` (the income's absolute path
 //  instead of a name starting with '-') holds the lane as LaneHolder::Scan
 //  from its start to its exit, like a real mutating call (class Mutating:
@@ -295,7 +280,7 @@
 //  from its click until its question is answered: a scan that took the lane
 //  meanwhile would refuse the confirmed action (actionsLaneFree).
 //
-//  Chunked propose (B12, IntakeProposeChain): a propose of more than
+//  Chunked propose (B12, IntakeLaneRuns, IntakeProposeChain): a propose of more than
 //  kProposeChunkSize (4) roots (the user's Propose, the propose after an
 //  assign, the auto-propose after a scan) runs as a chain of `propose`
 //  calls of up to 4 roots, each its own lane run (LaneHolder::Mutating), so
@@ -335,7 +320,7 @@
 //  yet get one Info line "propose: M roots not proposed (quit): <ids>".
 //
 //  gc mute (B12): every gc (Delete local copy…, confirmed or not, and the
-//  Execute follow-up's delete on its held token) goes through runMutation,
+//  Execute follow-up's delete on its held token) goes through LaneRuns run,
 //  which asks the driver to mute the roots' folders (autoScanMuteGc) right
 //  before it dispatches gc and ends the mute (autoScanUnmuteGc) when gc
 //  exits or is refused.
@@ -368,22 +353,13 @@
 
 #import "../fb2k_sdk.h"
 
-#include "../../../../shared/jl_decorator_api.h"
-
-#include "intake/IntakeAutoScan.h"
+#include "intake/IntakeAutoScanDriver.h"
 #include "intake/IntakeMutationLane.h"
 #include "../Core/IntakeNames.h"
 #include "../Core/IntakeProcess.h"
 #include "intake/IntakeRootErrors.h"
 
 namespace intake JL_HIDDEN {
-
-// Main thread (provider context_actions).
-void actionsBuildMenu(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out);
-
-// Main thread (provider execute_context_action). `sel` is used only by
-// Swap, which copies the rows it needs before returning.
-void actionsExecute(uint32_t actionId, metadb_handle_list_cref sel);
 
 // Main thread (on_init, after the service started): the leftover-run scan,
 // once per session (see the top of this file).
@@ -412,14 +388,6 @@ bool actionsLaneBusy();
 // would hold up the rest of them, and during a question refuse the answer.
 bool actionsLaneFree();
 
-// B12: how actionsStartAutoScan went.
-enum class AutoScanStart {
-    Started,   // the scan is on its way; `done` runs once, later
-    LaneTaken, // the lane is not free (see actionsLaneFree): nothing started
-    Refused,   // no CLI configuration (intake not running, no CLI path) or intake is inert: nothing started,
-               // one Info line
-};
-
 // Main thread (B12, IntakeAutoScanDriver): `scan <income> --json` for
 // `job` on the mutation lane (see "Auto-scan" at the top of this file).
 // `done` runs once on the main thread with the exit, after the lane is
@@ -428,7 +396,6 @@ enum class AutoScanStart {
 // on_quit; it never runs when this returns anything but Started. Its
 // `deferred`: the archives the scan left for the next one (CLI 0.5.0). With
 // some, the run ends only with the chunked propose after the scan, if any.
-using AutoScanDone = std::function<void(AutoScanExit how, const std::vector<std::string> &deferred)>;
 AutoScanStart actionsStartAutoScan(const AutoScanJob &job, AutoScanDone done);
 
 // Main thread (on_quit): later results are dropped; nothing is killed

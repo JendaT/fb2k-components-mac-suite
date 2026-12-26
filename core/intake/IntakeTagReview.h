@@ -276,7 +276,7 @@ inline constexpr size_t kTagUndoMenuMax = 20;
 
 std::vector<TagGroup> tagGroups(const TagRelease &release);
 TagColumns tagColumns(const TagRelease &release);
-std::string tagTrackLabel(const TagTrack &track);  // "1.03  Title", "03  Title", or the file name
+std::string tagTrackLabel(const TagTrack &track, path::Style style = path::kNative);  // "1.03  Title", "03  Title", or the file name
 
 struct TagCurrentCell {
     std::string text;     // the value, or "3 values"
@@ -308,7 +308,7 @@ struct TagCandidateCell {
 TagCandidateCell tagCandidateCell(const TagFieldRow &row, TagSource source);
 
 // Header lines.
-std::string tagReleaseTitle(const TagRelease &release);  // "Artist – Album"
+std::string tagReleaseTitle(const TagRelease &release, path::Style style = path::kNative);  // "Artist – Album"
 std::string tagFilesFromLine(const TagRelease &release);
 std::string tagSourceLine(const TagRelease &release, TagSource source);  // "" when absent
 std::string tagAlternativeLabel(const TagAlternative &alternative);
@@ -438,7 +438,7 @@ private:
     std::set<Key> dismissedStored_;  // stored changes the user un-picked; not re-added while stored
 };
 
-// --- the window (UI/IntakeTagReviewWindow.h) ---
+// --- the window (IntakeTagWindow.h) ---
 
 enum class TagColumn { Field, Current, Mb, Discogs, Canonical, NewValue };
 

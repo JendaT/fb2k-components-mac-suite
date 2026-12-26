@@ -437,8 +437,7 @@ std::vector<ShareLinkFlag> shareLinkFlags(std::string_view typed, const PrefsDis
     std::vector<ShareLinkFlag> out;
     const std::vector<FolderLine> lines = parseFolderLines(typed, style);
     if (lines.empty()) return out;
-    const bool readable = style == path::Style::Posix;
-    const std::vector<MountEntry> mounts = readable ? disk.mounts() : std::vector<MountEntry>();
+    const std::vector<MountEntry> mounts = disk.mounts();
     for (const FolderLine &line : lines) {
         ShareLinkFlag f{line.line, line.text, folderLineProblemText(line.problem), PrefsTone::Error};
         switch (line.problem) {
@@ -447,13 +446,8 @@ std::vector<ShareLinkFlag> shareLinkFlags(std::string_view typed, const PrefsDis
             case FolderLineProblem::Root: f.flag = "the root folder (ignored)"; break;
             case FolderLineProblem::Duplicate: f.tone = PrefsTone::Warning; break;
             case FolderLineProblem::None: {
-                if (!readable) {
-                    f.flag = "not supported on Windows: ignored";
-                    f.tone = PrefsTone::Warning;
-                    break;
-                }
                 const ShareLinkSummary summary =
-                    summarizeShareLink(readShareLink(line.text, mounts, disk.readLink), mounts);
+                    summarizeShareLink(readShareLink(line.text, mounts, disk.readLink, style), mounts, style);
                 f.flag = summary.text;
                 f.tone = summary.used ? PrefsTone::Secondary : PrefsTone::Warning;
                 break;

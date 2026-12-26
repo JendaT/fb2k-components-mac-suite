@@ -3,7 +3,7 @@
 //  foo_jl_intake_mac
 //
 //  A run's process on the Mac (IntakeRunProcesses): liveness by pid and
-//  start time, ProcessExitWatch, and an adopted run of the mock end to end (a
+//  start time, watchExitOnMac, and an adopted run of the mock end to end (a
 //  real orphan process, so waitpid gets ECHILD as in production).
 //  IntakeExecuteTrackerTests has the search for a run's writer.
 //
@@ -12,6 +12,7 @@
 //
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeRunFiles.mm
+// TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: ../../shared/mac/MacCalendar.mm ../../shared/mac/MacBridge.mm
 // TEST_FRAMEWORKS: Cocoa
@@ -19,7 +20,8 @@
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeRunFiles.h"
+#include "../src/Core/IntakeCliMac.h"
+#include "RunFilesOnDisk.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 
@@ -82,7 +84,7 @@ static void testLiveness() {
     CHECK(!processIsLive(1, me), "launchd (another user's, or another start time) is never one of our runs");
 }
 
-// --- ProcessExitWatch ---
+// --- watchExitOnMac ---
 
 static void testExitWatch() {
     g_context = "exit-watch";
@@ -93,7 +95,7 @@ static void testExitWatch() {
     auto fired = std::make_shared<std::atomic<int>>(0);
     dispatch_semaphore_t sem = dispatch_semaphore_create(0);
     {
-        ProcessExitWatch watch(child, start, g_queue, [fired, sem]() {
+        auto watch = watchExitOnMac()(child, start, laneOn(g_queue), [fired, sem]() {
             (*fired)++;
             dispatch_semaphore_signal(sem);
         });
@@ -110,7 +112,7 @@ static void testExitWatch() {
     auto deadFired = std::make_shared<std::atomic<int>>(0);
     dispatch_semaphore_t deadSem = dispatch_semaphore_create(0);
     auto t0 = mock::Clock::now();
-    ProcessExitWatch deadWatch(dead, start, g_queue, [deadFired, deadSem]() {
+    auto deadWatch = watchExitOnMac()(dead, start, laneOn(g_queue), [deadFired, deadSem]() {
         (*deadFired)++;
         dispatch_semaphore_signal(deadSem);
     });
@@ -126,7 +128,7 @@ static void testExitWatch() {
     ProcessStartTime wrong{1, 0};
     t0 = mock::Clock::now();
     {
-        ProcessExitWatch reused(other, wrong, g_queue, [otherFired, otherSem]() {
+        auto reused = watchExitOnMac()(other, wrong, laneOn(g_queue), [otherFired, otherSem]() {
             (*otherFired)++;
             dispatch_semaphore_signal(otherSem);
         });
@@ -146,8 +148,8 @@ static void testExitWatch() {
     readProcessStartTime(cancelled, cancelledStart);
     auto cancelledFired = std::make_shared<std::atomic<int>>(0);
     {
-        ProcessExitWatch watch(cancelled, cancelledStart, g_queue, [cancelledFired]() { (*cancelledFired)++; });
-        watch.cancel();
+        auto watch = watchExitOnMac()(cancelled, cancelledStart, laneOn(g_queue), [cancelledFired]() { (*cancelledFired)++; });
+        watch->cancel();
     }
     usleep(800 * 1000);
     dispatch_sync(g_queue, ^{});
@@ -205,7 +207,7 @@ static void testAdoptedMockRun() {
 
     auto fired = std::make_shared<std::atomic<int>>(0);
     dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-    auto watch = std::make_unique<ProcessExitWatch>(pid, start, g_queue, [fired, sem]() {
+    auto watch = watchExitOnMac()(pid, start, laneOn(g_queue), [fired, sem]() {
         (*fired)++;
         dispatch_semaphore_signal(sem);
     });

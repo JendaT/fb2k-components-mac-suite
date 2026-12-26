@@ -346,7 +346,7 @@ static void testComponentReadsScans() {
     intake::AutoScanIncome income;
     income.name = "uat";
     income.path = income.fsPath = income.fsKey = state + "/root/income/uat";
-    Sched scheduler;
+    Sched scheduler(jl::path::kNative);
     scheduler.setIncomes({income});
     scheduler.noteStartup({"uat"}, at(0));
     std::optional<intake::AutoScanJob> job = scheduler.next(at(0), true);

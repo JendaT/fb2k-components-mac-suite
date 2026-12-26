@@ -1,0 +1,21 @@
+0 lane: free, a scan may start; build: 
+0 Info [intake] auto-scan: scanning income web (new files)
+0 bar: Scanning income web…
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+0 exit 0
+0 Debug [intake] scan: ok, exit 0, 0.00 s
+0 Info [intake] auto-scan: web done in 0.0 s: 1 new root, 1 kept
+0 Info [intake] propose: starting after auto-scan of web for 1 root: itk_00000001
+0 bar: Proposing 1 album…
+0 Debug [intake] run: propose itk_00000001 --json
+0 runs propose | itk_00000001 | --json > /cache/
+0 quit
+0 bar: -
+0 lane: intake is not running (busy); build: the check for an execute run left by an earlier session
+0 10 s have passed
+0 Debug [intake] propose: no exit within the time budget
+0 exit 0
+0 lane: intake is not running; build: the check for an execute run left by an earlier session

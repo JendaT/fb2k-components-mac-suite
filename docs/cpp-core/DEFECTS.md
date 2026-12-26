@@ -156,3 +156,11 @@ Each one is moved as it is, with a test that records it where the last column na
 | Tidal | `BrowserModel::addAll`, `import` | "Adding 1 tracks from ...", "with 1 tracks" | `browser_scenarios.txt` |
 | SimPlaylist | `SimPlaylistPreferences.mm`, `loadSettings` | Two presets with the same name share one item in the Preset pop-up, so picking an item after them selects another preset | `PreferencesPagesTests.mm`, "odd presets" |
 | SimPlaylist | `ColumnsPage::changedElsewhere` | After a refused save, a change made elsewhere while a field is being edited is read, but the table stays disabled until the next change or until the page is opened again | `ColumnsPageTests`, `SimPlaylistColumnsPageTests.mm` |
+| Intake | `AutoScanDriver::afterPresence` | If the start of a scan answers "lane taken" while `laneFree` still says free, the job starts again at once, over and over. Seen only with a stub that contradicted itself | reading |
+| Intake | `fireInvalidateAll` in `IntakeDecoratorProvider` | A callback unregistered during a round, by an earlier callback or another thread, is still called in that round | reading |
+| Intake | `IntakeTagWindow`, click | Clicking a candidate that is already picked draws the focus ring there, but keyboard focus returns to the old column without a redraw | `IntakeTagWindowTests` |
+| Intake | `IntakeTagSession::startWrite`, playback prompt | Answered "Stop and write" after the window closed or while another write runs, playback stops although nothing is written | in part `IntakeTagSessionTests` |
+| Intake | `AskingActions::answered` | The collection goes to the front of Recent even when the assign is then refused because the lane is busy | session "assign to another collection" |
+| Intake | `LaneRuns::proposeAfterAssignOrEnd` | When the assign succeeded but its propose can't start, the status bar says "Assign failed: propose not started" | session "assign, then propose" |
+| Intake | `ExecuteActions`, `recheckPlaceable` | An album that left the view while the Execute question was open is still handed to `execute`; only the CLI checks it again | session "execute is checked" |
+| Intake | `AfterExecute::removeCopies` | If another run holds the lane when a run's swap ends, the chosen delete is refused for good ("local copy kept") instead of waiting | session "swap and delete after runs" |

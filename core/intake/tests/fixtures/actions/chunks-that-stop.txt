@@ -1,0 +1,149 @@
+0 lane: free, a scan may start; build: 
+
+# the refresh fails
+0 Debug [intake] menu: 9 item(s) for 6 roots in 6 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 6 roots, in chunks of 4: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 itk_00000006
+0 bar: Proposing 6 albums…
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 6 roots, in chunks of 4
+0 lane: free, a scan may start; build: the propose in chunks
+0 not loaded
+0 Info [intake] propose: stopped before the first chunk (the status reload failed (stale: status: no answer)); 6 roots not proposed: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 itk_00000006
+0 bar: Propose failed: the status reload failed (stale: status: no answer) [cross]
+0 lane: free, a scan may start; build: 
+
+# the view turns inert
+0 Debug [intake] menu: 9 item(s) for 6 roots in 6 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 6 roots, in chunks of 4: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 itk_00000006
+0 bar: Proposing 6 albums…
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 6 roots, in chunks of 4
+0 lane: free, a scan may start; build: the propose in chunks
+0 loaded
+0 Info [intake] propose: chunk 1 of 2 starting for 4 roots: itk_00000001 itk_00000002 itk_00000003 itk_00000004
+0 bar: Proposing 6 albums… 0/6
+0 Debug [intake] run: propose itk_00000001 itk_00000002 itk_00000003 itk_00000004 --json
+0 runs propose | itk_00000001 | itk_00000002 | itk_00000003 | itk_00000004 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 exit 0
+0 Debug [intake] propose: ok, exit 0, 0.00 s
+0 Info [intake] propose: done for 4 roots (chunk 1 of 2)
+0 bar: Proposing 4/6 4/6
+0 refresh, and tell
+0 lane: free, a scan may start; build: the propose in chunks
+0 loaded
+0 Info [intake] propose: stopped after chunk 1 of 2 (intake is inert: too old); done for 4 roots; 2 roots not proposed: itk_00000005 itk_00000006
+0 bar: Propose failed: intake is inert: too old [cross]
+0 lane: free, a scan may start; build: 
+
+# the CLI goes
+0 Debug [intake] menu: 9 item(s) for 6 roots in 6 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 6 roots, in chunks of 4: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 itk_00000006
+0 bar: Proposing 6 albums…
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 6 roots, in chunks of 4
+0 lane: free, a scan may start; build: the propose in chunks
+0 loaded
+0 Info [intake] propose: stopped before the first chunk (intake is not running or has no CLI path); 6 roots not proposed: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 itk_00000006
+0 bar: Propose failed: intake is not running or has no CLI path [cross]
+0 lane: intake is not running or has no CLI path, a scan may start; build: 
+
+# killed
+0 Debug [intake] menu: 9 item(s) for 6 roots in 6 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 6 roots, in chunks of 4: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 itk_00000006
+0 bar: Proposing 6 albums…
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 6 roots, in chunks of 4
+0 lane: free, a scan may start; build: the propose in chunks
+0 loaded
+0 Info [intake] propose: chunk 1 of 2 starting for 4 roots: itk_00000001 itk_00000002 itk_00000003 itk_00000004
+0 bar: Proposing 6 albums… 0/6
+0 Debug [intake] run: propose itk_00000001 itk_00000002 itk_00000003 itk_00000004 --json
+0 runs propose | itk_00000001 | itk_00000002 | itk_00000003 | itk_00000004 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 10 s have passed
+0 Debug [intake] propose: no exit within the time budget
+0 Info [intake] propose: chunk 1 of 2 still running (E_CLI_TIMEOUT: no reply after 10 s; the chunk continues)
+0 killed at the 15-minute cap
+0 Debug [intake] propose: timeout, signal 15, 0.00 s, errors: E_CLI_TIMEOUT
+0 Debug [intake] tooltip itk_00000001 until its status changes or Refresh: propose: Intake CLI timed out: still running at the hard cap; terminated
+0 Debug [intake] tooltip itk_00000002 until its status changes or Refresh: propose: Intake CLI timed out: still running at the hard cap; terminated
+0 Debug [intake] tooltip itk_00000003 until its status changes or Refresh: propose: Intake CLI timed out: still running at the hard cap; terminated
+0 Debug [intake] tooltip itk_00000004 until its status changes or Refresh: propose: Intake CLI timed out: still running at the hard cap; terminated
+0 ERROR [intake] propose failed for 4 roots: Intake CLI timed out: still running at the hard cap; terminated (chunk 1 of 2)
+0 bar: Proposing 4/6 4/6
+0 Info [intake] propose: stopped after chunk 1 of 2 (the chunk was terminated at the 15-minute cap); done for 0 of 4 roots; failed: itk_00000001 itk_00000002 itk_00000003 itk_00000004; 2 roots not proposed: itk_00000005 itk_00000006
+0 bar: Propose failed: chunk 1 hit the 15-min limit [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+    itk_00000002 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+    itk_00000004 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Refresh intake status
+0 Info [intake] refresh requested
+0 Info [intake] refresh: cleared 4 timeout tooltips
+0 reload, the version too
+0 Debug [intake] menu: Refresh intake status: refresh requested
+0 lane: free, a scan may start; build: 
+0 loaded
+
+# the CLI can't be started
+0 Debug [intake] menu: 9 item(s) for 6 roots in 6 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 6 roots, in chunks of 4: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 itk_00000006
+0 bar: Proposing 6 albums…
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 6 roots, in chunks of 4
+0 lane: free, a scan may start; build: the propose in chunks
+0 loaded
+0 Info [intake] propose: chunk 1 of 2 starting for 4 roots: itk_00000001 itk_00000002 itk_00000003 itk_00000004
+0 bar: Proposing 6 albums… 0/6
+0 Debug [intake] run: propose itk_00000001 itk_00000002 itk_00000003 itk_00000004 --json
+0 runs propose | itk_00000001 | itk_00000002 | itk_00000003 | itk_00000004 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 the CLI cannot be started
+0 Debug [intake] propose: no-cli, spawn failed (spawn, errno 2), 0.00 s, errors: E_NO_CLI
+0 Debug [intake] tooltip itk_00000001 until its status changes: propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 Debug [intake] tooltip itk_00000002 until its status changes: propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 Debug [intake] tooltip itk_00000003 until its status changes: propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 Debug [intake] tooltip itk_00000004 until its status changes: propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 ERROR [intake] propose failed for 4 roots: Intake CLI not available: cannot start the intake CLI (spawn): No such file (chunk 1 of 2)
+0 bar: Proposing 4/6 4/6
+0 Info [intake] propose: stopped after chunk 1 of 2 (Intake CLI not available: cannot start the intake CLI (spawn): No such file); done for 0 of 4 roots; failed: itk_00000001 itk_00000002 itk_00000003 itk_00000004; 2 roots not proposed: itk_00000005 itk_00000006
+0 bar: Propose failed: Intake CLI not available: cannot start the intake CLI (spawn): No such file [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+    itk_00000002 propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+    itk_00000003 propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+    itk_00000004 propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 loaded
+
+# refused
+0 Debug [intake] menu: 9 item(s) for 6 roots in 6 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 6 roots, in chunks of 4: itk_00000001 itk_bad itk_00000003 itk_00000004 itk_00000005 itk_00000006
+0 bar: Proposing 6 albums…
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 6 roots, in chunks of 4
+0 lane: free, a scan may start; build: the propose in chunks
+    itk_00000001 propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+    itk_00000003 propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+    itk_00000004 propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 loaded
+0 Info [intake] propose: chunk 1 of 2 starting for 4 roots: itk_00000001 itk_bad itk_00000003 itk_00000004
+0 bar: Proposing 6 albums… 0/6
+0 Debug [intake] propose: refused: propose: not a sidecar id: itk_bad
+0 Info [intake] propose: stopped before the first chunk (not started: propose: not a sidecar id: itk_bad); 6 roots not proposed: itk_00000001 itk_bad itk_00000003 itk_00000004 itk_00000005 itk_00000006
+0 bar: Propose failed: not started: propose: not a sidecar id: itk_bad [cross]
+0 lane: free, a scan may start; build: 
+    itk_00000001 propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+    itk_00000003 propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+    itk_00000004 propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file

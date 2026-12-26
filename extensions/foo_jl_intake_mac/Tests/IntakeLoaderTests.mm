@@ -392,7 +392,7 @@ static void testBundledCli() {
     std::string state = mock::setupState("default");
     auto h = std::make_shared<Harness>();
     auto configFor = [&](bool useBundled, const std::string &bundledPath) {
-        const CliChoice choice = chooseCli("", useBundled, bundledPath);
+        const CliChoice choice = chooseCli("", useBundled, bundledPath, checkBundledCli);
         CliConfig c = mockCli(state);
         c.cliPath = choice.path;
         c.cliSource = choice.source;

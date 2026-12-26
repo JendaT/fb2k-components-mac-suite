@@ -21,7 +21,7 @@
 #include "intake/IntakeTagReview.h"
 #include "intake/IntakeTagWriteRun.h"
 #include "../src/Core/IntakeCliMac.h"
-#include "../src/Core/IntakeRunFiles.h"
+#include "RunFilesOnDisk.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 

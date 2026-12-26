@@ -1,0 +1,10 @@
+0 Info [intake] execute: adopted a run from an earlier session: pid 90, 1 root: itk_00000001 (run file execute-20260101-000000-1.run); intake commands wait until it ends
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 lane: another intake command is still running (execute) (busy); build: execute running
+0 the process 90 ends
+0 quit
+0 bar: -
+0 lane: intake is not running (busy); build: the check for an execute run left by an earlier session
+0 watched:
+0 run files: /cache/execute-20260101-000000-1.json /cache/execute-20260101-000000-1.run
+0 the others: tags begin in /cache;setup begins in /cache;tags end;setup ends;swap ends;

@@ -55,7 +55,7 @@ std::string trimmedSetting(std::string_view text);
 //
 // The style is Posix unless the caller names another, because most callers
 // know only paths from "/".
-std::string lexicalAbsolutePath(std::string_view path, path::Style style = path::Style::Posix);
+std::string lexicalAbsolutePath(std::string_view path, path::Style style);
 
 // `path` is "/". Never with path::Style::Windows (see the top of this file).
 bool isRootFolder(std::string_view path, path::Style style = path::kNative);

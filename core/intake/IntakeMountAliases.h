@@ -83,16 +83,21 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 JL_COMPONENT_BEGIN(intake)
 
-// One row of the mount table (struct statfs).
+// One row of the mount table (struct statfs). On Windows: a drive or a folder
+// where a share or a disk is mounted ("Z:\", "\\nas\music\" for a share used
+// without a drive), with the share "\\nas\music" as the source and "smbfs" as
+// the type of every share.
 struct MountEntry {
     std::string mountPoint; // f_mntonname, e.g. "/Volumes/<share>-1"
     std::string source;     // f_mntfromname, e.g. "//user@host/<share>"
@@ -101,6 +106,8 @@ struct MountEntry {
     // (with the type) to decide whether lstat/readlink may touch a path.
     bool local = true;
 };
+
+using MountReader = std::function<std::vector<MountEntry>()>;
 
 struct ShareLinkRead;  // IntakeWatchSet.h
 
@@ -111,6 +118,7 @@ inline constexpr std::string_view kSmbAliasPrefix = "/smbfs:";
 // "<share>[/<path>]" with the share name lowercased and %XX decoded (an
 // escape that decodes to '/' or NUL stays escaped). Empty when `source` is
 // not "//<host>/<share>..." or a part of the path is empty, "." or "..".
+// "\\<host>\<share>..." (Windows) means the same, with '%' left as it is.
 std::string smbShareKey(std::string_view source);
 
 class MountAliases {
@@ -124,14 +132,14 @@ public:
         bool onShare = false;  // rawTarget lies under a mounted smbfs mount (with a usable source)
     };
 
-    static std::shared_ptr<const MountAliases> build(const std::vector<MountEntry> &mounts);
+    static std::shared_ptr<const MountAliases> build(const std::vector<MountEntry> &mounts, path::Style style);
     // B11: with share links. `links` are readShareLink's results for the
     // configured links, read with the same mount table. `reasons`
     // (optional) gets one entry per link, in order: "" when the table maps
     // it, else why not, as in its note ("not a symlink", "a mount point",
     // ...).
     static std::shared_ptr<const MountAliases> build(const std::vector<MountEntry> &mounts,
-                                                     const std::vector<ShareLinkRead> &links,
+                                                     const std::vector<ShareLinkRead> &links, path::Style style,
                                                      std::vector<std::string> *reasons = nullptr);
     // A table with no mounts: rewrite() returns every key unchanged.
     static std::shared_ptr<const MountAliases> none();
@@ -219,6 +227,7 @@ struct ShareLinkSummary {
     // a network volume: ignored", or another reason with ": ignored".
     std::string text;
 };
-ShareLinkSummary summarizeShareLink(const ShareLinkRead &read, const std::vector<MountEntry> &mounts);
+ShareLinkSummary summarizeShareLink(const ShareLinkRead &read, const std::vector<MountEntry> &mounts,
+                                    path::Style style = path::kNative);
 
 JL_COMPONENT_END
