@@ -14,6 +14,7 @@
 #include "tidal/fb2k/TidalMemoryFile.h"
 #include "tidal/fb2k/TidalTrackInfo.h"
 #include <algorithm>
+#include <stdexcept>
 
 JL_COMPONENT_BEGIN(tidal)
 
@@ -31,7 +32,28 @@ static std::string elapsed(MonoTime from, MonoTime to) {
 }
 [[noreturn]] static void throwAborted() { pfc::throw_exception_with_message<exception_aborted>("Operation aborted"); }
 
-static std::string messageOf(const std::exception &e) { return e.what() ? e.what() : "(no message)"; }
+/// Not for the log or for foobar2000: it may hold the signed address.
+static std::string rawMessageOf(const std::exception &e) { return e.what() ? e.what() : "(no message)"; }
+static std::string messageOf(const std::exception &e) { return withoutSignatures(rawMessageOf(e)); }
+
+/// `e` again, which is being handled. foobar2000 shows its message, so one with
+/// a signed address goes on as another of the kinds that it tells apart.
+[[noreturn]] static void rethrow(const std::exception &e) {
+    const std::string message = messageOf(e);
+    if (message == rawMessageOf(e)) throw;
+    if (dynamic_cast<const exception_io_unsupported_format *>(&e)) pfc::throw_exception_with_message<exception_io_unsupported_format>(message.c_str());
+    if (dynamic_cast<const exception_io_data *>(&e)) pfc::throw_exception_with_message<exception_io_data>(message.c_str());
+    if (dynamic_cast<const exception_io_not_found *>(&e)) pfc::throw_exception_with_message<exception_io_not_found>(message.c_str());
+    if (dynamic_cast<const exception_io *>(&e)) pfc::throw_exception_with_message<exception_io>(message.c_str());
+    throw std::runtime_error(message);
+}
+template <class F> static auto withoutSecrets(F call) {
+    try {
+        return call();
+    } catch (const std::exception &e) {
+        rethrow(e);
+    }
+}
 
 // MARK: Foobar2000's decoders
 
@@ -249,7 +271,7 @@ void TidalInputDecoder::openStream(abort_callback &abort) {
     } catch (const std::exception &e) {
         // foobar2000 skips the track without a word.
         logError(("No decoder accepted the stream: " + messageOf(e)).c_str());
-        throw;
+        rethrow(e);
     }
     if (!m_decoder.is_valid()) {
         logError("Failed to open stream decoder");
@@ -364,7 +386,7 @@ void TidalInputDecoder::initialize(t_uint32 subsong, unsigned flags, abort_callb
     if (!m_decoder.is_valid()) return;
     // The decoder may index the whole stream here rather than in open.
     const MonoTime start = now();
-    m_decoder->initialize(subsong, flags, abort);
+    withoutSecrets([&] { m_decoder->initialize(subsong, flags, abort); });
     logDebug("Decoder initialize for track " + m_trackId + ": " + elapsed(start, now()) + " ms");
 }
 
@@ -385,19 +407,18 @@ bool TidalInputDecoder::run(audio_chunk &chunk, abort_callback &abort) {
     } catch (const exception_aborted &) {
         throw;  // stop or next during a read is no fault to log
     } catch (const exception_io &e) {
-        const std::string message = messageOf(e);
-        logError(("Decoder run() exception_io for track " + m_trackId + ": " + message).c_str());
-        if (isExpiredLink(message)) {
+        logError(("Decoder run() exception_io for track " + m_trackId + ": " + messageOf(e)).c_str());
+        if (isExpiredLink(rawMessageOf(e))) {
             if (tryReopen(abort)) {
                 logInfo("403 retry succeeded, resuming playback");
-                return m_decoder->run(chunk, abort);
+                return withoutSecrets([&] { return m_decoder->run(chunk, abort); });
             }
             logError("403 retry failed");
         }
-        throw;
+        rethrow(e);
     } catch (const std::exception &e) {
         logError(("Decoder run() std::exception for track " + m_trackId + ": " + messageOf(e)).c_str());
-        throw;
+        rethrow(e);
     }
 }
 
@@ -415,9 +436,8 @@ void TidalInputDecoder::seek(double seconds, abort_callback &abort) {
     } catch (const exception_aborted &) {
         throw;
     } catch (const exception_io &e) {
-        const std::string message = messageOf(e);
-        logError(("Seek failed for track " + m_trackId + ": " + message).c_str());
-        if (!isExpiredLink(message)) throw;
+        logError(("Seek failed for track " + m_trackId + ": " + messageOf(e)).c_str());
+        if (!isExpiredLink(rawMessageOf(e))) rethrow(e);
     }
 
     m_decodedSeconds = seconds;  // where the new stream goes on

@@ -7,9 +7,31 @@
 #include "common/Numbers.h"
 #include "tidal/URLUtils.h"
 
+#include <algorithm>
+#include <cstddef>
+
 JL_COMPONENT_BEGIN(tidal)
 
 std::string withoutQuery(std::string_view address) { return std::string(address.substr(0, address.find_first_of("?#"))); }
+
+std::string withoutSignatures(std::string_view message) {
+    const auto endsAddress = [](char c) { return (c >= 0 && c <= ' ') || std::string_view("\"<>`").find(c) != std::string_view::npos; };
+    std::string out;
+    std::size_t word = 0;  // where in `out` the one begins that is being read
+    for (std::size_t i = 0; i < message.size(); ++i) {
+        if (message[i] == '?' && out.size() > word) {
+            const auto end = static_cast<std::size_t>(std::find_if(message.begin() + static_cast<std::ptrdiff_t>(i), message.end(), endsAddress) - message.begin());
+            const std::string_view query = message.substr(i, end - i);
+            if (query.find('=') != std::string_view::npos || (query.size() > 1 && out.find("://", word) != std::string::npos)) {
+                i = end - 1;
+                continue;
+            }
+        }
+        out += message[i];
+        if (endsAddress(message[i])) word = out.size();
+    }
+    return out;
+}
 
 DecoderHints decoderHints(std::string_view address, const OptionalText &codec) {
     DecoderHints out;

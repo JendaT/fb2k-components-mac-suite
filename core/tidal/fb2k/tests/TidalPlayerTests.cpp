@@ -169,6 +169,11 @@ TEST(bScenarios) {
     CHECK_EQ(scenarios().size(), shared);
 }
 
+TEST(bSignedAddresses) {
+    begin();
+    CHECK_EQ(saidOfSignedAddresses(rig()), kSaidOfSignedAddresses);
+}
+
 TEST(cResolve) {
     begin();
     Host h(rig());

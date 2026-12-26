@@ -19,6 +19,11 @@ JL_COMPONENT_BEGIN(tidal)
 /// again and rejects the stream.
 std::string withoutQuery(std::string_view address);
 
+/// A message without the queries of the addresses in it. foobar2000 and its
+/// decoders word their errors as they like, and whoever has the query of a
+/// signed address has the file.
+std::string withoutSignatures(std::string_view message);
+
 /// What decoders are looked up by, best guess first: the address's extension on
 /// a synthetic local file name, so only extensions match and no input that takes
 /// whole URL schemes, then the content type of the codec, then the containers

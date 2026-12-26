@@ -1175,5 +1175,81 @@ inline const std::vector<Scenario> &scenarios() {
     return all;
 }
 
+/// foobar2000's own messages may hold the address it was given, whose query is the right to the file. What is logged and
+/// shown when each step fails with such a message, without the lines of the network, which has to get the query.
+inline std::string saidOfSignedAddresses(Rig &rig) {
+    Host h(rig);
+    const std::string failure = "HTTP 403: https://cdn.example/a.mp4?token=hidden&e=1 refused";
+    const auto playable = [&](const std::string &id) {
+        h.track(id, 9);
+        const std::string url = h.direct(id, "HI_RES_LOSSLESS", "AAC", "one two three four five");
+        return &h.w.files[url];
+    };
+    playable("1950")->refusal = failure;
+    h.open("tidal://track/1950");
+
+    playable("1951");
+    for (const char *input : {"MP4 Demuxer", "MP4 Stream Demuxer", "FLAC Decoder", "FLAC by type", "EAC3 Decoder"}) h.w.rejecting[input] = failure;
+    h.open("tidal://track/1951");
+    h.w.rejecting.clear();
+
+    NetFile *const broken = playable("1952");
+    broken->failsAt = 8;   // the new address leads to the same file, which breaks again
+    broken->failure = failure;
+    const auto first = h.open("tidal://track/1952");
+    h.start(first);
+    h.play(first);
+
+    playable("1953");
+    const auto second = h.open("tidal://track/1953");
+    h.start(second);
+    h.w.oddFailure = failure;
+    h.play(second, 1);
+    h.w.seekRefusal = "no such place in https://cdn.example/a.mp4?token=hidden";
+    h.seek(second, 1);
+
+    NetFile *const marked = playable("1954");
+    marked->failsAt = 8;
+    marked->failure = "gone: https://cdn.example/a.mp4?token=hidden:403";
+    const auto third = h.open("tidal://track/1954");
+    h.start(third);
+    h.play(third);
+
+    std::string out;
+    std::size_t at = 0;
+    while (at < h.w.written.size()) {
+        const std::size_t end = h.w.written.find('\n', at) + 1;
+        const std::string line = h.w.written.substr(at, end - at);
+        at = end;
+        const bool isSaid = line.starts_with("  ! ") || line.find("refused") != std::string::npos || line.find("such place") != std::string::npos ||
+                            line.find("gone") != std::string::npos ||
+                            line.find("403 retry") != std::string::npos || line.find("hidden") != std::string::npos;
+        if (isSaid) out += line;
+    }
+    h.asked();
+    return out;
+}
+inline constexpr const char *kSaidOfSignedAddresses =
+    "  log E Failed to open stream file: HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  ! bad data: Failed to open stream: HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  log Decoder MP4 Demuxer rejected the stream: HTTP 403: https://cdn.example/a.mp4 refused \xE2\x80\x94 trying next\n"
+    "  log Decoder MP4 Stream Demuxer rejected the stream: HTTP 403: https://cdn.example/a.mp4 refused \xE2\x80\x94 trying next\n"
+    "  log Decoder FLAC Decoder rejected the stream: HTTP 403: https://cdn.example/a.mp4 refused \xE2\x80\x94 trying next\n"
+    "  log E No decoder accepted the stream: HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  ! unsupported format: HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  log E Decoder run() exception_io for track 1952: HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  log Trying to re-resolve stream (403 retry)\n"
+    "  log 403 retry succeeded, resuming playback\n"
+    "  ! i/o: HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  log E Decoder run() std::exception for track 1953: HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  ! other: HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  log E Seek failed for track 1953: no such place in https://cdn.example/a.mp4\n"
+    "  ! i/o: no such place in https://cdn.example/a.mp4\n"
+    // The only mark of a link that has run out may be in what is left out.
+    "  log E Decoder run() exception_io for track 1954: gone: https://cdn.example/a.mp4\n"
+    "  log Trying to re-resolve stream (403 retry)\n"
+    "  log 403 retry succeeded, resuming playback\n"
+    "  ! i/o: gone: https://cdn.example/a.mp4\n";
+
 }
 JL_COMPONENT_END

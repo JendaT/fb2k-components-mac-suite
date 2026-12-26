@@ -65,6 +65,19 @@ TEST(answersThatAreNotRight) {
     CHECK(!isExpiredLink("404 Not Found"));
 }
 
+TEST(messagesWithSignedAddresses) {
+    CHECK_EQ(withoutSignatures("HTTP 403 Forbidden"), "HTTP 403 Forbidden");
+    CHECK_EQ(withoutSignatures("https://cdn.example/a.mp4?token=x.y~z&e=1"), "https://cdn.example/a.mp4");
+    CHECK_EQ(withoutSignatures("https://cdn.example/a.mp4?token=x: HTTP 403"), "https://cdn.example/a.mp4 HTTP 403");
+    CHECK_EQ(withoutSignatures("\"https://cdn.example/a.mp4?t=1\" and <https://cdn.example/b.mp4?t=2>\nend"),
+             "\"https://cdn.example/a.mp4\" and <https://cdn.example/b.mp4>\nend");
+    CHECK_EQ(withoutSignatures("GET /a.mp4?token=x?y failed"), "GET /a.mp4 failed");
+    CHECK_EQ(withoutSignatures("https://cdn.example/a.mp4?bare"), "https://cdn.example/a.mp4");
+    CHECK_EQ(withoutSignatures("Is it there? No. ???? ?x=1"), "Is it there? No. ???? ?x=1");
+    CHECK_EQ(withoutSignatures("a?"), "a?");
+    CHECK_EQ(withoutSignatures(""), "");
+}
+
 TEST(lines) {
     PlaybackInfo info;
     CHECK(streamLine("7", info).starts_with("Stream open: track=7 codec=(nil) quality="));
