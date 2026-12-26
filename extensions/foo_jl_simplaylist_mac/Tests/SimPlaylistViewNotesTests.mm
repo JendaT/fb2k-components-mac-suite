@@ -196,6 +196,8 @@ void testMouse() {
     activate(addPlaylist("Noted", 9));
     const auto ref = jl::simplaylist::PlaylistRef::fromGuid(state().playlists[state().active].guid);
     auto &store = simplaylist::playlistNotes().store();
+    const uint64_t first = store.beginDraft(ref, 0);
+    CHECK(store.edit(ref, first, "Before it", "plain") == jl::simplaylist::NoteSave::Saved, "another note above");
     const uint64_t added = store.beginDraft(ref, 1);
     CHECK(store.edit(ref, added, "On the way", "quiet") == jl::simplaylist::NoteSave::Saved, "a note");
     Panel p;
@@ -225,7 +227,7 @@ void testMouse() {
     }
     NSMenu *menu = p.trackMenu(NSMakeRange(2, 1));
     CHECK([named(menu, @"Add Note").submenu.itemArray.lastObject.title isEqualToString:@"At End of Playlist..."], "a track's has Add Note");
-    CHECK(store.remove(ref, added) == jl::simplaylist::NoteSave::Saved, "gone");
+    for (const uint64_t id : {first, added}) CHECK(store.remove(ref, id) == jl::simplaylist::NoteSave::Saved, "gone");
 }
 
 }  // namespace

@@ -31018,8 +31018,10 @@ NotesPress notesPress(NotesRun &run, SimPlaylistPanelList *view, NSPoint inWindo
     return press;
 }
 
-bool notesIsNoteMenu(SimPlaylistPanelMenu *menu) {
-    return menu && [menu.menu itemWithTag:(NSInteger)jl::simplaylist::NoteCommand::Delete] != nil;
+// The menu of the note in the middle of kNotesPlaces: the first can't move up, nor the last down.
+bool notesIsMiddleNotesMenu(SimPlaylistPanelMenu *menu) {
+    using jl::simplaylist::NoteCommand;
+    return [menu.menu itemWithTag:(NSInteger)NoteCommand::MoveUp].enabled && [menu.menu itemWithTag:(NSInteger)NoteCommand::MoveDown].enabled;
 }
 
 NSPoint notesPointOn(const NotesRun &run, SimPlaylistPanelList *view, size_t number) {
@@ -31190,7 +31192,7 @@ std::vector<NotesStep> notesSteps(NSInteger part) {
     }, selected12);
     step("right_click_note", [](R &run, V *view) {
         const NotesPress press = notesPress(run, view, notesPointOn(run, view, 1), true, 1);
-        return press.menus == 1 && notesIsNoteMenu(press.menu) ? "" : "not_its_menu";
+        return press.menus == 1 && notesIsMiddleNotesMenu(press.menu) ? "" : "not_its_menu";
     }, selected12);
     step("double_click", [](R &run, V *view) -> std::string {
         NSPoint point = NSZeroPoint;

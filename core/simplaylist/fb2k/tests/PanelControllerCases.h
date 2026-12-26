@@ -3467,7 +3467,9 @@ TEST(a_press_on_a_note_is_no_tracks) {
         Rig rig;
         rig.set(simplaylist_config::kDisplayStyle, style);
         rig.set(simplaylist_config::kAlbumArtSize, 32);
+        addNote(rig, 0, 0, "before");                        // neither the first note nor the last is the one pressed
         const uint64_t id = addNote(rig, 0, 2, "inside");
+        addNote(rig, 0, 9, "after");
         FakeWindow &window = rig.open();
         run(rig, window, PanelCommand::SelectAll);
         said();
@@ -3486,7 +3488,7 @@ TEST(a_press_on_a_note_is_no_tracks) {
         CHECK(rig.noteWindows.forms[0].title == "Edit Note" && rig.noteWindows.forms[0].words == "inside" && rig.noteWindows.forms[0].style == "plain");
         CHECK(said().empty());                               // and nothing plays
         rig.noteWindows.cancel();
-        CHECK_EQ(wordsIn(rig, 0), "2:inside/plain");
+        CHECK_EQ(wordsIn(rig, 0), "0:before/plain 2:inside/plain 9:after/plain");
         window.input->pressed(PanelPart::List, pointer(note, 0, 2));
         window.input->pressCancelled(PanelPart::List);
         window.input->released(PanelPart::List, pointer(note, 0, 2));
@@ -3497,7 +3499,9 @@ TEST(a_press_on_a_note_is_no_tracks) {
         CHECK_EQ(selected(0), "111111111");
         click(rig, window, at(window, 3));                   // a track after it is a track as ever
         CHECK_EQ(selected(0), "000100000");
-        CHECK(rig.notes.store().notesOf(refOf(0))[0].id == id);
+        CHECK(rig.notes.store().notesOf(refOf(0))[1].id == id);
+        chooseIn(rig, window, onNote(window, "inside"), kNoteStyleId + 2);
+        CHECK_EQ(wordsIn(rig, 0), "0:before/plain 2:inside/heading 9:after/plain");
     }
 }
 
