@@ -312,6 +312,42 @@ static void checkDrag() {
     CHECK(s.take().empty(), "the player heard nothing");
 }
 
+// A divider is 1 pt wide.
+static void checkNarrowItems() {
+    g_context = "narrow items";
+    ModelSetup s;
+    Item space(ItemType::Space), group(ItemType::Group);
+    space.width = 2;
+    group.children = {Item(ItemType::Mute), Item(ItemType::Divider), Item(ItemType::Random)};
+    arrangement(s, "main", {Item(ItemType::Previous), Item(ItemType::Divider), Item(ItemType::Stop), space, Item(ItemType::Next), group});
+    Panel panel(s, {}, NSMakeSize(400, 60));
+    const std::string all = panel.shown();
+    const auto picks = [&](NSPoint at) {
+        panel.click(at);
+        return panel.selected();
+    };
+    const auto beside = [&](NSRect frame, double x) { return NSMakePoint(NSMidX(frame) + x, NSMidY(frame)); };
+    const NSRect divider = panel.frame(ItemType::Divider), gap = panel.frame(ItemType::Space);
+    CHECK(NSWidth(divider) == 1 && NSWidth(gap) == 2, "as narrow as ever");
+    for (const double x : {-3.0, 0.0, 3.0}) {
+        CHECK(picks(beside(divider, x)) == "Divider", "beside a divider");
+        CHECK(picks(beside(gap, x)) == "Space", "beside a small space, over its neighbours");
+        CHECK(picks(beside(panel.frame(ItemType::Divider, 1), x)) == "Divider", "in a group");
+    }
+    CHECK(picks(beside(gap, -6)) == "Stop" && picks(beside(gap, 6)) == "Next", "the neighbours have the rest");
+    CHECK(picks(beside(divider, 5)).empty(), "and there is a gap");
+
+    Dragging *info = panel.drag(beside(divider, -3));
+    CHECK(g_draggingItem && NSWidth(g_draggingItem.draggingFrame) == 9, "one can see what comes along");
+    panel.drop(info, NSMakePoint(NSMaxX(panel.frame(ItemType::Stop)) - 6, 30));
+    CHECK(panel.shown() == " | [ Previous Stop Divider Space Next Group( Mute Divider Random Track ) ] [ ] [ ] |", panel.shown().c_str());
+    CHECK(panel.editor->undo() && panel.shown() == all, "back");
+    panel.layOut();
+    panel.drag(beside(divider, 3));
+    panel.end(NSMakePoint(100, 120), NSDragOperationNone);
+    CHECK(panel.shown() == " | [ Previous Stop Space Next Group( Mute Divider Random Track ) ] [ ] [ ] |", "dragged out");
+}
+
 static void checkDropLine() {
     g_context = "drop line";
     ModelSetup s;
@@ -542,6 +578,7 @@ int main() {
         [NSApplication sharedApplication];
         checkNothingFires();
         checkDrag();
+        checkNarrowItems();
         checkDropLine();
         checkDropAtEnds();
         checkForeignDrag();

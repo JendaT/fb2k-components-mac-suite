@@ -21,6 +21,7 @@ NSPasteboardType const PlaybackControlsNewItemPasteboardType = @"com.foobar2000.
 static const double kDragDistance = 3;   // of the mouse, before an item comes along
 static const double kOutside = 20;       // so far from the panel an item that is let go of is removed
 static const double kRadius = 4;
+static const double kLeastHandle = 9;    // the width at which a divider or a small space is picked and outlined
 
 @interface PlaybackControlsEditOverlay () <NSDraggingSource>
 - (void)select:(ItemId)item;
@@ -135,7 +136,7 @@ struct Target {
         element.accessibilityParent = self;
         element.accessibilityRole = NSAccessibilityButtonRole;
         element.accessibilityLabel = jl::ns(titleOf(item));
-        element.accessibilityFrameInParentSpace = jl::cg(*frame);
+        element.accessibilityFrameInParentSpace = jl::cg([self handleOf:*frame]);
         elements[item.id] = element;
     });
     for (const auto &[item, element] : _elements) {
@@ -161,12 +162,24 @@ struct Target {
     return placed == _places.items.end() ? nullptr : &placed->frame;
 }
 
+// Where an item is picked and outlined. A narrow one takes a little of what is beside it.
+- (jl::Rect)handleOf:(const jl::Rect &)frame {
+    if (frame.w >= kLeastHandle) return frame;
+    return jl::intersection(frame.inset((frame.w - kLeastHandle) / 2, 0), jl::rect(self.bounds));
+}
+
 - (std::optional<ItemId>)itemAt:(NSPoint)point {
-    std::optional<ItemId> found;
+    std::optional<ItemId> found, narrow;
+    double nearest = kLeastHandle;
     for (const Placed &placed : _places.items) {  // an item in a group comes after it
-        if (placed.frame.contains(jl::point(point))) found = placed.id;
+        if (![self handleOf:placed.frame].contains(jl::point(point))) continue;
+        found = placed.id;
+        const double away = std::abs(point.x - placed.frame.centre().x);
+        if (placed.frame.w >= kLeastHandle || away > nearest) continue;
+        narrow = placed.id;
+        nearest = away;
     }
-    return found;
+    return narrow ? narrow : found;
 }
 
 #pragma mark - Editing
@@ -230,7 +243,7 @@ struct Target {
     NSPasteboardItem *held = [[NSPasteboardItem alloc] init];
     [held setString:jl::ns(_editor->session().text(false)) forType:PlaybackControlsItemPasteboardType];
     NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:held];
-    const NSRect place = jl::cg(*frame);
+    const NSRect place = jl::cg([self handleOf:*frame]);
     [item setDraggingFrame:place contents:[self pictureOf:place]];
     self.needsDisplay = YES;  // the places at the ends
     [self beginDraggingSessionWithItems:@[ item ] event:event source:self];
@@ -472,12 +485,12 @@ static NSBezierPath *roundedPath(const jl::Rect &rect, double inset, bool dashed
     eachItem(_editor->now(), [&](const Item &item) { if (item.type == ItemType::Group) groups.push_back(item.id); });
     for (const Placed &placed : _places.items) {
         const bool isGroup = std::ranges::find(groups, placed.id) != groups.end();
-        [roundedPath(placed.frame, isGroup ? -1.5 : 0.5, isGroup) stroke];
+        [roundedPath([self handleOf:placed.frame], isGroup ? -1.5 : 0.5, isGroup) stroke];
     }
 
     if (const jl::Rect *selected = _editor->selected() ? [self frameOf:*_editor->selected()] : nullptr) {
         NSColor *colour = self.window.firstResponder == self ? accent : NSColor.secondaryLabelColor;
-        NSBezierPath *path = roundedPath(*selected, 1, false);
+        NSBezierPath *path = roundedPath([self handleOf:*selected], 1, false);
         path.lineWidth = 2;
         [colour setStroke];
         [path stroke];
