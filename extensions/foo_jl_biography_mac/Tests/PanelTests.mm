@@ -21,6 +21,7 @@
 #include "fb2k/SdkServices.h"
 
 extern "C" void JLSuiteAddButton(NSView *, NSButton *) {}
+extern "C" NSButton *JLSuiteGuideButton(NSButton *) { return nil; }
 
 #pragma mark - Pictures and lightbox
 
