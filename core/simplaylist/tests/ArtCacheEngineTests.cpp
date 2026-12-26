@@ -370,6 +370,7 @@ void testClearDuringRecheck() {
         box.wish({box.want("a")});
         box.all();
         CHECK(box.shown("a") == row + "@64", "the row shows again");
+        CHECK(box.rowOf("a") == "img:new", "and its recheck, dropped or not, is queued again");
     }
 
     Box box;

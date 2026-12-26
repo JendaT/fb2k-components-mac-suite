@@ -27,6 +27,9 @@ inline constexpr double kArtStorePixels = kArtMaxPixels;
 // The largest cover file read. It's read whole, and eight workers can do that at once (kArtLoadSlots.total).
 inline constexpr uint64_t kMaxCoverFileBytes = 128 * 1024 * 1024;
 
+// The most pixels a cover may have by its headers: a small damaged or hostile file can ask for gigabytes once it is drawn.
+inline constexpr double kArtMaxSourcePixels = 100e6;
+
 // For a panel drawing at this many pixels. Each side is capped on its own, so a cover that isn't square comes out
 // stretched to the square every draw stretches it to anyway. Kept in shape, a 2:1 cover at 128 px would be 128 x 64, and
 // the draw would blow its short side up. Nothing that keeps a cover's shape reads these images.

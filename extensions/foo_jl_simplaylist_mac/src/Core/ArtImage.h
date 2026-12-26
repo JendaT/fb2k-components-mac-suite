@@ -32,8 +32,9 @@ NSImage *artForStore(NSImage *source);
 NSData *artEncode(NSImage *resized, ArtKind *kindOut);
 
 // Whatever bytes an image file has, decoded, or nil. Lazily: the pixels aren't touched until a resize. So
-// nil says they aren't an image, and an image here can still turn out not to render, as a file cut short does.
-NSImage *artFromBytes(NSData *bytes);
+// nil says they aren't an image, and an image here can still turn out not to render, as a file cut short does. nil too, with
+// tooLarge set, for one of more than kArtMaxSourcePixels by its headers.
+NSImage *artFromBytes(NSData *bytes, bool *tooLarge = nullptr);
 
 // Encoded bytes to the image for a panel at this size, with the decode paid for here. nil if they
 // can't be rendered. While album colours are wanted (ArtWash.h's washWanted), the image carries its cover's wash, unless

@@ -78,8 +78,8 @@ struct ArtPictures {
     };
     virtual ~ArtPictures() = default;
     // Whatever bytes an image file has. Null says they aren't an image. One that opens can still turn out not to render,
-    // as a file cut short does.
-    virtual ArtPicturePtr open(const SharedBytes &file) = 0;
+    // as a file cut short does. Null too, with tooLarge set, for one of more than kArtMaxSourcePixels by its headers.
+    virtual ArtPicturePtr open(const SharedBytes &file, bool &tooLarge) = 0;
     // Drawn at artSizeForStore. Null if it won't render.
     virtual ArtPicturePtr forStore(const ArtPicture &source) = 0;
     // As ArtImageRules.h says. Nothing if it can't be.

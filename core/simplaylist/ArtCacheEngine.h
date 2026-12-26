@@ -195,9 +195,9 @@ private:
 
     // The next four are the lane's. Covers rechecked this session, or fetched as they weren't in the store.
     std::unordered_set<std::string> m_checked;
-    // Every cover read this session, checked or not, whatever has happened since: a mount empties m_checked, a read with
-    // the queue full never gets in it, and a cover that's held isn't read again to get there. So this, and not that, is
-    // what a change of tags goes by.
+    // Every cover read this session, checked or not, whatever has happened since: a mount or a clear empties m_checked, a
+    // read with the queue full never gets in it, and a cover that's held isn't read again to get there. So this, and not
+    // that, is what a change of tags goes by.
     std::unordered_set<std::string> m_coversRead;
     // Covers whose noArtSeen was set in this launch: it takes a not-found in another launch to lose an image.
     std::unordered_set<std::string> m_seenThisSession;

@@ -3,7 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  A host, pictures and folders for the tests of the art fetch and the art cache. An image file is "img:<name>", one that
-//  opens and doesn't render "cut:<name>", and one that renders and doesn't encode "raw:<name>".
+//  opens and doesn't render "cut:<name>", one that renders and doesn't encode "raw:<name>", and one of too many pixels
+//  "vast:<name>".
 //
 
 #pragma once
@@ -45,9 +46,10 @@ struct FakePictures final : ArtPictures {
     size_t size = 100;
     static bool isOf(const std::string &text, const char *kind) { return text.starts_with(kind); }
 
-    ArtPicturePtr open(const jl::SharedBytes &file) override {
+    ArtPicturePtr open(const jl::SharedBytes &file, bool &tooLarge) override {
         opened++;
         const std::string text = textOf(file);
+        tooLarge = isOf(text, "vast:");
         return isOf(text, "img:") || isOf(text, "cut:") || isOf(text, "raw:") ? std::make_shared<FakePicture>(text, 0, size) : nullptr;
     }
     ArtPicturePtr forStore(const ArtPicture &source) override {

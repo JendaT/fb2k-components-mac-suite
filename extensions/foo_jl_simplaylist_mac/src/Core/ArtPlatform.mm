@@ -40,7 +40,7 @@ ArtPicturePtr picture(NSImage *image) {
 }
 
 struct Pictures final : ArtPictures {
-    ArtPicturePtr open(const jl::SharedBytes &file) override { return picture(artFromBytes(jl::data(file))); }
+    ArtPicturePtr open(const jl::SharedBytes &file, bool &tooLarge) override { return picture(artFromBytes(jl::data(file), &tooLarge)); }
     ArtPicturePtr forStore(const ArtPicture &source) override {
         return picture(artForStore(static_cast<const Picture &>(source).image));
     }

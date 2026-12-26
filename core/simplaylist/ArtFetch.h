@@ -53,11 +53,13 @@ private:
     Found coverFileBeside(ArtTrack &track, std::optional<uint64_t> skipIfHash);
     Found firstCoverFile(ArtTrack &track, const std::string &path, std::optional<uint64_t> skipIfHash);
     bool isFirstMention(const FileInfo &file);
+    bool isFirstMention(uint64_t hash);
 
     const ArtPlatform m_platform;
     const QuitGate &m_gate;
     std::mutex m_mutex;
     std::set<std::pair<uint64_t, uint64_t>> m_mentioned;
+    std::set<uint64_t> m_mentionedHashes;
 };
 
 }  // namespace art
