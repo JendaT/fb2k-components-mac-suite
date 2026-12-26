@@ -52,6 +52,7 @@ private:
     bool isCurrent(const metadb_handle_ptr &track) const;
 
     metadb_handle_ptr _track;
+    bool _quitting = false;
     jl_beatgrid::ptr _grids;            // null without BPM Analyzer
     service_ptr_t<GridEars> _gridEars;
     ListenerId _waveformListener = InvalidListenerId, _detailListener = InvalidListenerId, _featuresListener = InvalidListenerId;

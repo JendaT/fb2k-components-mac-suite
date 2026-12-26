@@ -1021,6 +1021,23 @@ void quit() {
         CHECK(left < held, "nor holds the track");
         settingsChanged();
         turn();
+        events().newTrack(one);
+        turn();
+        const auto later = one->service_add_ref();
+        one->service_release();
+        CHECK(later == left, "nor one that starts later");
+    }
+}
+
+// A panel may be let go of only while exit() runs. Registered before the list's first use, so it runs after what exit()
+// destroys of it; a destroyed mutex throws.
+void letGoAtExit() {
+    try {
+        events().remove(nullptr);
+    } catch (const std::exception &e) {
+        printf("FAIL the seekbars' list is gone at exit: %s\n", e.what());
+        fflush(stdout);
+        _Exit(1);
     }
 }
 
@@ -1033,6 +1050,7 @@ void swap(Class type, SEL a, SEL b) {
 }  // namespace
 
 int main() {
+    atexit(letGoAtExit);
     @autoreleasepool {
         [NSApplication sharedApplication];
         swap(object_getClass(NSTimer.class), @selector(scheduledTimerWithTimeInterval:repeats:block:), @selector(jlt_scheduledTimerWithTimeInterval:repeats:block:));

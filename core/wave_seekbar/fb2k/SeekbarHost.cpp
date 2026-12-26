@@ -21,6 +21,7 @@ public:
     void onSeek(double time) override { _host._session.seeked(time); }
     void onPause(bool paused) override { _host._session.paused(paused); }
     void onQuit() override {
+        _host._quitting = true;
         _host._session.quit();
         // The panel may stay until exit(), which comes after foobar2000 and BPM Analyzer have shut down
         _host.letGoOfGrids();
@@ -89,6 +90,7 @@ bool SeekbarHost::isCurrent(const metadb_handle_ptr &track) const {
 }
 
 void SeekbarHost::newTrack(const metadb_handle_ptr &track, double duration, double bpm) {
+    if (_quitting) return;      // posted before the quit, or playback goes on: the track wouldn't be let go of any more
     _track = track;
     _session.newTrack(duration, bpm);
 }
