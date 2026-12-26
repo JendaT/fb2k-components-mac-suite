@@ -498,7 +498,7 @@ void testRemembered() {
     answers.push_back({.button = 1});
     saveOne(p, "icon", 62);
     act("reset");
-    AlbumArtResetSaveChoice();
+    storeSaveManual(*AlbumArtSettings(), SaveManual::Ask);          // as the preferences do
     writeChoice();
 
     // Not to ask is remembered only with something to do instead.
@@ -756,10 +756,10 @@ void testOldChoice() {
     reset("the old choice");
     dialogs::defaults.kept[@"ArtworkShowSaveConfirmation"] = @NO;
     dialogs::defaults.kept[@"ArtworkDefaultSaveOptions"] = @2;
-    CHECK_FALSE(AlbumArtSaveAsks(), "taken over");
+    CHECK_TRUE(storedSaveManual(*AlbumArtSettings()) == SaveManual::Tags, "taken over");
     CHECK_EQ(fakes::settings->getInt(kManual, -1), 2, "into the tags");
-    AlbumArtResetSaveChoice();
-    CHECK_TRUE(AlbumArtSaveAsks(), "only once");
+    storeSaveManual(*AlbumArtSettings(), SaveManual::Ask);
+    CHECK_TRUE(storedSaveManual(*AlbumArtSettings()) == SaveManual::Ask, "only once");
     CHECK_EQ(dialogs::defaults.kept.count, 2u, "and it stays there");
 }
 

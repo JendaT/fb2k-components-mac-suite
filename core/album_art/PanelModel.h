@@ -51,7 +51,6 @@ struct PanelView {
     virtual void removeHero() = 0;
     virtual void clearSearch() = 0;                                // another track: what was found for the last one goes
     virtual void fetchMissing() = 0;
-    virtual void resetSaveOptions() = 0;
 
     virtual bool showable() const = 0;                             // the panel is in a window and not hidden
     virtual void setDriveMissing(bool on) = 0;                     // the placeholder says kDriveNotAvailable. Off in a newly installed view
@@ -122,7 +121,7 @@ public:
     void stepType(int by);                                         // Classic's arrows
     void refresh();
     void showSaved(const AnyPicture& picture) { if (!hero_) parts_.view->showImage(picture); }   // Hero shows it once a fetch has brought it
-    std::vector<MenuItem> menu(bool online, bool saveRemembered) const;
+    std::vector<MenuItem> menu(bool online) const;
     void choose(int menuId);
 
     const PanelTrack& track() const { return track_; }

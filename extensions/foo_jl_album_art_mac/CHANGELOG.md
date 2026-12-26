@@ -6,6 +6,7 @@ All notable changes to Album Art (Extended) will be documented in this file.
 
 ### Added
 - **TIDAL**: Find covers through the Tidal component when it is installed and signed in, up to the original size; no developer account needed. Existing developer credentials are used only without that component. Untested in the app.
+- **Preferences page**: Display > Album Art now has switches for the four sources, the file name for front covers, where a saved cover goes, the view and the slideshow; a remembered save choice and the view settings are kept. Untested in the app.
 
 ### Fixed
 - **Save, right album**: covers go to the album that was searched for, also when the track changes while the viewer is open.
@@ -38,6 +39,7 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Classic view**: decodes pictures in the background, and loads nothing while hidden.
 
 ### Changed
+- **Reset Artwork Save Options**: gone from the right-click menu; choose "Ask every time" on the preferences page.
 - **Cover name**: a new front cover is saved as `cover.jpg` instead of `front.jpg`.
 - **Embedding**: offered for every format that foobar2000 can write pictures to, WAV included.
 - **After saving**: folder and tags are reported separately, with the reason for what failed; one picture saved as asked says nothing.

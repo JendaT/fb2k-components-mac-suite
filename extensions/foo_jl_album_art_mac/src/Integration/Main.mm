@@ -2,7 +2,7 @@
 //  Main.mm
 //  foo_jl_album_art_mac
 //
-//  The About text and the layout element; the callbacks are in
+//  The About text, the layout element and the preferences page; the callbacks are in
 //  core/album_art/fb2k/ArtCallbacks.cpp
 //
 
@@ -12,6 +12,7 @@
 #include "../../../../shared/version.h"
 
 #import "../UI/AlbumArtController.h"
+#import "../UI/AlbumArtPreferences.h"
 
 // Component version declaration with unified branding
 JL_COMPONENT_ABOUT(
@@ -76,4 +77,18 @@ namespace {
     };
 
     FB2K_SERVICE_FACTORY(album_art_ext_ui_element);
+
+    class album_art_preferences_page : public preferences_page {
+    public:
+        service_ptr instantiate() override {
+            @autoreleasepool {
+                return fb2k::wrapNSObject([[AlbumArtPreferences alloc] init]);
+            }
+        }
+        const char* get_name() override { return JL_PREFERENCES_TITLE; }
+        GUID get_guid() override { return {0x633efbcd, 0xcd2c, 0x43f6, {0x85, 0xab, 0xec, 0xbb, 0x21, 0xf8, 0x30, 0x89}}; }
+        GUID get_parent_guid() override { return guid_display; }
+    };
+
+    FB2K_SERVICE_FACTORY(album_art_preferences_page);
 }

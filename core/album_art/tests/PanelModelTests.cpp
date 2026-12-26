@@ -41,7 +41,7 @@ struct World {
         panel->trackSourceChanged();
     }
     void choose(std::string_view title) {
-        for (const MenuItem& i : panel->menu(true, true)) {
+        for (const MenuItem& i : panel->menu(true)) {
             if (i.title == title) return panel->choose(i.id);
             for (const MenuItem& c : i.children) if (c.title == title) return panel->choose(c.id);
         }
@@ -120,7 +120,6 @@ struct FakeView final : PanelView {
     void removeHero() override { world.tell("no hero"); }
     void clearSearch() override { world.tell("clear"); }
     void fetchMissing() override { world.tell("fetch missing"); }
-    void resetSaveOptions() override { world.tell("reset save"); }
     void setSlideshow(Slideshow s) override { world.tell("slideshow " + std::to_string(s.on ? s.seconds : 0)); }
     void restartSlideshow() override {}
     void stopSlideshow() override { world.tell("stop slideshow"); }
@@ -185,7 +184,7 @@ TEST(theDecodeOfAnOldTrackNeverLands) {
     w.panel->step(1);                                              // in a's pictures; the decode asked for before is gone, and nobody asks again
     w.executor->runAll();
     CHECK_EQ(w.told(), "text b; page 1/3; b0 with art of b0small; ");
-    CHECK_EQ(w.panel->menu(true, false)[3].checked, true);
+    CHECK_EQ(w.panel->menu(true)[3].checked, true);
 }
 
 TEST(aDecodeLandsOnlyInItsOwnPictures) {
@@ -360,7 +359,7 @@ TEST(aSlowDrive) {
     CHECK_EQ(w.told(), "text b; placeholder; ");
     w.panel->step(1);                                              // a's pictures are gone
     CHECK_EQ(w.told(), "");
-    CHECK(w.panel->menu(true, false)[3].children.empty());
+    CHECK(w.panel->menu(true)[3].children.empty());
     w.executor->advance(Millis(5000));
     CHECK_EQ(w.told(), "");
     w.executor->runAll();
@@ -524,8 +523,7 @@ TEST(menuCommands) {
     w.choose("30 Seconds");
     w.choose("Slideshow");
     w.choose("Fetch Missing...");
-    w.choose("Reset Artwork Save Options");
-    CHECK_EQ(w.told(), "slideshow 0; slideshow 0; slideshow 30; fetch missing; reset save; ");
+    CHECK_EQ(w.told(), "slideshow 0; slideshow 0; slideshow 30; fetch missing; ");
 }
 
 TEST(quit) {

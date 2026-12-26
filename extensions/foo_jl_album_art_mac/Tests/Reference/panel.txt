@@ -994,11 +994,8 @@
         [ ] 30 Seconds
     ---
     [ ] Fetch Missing... (Offline) (off)
-    [ ] Reset Artwork Save Options
     ---
     [ ] Refresh
-- menu: Reset Artwork Save Options
-  save: asks again
 - menu: Disc
   hero: slideshow starts again
   hero: pages [Front Cover, Back Cover, Disc] at 2

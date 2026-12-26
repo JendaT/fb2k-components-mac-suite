@@ -73,12 +73,16 @@ template <class T> std::shared_ptr<T> unowned(T& object) { return {std::shared_p
 
 }  // namespace
 
-// Host, store and list are for all panels and never destroyed: a panel may outlast the static destructors.
+ObserverList<>& artSettingsChanged() {
+    static auto* const changed = new ObserverList<>;
+    return *changed;
+}
+
+// Host and store are for all panels and never destroyed: a panel may outlast the static destructors.
 std::shared_ptr<PanelModel> makePanel(PanelOptions options, std::shared_ptr<PanelView> view, std::shared_ptr<PanelPictures> pictures) {
     static auto* const host = new Host;
     static auto* const settings = new std::shared_ptr<SettingsStore>(fb2kx::makeSettingsStore());
-    static auto* const settingsChanged = new ObserverList<>;
-    return PanelModel::create({unowned<PanelHost>(*host), std::move(pictures), std::move(view), unowned(hostExecutor()), *settings, hostShutdownGate(), *settingsChanged},
+    return PanelModel::create({unowned<PanelHost>(*host), std::move(pictures), std::move(view), unowned(hostExecutor()), *settings, hostShutdownGate(), artSettingsChanged()},
                               std::move(options));
 }
 

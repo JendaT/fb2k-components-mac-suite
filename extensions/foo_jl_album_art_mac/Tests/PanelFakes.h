@@ -165,7 +165,6 @@ inline NSHashTable<AlbumArtController *> *controllers() {
     return all;
 }
 inline bool online = true;
-inline bool confirmation = true;                                   // the save asks before it saves
 inline bool searchable = true;
 inline bool driveThere = true;
 inline bool showable = true, gateOpen = true;                      // the views' answers
@@ -448,6 +447,5 @@ inline AlbumArtLightboxEnd lightbox;                               // the last o
 void AlbumArtSave(std::vector<jl::album_art::ChosenPicture>, const jl::album_art::TrackInfo &, std::uint64_t search, std::shared_ptr<jl::album_art::SavePanel> panel, NSWindow *) {
     panel->closeSearch(search, true);
 }
-bool AlbumArtSaveAsks(void) { return fakes::confirmation; }
-void AlbumArtResetSaveChoice(void) { fakes::note("save: asks again"); }
+std::shared_ptr<jl::SettingsStore> AlbumArtSettings(void) { return fakes::settings; }
 #endif

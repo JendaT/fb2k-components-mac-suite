@@ -338,9 +338,9 @@ void PanelModel::changeType(int type) {
     refresh();
 }
 
-std::vector<MenuItem> PanelModel::menu(bool online, bool saveRemembered) const {
+std::vector<MenuItem> PanelModel::menu(bool online) const {
     return artMenu({.hero = hero_, .heroTypes = images_.types(), .heroShown = images_.shownType(), .classicType = type_, .slideshow = slideshow_,
-                    .hasTrack = track_ != nullptr, .online = online, .saveRemembered = saveRemembered});
+                    .hasTrack = track_ != nullptr, .online = online});
 }
 
 void PanelModel::choose(int menuId) {
@@ -358,7 +358,6 @@ void PanelModel::choose(int menuId) {
             storeSlideshowSeconds(*parts_.settings, choice.value);
             return parts_.settingsChanged.notify();
         case What::FetchMissing: return parts_.view->fetchMissing();
-        case What::ResetSaveOptions: return parts_.view->resetSaveOptions();
         case What::Refresh:
             if (track_) refresh();
             return;

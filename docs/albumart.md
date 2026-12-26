@@ -72,6 +72,14 @@ Right-click for quick access to:
 
 <!-- Screenshot: Context menu -->
 
+### Preferences
+
+*Coming in the next version.*
+
+**Preferences > Display > Album Art** has the online sources that are asked,
+the file name and place for covers you save, the view for panels in layouts,
+and the slideshow.
+
 ### Fetch Missing Artwork
 
 *Coming in 1.1.0, not released yet.*

@@ -104,7 +104,6 @@ public:
     void removeHero() override { [_controller removeHeroView]; }
     void clearSearch() override { if (auto *search = [_controller search]) search->clear(); }
     void fetchMissing() override { [_controller fetchMissingArtwork]; }
-    void resetSaveOptions() override { AlbumArtResetSaveChoice(); }
 
     void setSlideshow(Slideshow slideshow) override {
         hero().slideshowEnabled = slideshow.on;
@@ -320,7 +319,7 @@ PanelOptions Options(NSDictionary *parameters) {
 
 - (NSMenu *)contextMenu {
     __weak AlbumArtController *weakSelf = self;
-    return jl::menu(_model->menu(AlbumArtOnline(), !AlbumArtSaveAsks()), [weakSelf](int item) {
+    return jl::menu(_model->menu(AlbumArtOnline()), [weakSelf](int item) {
         if (AlbumArtController *strongSelf = weakSelf) strongSelf->_model->choose(item);
     });
 }

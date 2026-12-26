@@ -51,6 +51,26 @@ TEST(tidalThroughTheSuite) {
     CHECK_EQ(ids(), "caa tidal itunes deezer ");
 }
 
+// Of either kind of TIDAL's.
+TEST(switchedOff) {
+    Bench b;
+    std::string off;
+    const OnlineServices services{.http = b.http, .executor = b.executor, .clock = b.clock, .musicBrainz = std::make_shared<MusicBrainz>(b.http, b.executor, b.clock, "test/1"),
+                                  .tidalCredentials = [] { return TidalCredentials{"client", "secret"}; }, .region = [] { return "CZ"; }, .sourceOn = [&off](const std::string& id) { return off.find(id) == off.npos; }};
+    const auto ids = [&] {
+        std::string s;
+        for (const auto& source : makeOnlineSources(services)) s += std::string(source->id()) + " ";
+        return s;
+    };
+    CHECK_EQ(ids(), "caa tidal itunes deezer ");
+    off = "tidal";                                                 // the next search asks again
+    CHECK_EQ(ids(), "caa itunes deezer ");
+    off = "caa itunes deezer";
+    CHECK_EQ(ids(), "tidal ");
+    off += " tidal";
+    CHECK_EQ(ids(), "");
+}
+
 // Each search has its own sources, but MusicBrainz' one request a second counts for all, and TIDAL's token serves all.
 TEST(whatTheSearchesShare) {
     Bench b;

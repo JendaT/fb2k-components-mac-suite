@@ -115,8 +115,18 @@ Classic:
 - **Hover** - Reveals navigation arrows on left/right edges
 - **Click arrows** - Cycle through available artwork types for the current track
 
-Both: **Fetch Missing...**, **Reset Artwork Save Options** and **Refresh** are
-in the right-click menu.
+Both: **Fetch Missing...** and **Refresh** are in the right-click menu.
+
+### Preferences
+
+**Preferences > Display > Album Art**:
+- **Sources** - A switch for each: Cover Art Archive, TIDAL, iTunes, Deezer.
+  Beside TIDAL it says whether it can be asked.
+- **Saving** - The file name for front covers (`cover`, `front` or `folder`),
+  and where a cover goes that you save: ask every time, album folder, audio
+  file tags, or both. "Remember my choice" in the save dialog sets the same.
+- **View** - Hero or Classic for the panels in layouts, and the slideshow. The
+  right-click menu changes the same settings.
 
 ### In JL Shell
 

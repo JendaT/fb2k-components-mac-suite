@@ -6,45 +6,43 @@ JL_COMPONENT_BEGIN(album_art)
 
 namespace {
 
-constexpr const char *kSaveManualKey = "save.manual", *kSaveNameKey = "save.name";
-
-std::string full(const std::string& key) { return kSettingsPrefix + key; }
-
 std::optional<long long> storedNumber(SettingsStore& store, const char* key) {
     constexpr std::int64_t kAbsent = std::numeric_limits<std::int64_t>::min();
-    const std::int64_t value = store.getInt(full(key), kAbsent);
+    const std::int64_t value = store.getInt(settingKey(key), kAbsent);
     return value == kAbsent ? std::nullopt : std::optional<long long>(value);
 }
 
 }  // namespace
 
 std::optional<std::string> storedView(SettingsStore& store, HostSlot slot) {
-    std::string view = store.getString(full(viewKey(slot)), "");
+    std::string view = store.getString(settingKey(viewKey(slot)), "");
     return view.empty() ? std::nullopt : std::optional(std::move(view));
 }
 
-void storeView(SettingsStore& store, HostSlot slot, ViewChoice view) { store.setString(full(viewKey(slot)), viewStoredName(view)); }
+void storeView(SettingsStore& store, HostSlot slot, ViewChoice view) { store.setString(settingKey(viewKey(slot)), viewStoredName(view)); }
 
 Slideshow storedSlideshow(SettingsStore& store) {
     return {slideshowOn(storedNumber(store, kSlideshowKey)), slideshowSeconds(storedNumber(store, kSlideshowSecondsKey))};
 }
 
-void storeSlideshowOn(SettingsStore& store, bool on) { store.setInt(full(kSlideshowKey), on ? 1 : 0); }
-void storeSlideshowSeconds(SettingsStore& store, int seconds) { store.setInt(full(kSlideshowSecondsKey), seconds); }
+void storeSlideshowOn(SettingsStore& store, bool on) { store.setInt(settingKey(kSlideshowKey), on ? 1 : 0); }
+void storeSlideshowSeconds(SettingsStore& store, int seconds) { store.setInt(settingKey(kSlideshowSecondsKey), seconds); }
+
+bool storedSourceOn(SettingsStore& store, const std::string& id) { return store.getBool(sourceKey(id), true); }
 
 SaveManual storedSaveManual(SettingsStore& store) {
-    const std::int64_t value = store.getInt(full(kSaveManualKey), 0);
+    const std::int64_t value = store.getInt(settingKey(kSaveManualKey), 0);
     return value >= 0 && value <= 3 ? static_cast<SaveManual>(value) : SaveManual::Ask;
 }
-void storeSaveManual(SettingsStore& store, SaveManual where) { store.setInt(full(kSaveManualKey), static_cast<int>(where)); }
+void storeSaveManual(SettingsStore& store, SaveManual where) { store.setInt(settingKey(kSaveManualKey), static_cast<int>(where)); }
 
 CoverName storedCoverName(SettingsStore& store) {
-    const std::int64_t value = store.getInt(full(kSaveNameKey), 0);
+    const std::int64_t value = store.getInt(settingKey(kSaveNameKey), 0);
     return value >= 0 && value <= 2 ? static_cast<CoverName>(value) : CoverName::Cover;
 }
 
 void importSaveChoice(SettingsStore& store, const std::function<OldSaveChoice()>& old) {
-    if (store.presence(full(kSaveManualKey)) != SettingsStore::Presence::Absent) return;
+    if (store.presence(settingKey(kSaveManualKey)) != SettingsStore::Presence::Absent) return;
     const OldSaveChoice choice = old();
     storeSaveManual(store, choice.asks.value_or(true) ? SaveManual::Ask : static_cast<SaveManual>(choice.options & 3));   // nothing to do: asks
 }

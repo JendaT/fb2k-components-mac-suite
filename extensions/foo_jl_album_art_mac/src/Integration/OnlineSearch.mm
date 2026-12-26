@@ -9,8 +9,10 @@
 #import "OnlineSearch.h"
 #include "Bridge.h"
 #include "Services.h"
+#include "album_art/ArtSettings.h"
 #include "album_art/fb2k/HostExecutor.h"
 #include "album_art/fb2k/SuiteTidal.h"
+#include "fb2k/SdkServices.h"
 #include "tidal/fb2k/TidalSourceGuid.h"
 #if DEBUG
 #include "album_art/fb2k/MatchTrial.h"
@@ -49,6 +51,11 @@ std::shared_ptr<jl::HttpClient> onlineHttp() {
     return *http;
 }
 
+TidalCredentials tidalCredentials() {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    return {jl::str([defaults stringForKey:@"JLAlbumArtTidalClientID"]), jl::str([defaults stringForKey:@"JLAlbumArtTidalClientSecret"])};
+}
+
 OnlineServices makeServices() {
     NSDictionary *host = NSBundle.mainBundle.infoDictionary;
     const auto clock = jl::makeClock();
@@ -57,12 +64,10 @@ OnlineServices makeServices() {
         .executor = sharedExecutor(),
         .clock = clock,
         .musicBrainz = std::make_shared<MusicBrainz>(onlineHttp(), sharedExecutor(), clock, musicBrainzUserAgent(jl::optStr(host[@"CFBundleName"]), jl::optStr(host[@"CFBundleShortVersionString"]))),
-        .tidalCredentials = [] {
-            NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-            return TidalCredentials{jl::str([defaults stringForKey:@"JLAlbumArtTidalClientID"]), jl::str([defaults stringForKey:@"JLAlbumArtTidalClientSecret"])};
-        },
+        .tidalCredentials = tidalCredentials,
         .suiteTidal = [clock]() -> std::shared_ptr<ArtworkSource> { return SuiteTidal::installed() ? std::make_shared<SuiteTidal>(clock) : nullptr; },
         .region = [] { return jl::str([NSLocale.currentLocale objectForKey:NSLocaleCountryCode]); },
+        .sourceOn = [settings = jl::fb2kx::makeSettingsStore()](const std::string &id) { return storedSourceOn(*settings, id); },
     };
 }
 
@@ -81,6 +86,11 @@ std::shared_ptr<jl::album_art::PictureLoader> AlbumArtPictureLoader(void) {
 bool AlbumArtOnline(void) {
     static const auto *const network = new std::shared_ptr<jl::Reachability>(jl::makeReachability(sharedExecutor()));
     return (*network)->online();
+}
+
+TidalState AlbumArtTidalState(void) {
+    const TidalCredentials keys = tidalCredentials();
+    return suiteTidalState(!keys.clientId.empty() && !keys.clientSecret.empty());
 }
 
 std::shared_ptr<jl::Log> AlbumArtLog(void) { return std::make_shared<SystemLog>(); }

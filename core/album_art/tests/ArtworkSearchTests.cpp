@@ -223,7 +223,7 @@ TEST(refused) {
     t.online = true;
     t.a->on = t.b->on = false;
     t.start(track());
-    CHECK_EQ(t.look(), "failed 1003 No artwork sources configured");
+    CHECK_EQ(t.look(), "failed 1003 No source to ask. See Preferences > Display > Album Art.");
     CHECK(!t.search->searching());
     CHECK(t.a->artists.empty());
 

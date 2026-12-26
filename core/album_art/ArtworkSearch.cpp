@@ -51,7 +51,7 @@ void ArtworkSearch::search(const TrackInfo& track) {
     sources_ = makeSources_();
     std::erase_if(sources_, [](const auto& source) { return !source->configured(); });
     if (sources_.empty()) {
-        refuse(ArtworkError::ApiError, "No artwork sources configured");
+        refuse(ArtworkError::ApiError, "No source to ask. See Preferences > Display > Album Art.");
         return;
     }
 
