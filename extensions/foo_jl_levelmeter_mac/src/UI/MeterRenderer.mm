@@ -8,6 +8,8 @@
 #include "../../../../shared/ThemeColor.h"
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <utility>
 
 using namespace meter_layout;
 
@@ -29,7 +31,16 @@ CGColorRef cg(uint32_t argb, CGFloat alphaScale = 1.0) {
 CGRect toCG(const meter_layout::Rect &r) { return CGRectMake(r.x, r.y, r.w, r.h); }
 
 NSFont *monoFont(CGFloat size, NSFontWeight weight = NSFontWeightRegular) {
-    return [NSFont monospacedDigitSystemFontOfSize:size weight:weight];
+    // Kept once made: AppKit looks this font up afresh on every call, a good
+    // part of the time the live readings take. The sizes only follow the Text
+    // size setting, so there are few. Only the main thread draws.
+    static std::map<std::pair<CGFloat, NSFontWeight>, NSFont *> fonts;
+    const auto key = std::make_pair(size, weight);
+    const auto found = fonts.find(key);
+    if (found != fonts.end()) return found->second;
+    NSFont *font = [NSFont monospacedDigitSystemFontOfSize:size weight:weight];
+    fonts.emplace(key, font);
+    return font;
 }
 
 // Text drawn centred / aligned in a box, shrinking the font to fit its width.
