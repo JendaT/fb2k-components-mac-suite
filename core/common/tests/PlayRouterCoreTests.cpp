@@ -150,6 +150,30 @@ TEST(showThenPlay) {
     CHECK(router.roleOf(1) == Role::Browser && router.roleOf(2) == Role::NowPlaying && router.roleOf(0) == Role::None);
 }
 
+TEST(restoreWritesAsShowWithItsOwnGeneration) {
+    Host host;
+    host.ints[kModeKey] = 1;
+    host.add("User", {1, 2});
+    Router<Host> router(host);
+    Origin origin;
+    origin.label = "Album";
+    CHECK(router.restore({5, 6}, origin) == Result::NoRole);                  // no Browser, and none made
+    CHECK(taken(host).empty() && host.lists.size() == 1);
+    CHECK(router.show({5, 6, 7}, origin) == Result::Done);
+    const Origin first = *router.origin(1);
+    CHECK(router.show({8, 9}, {}) == Result::Done);
+    taken(host);
+    CHECK(router.restore({7, 6, 5}, first) == Result::Done);                  // sorted meanwhile
+    CHECK(taken(host) == Calls({"undo 1", "clear 1", "add 1", "origin 1"}));
+    CHECK(host.lists[1].items == Host::Items({7, 6, 5}));
+    const Origin back = *router.origin(1);
+    CHECK(back.gen == first.gen && back.label == "Album" && back.count == 3 && back.order != first.order);
+    CHECK(router.restore({}, first) == Result::Refused);
+    host.lists[1].lock = kFilterAdd;
+    CHECK(router.restore({5}, first) == Result::Locked);
+    CHECK(taken(host).empty());
+}
+
 TEST(aCopyIsNoRole) {
     Host host;
     host.ints[kModeKey] = 1;

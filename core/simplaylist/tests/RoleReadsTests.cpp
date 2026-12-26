@@ -209,6 +209,18 @@ int main() {
         CHECK(heldRadio(reads, 2).empty(), "a known one is asked about only for a radio's entity");
     }
     {
+        // S52: Back writes an edited list's origin without its text, and an unedited one's as it was, its list recorded.
+        FakeReads reads;
+        reads.browserOrigin->entity = "{GUID}/radio/source://track/1";
+        const jl::router::Origin whole = *reads.browserOrigin;
+        reads.browserOrigin = jl::router::detail::withoutText(whole);
+        CHECK(heldRadio(reads, 2).empty(), "a radio that was edited before Back: none");
+        reads.browserOrigin = whole;
+        reads.browserOrder = 0x4321;
+        reads.browserOrigin->order = 0x4321;
+        CHECK(!heldRadio(reads, 2).empty(), "one that was only sorted: a radio, by its list as recorded anew");
+    }
+    {
         FakeReads reads;
         reads.browserOrigin = std::nullopt;
         CHECK(heldRadio(reads, 2).empty(), "no origin");
