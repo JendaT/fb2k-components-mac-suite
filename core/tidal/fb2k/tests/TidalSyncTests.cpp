@@ -7,6 +7,7 @@
 #include "SyncRig.h"
 #include "WindowsImports.h"
 #include "common/tests/Check.h"
+#include "tidal/fb2k/TidalPlaylistLock.h"
 
 using namespace jl;
 using namespace jl::tidal;
@@ -49,4 +50,22 @@ TEST(scenarios) {
     const std::vector<Scenario> all = syncing::scenarios();
     for (const Scenario &scenario : all) CHECK_EQ(differenceFrom(recorded, rig, scenario), "");
     CHECK_EQ(recorded.size(), all.size());
+}
+
+TEST(theQuitForgetsTheLocks) {
+    local().lists = {{1, "Synced"}};
+    const auto holders = [] {
+        const auto &lock = local().lists[0].lock;
+        lock->service_add_ref();
+        return lock->service_release();
+    };
+    CHECK(installSyncLock(0) && hasSyncLock(0));
+    CHECK_EQ(holders(), 2);
+    forgetSyncLocks();
+    CHECK_EQ(holders(), 1);                                        // the playlist's own
+    CHECK(!hasSyncLock(0));
+    local().lists[0].lock->on_playlist_index_change(3);            // foobar2000 may still tell it
+    local().lists[0].lock->on_playlist_remove();
+    CHECK(!hasSyncLock(3));
+    local().lists.clear();
 }

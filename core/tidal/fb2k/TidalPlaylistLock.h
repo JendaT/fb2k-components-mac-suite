@@ -45,4 +45,7 @@ bool removeSyncLock(t_size playlistIndex);
 // Check if the specified playlist has a TIDAL sync lock.
 bool hasSyncLock(t_size playlistIndex);
 
+// foobar2000 quits: the playlists stay locked, only what is kept of the locks here goes.
+void forgetSyncLocks();
+
 JL_COMPONENT_END
