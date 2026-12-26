@@ -8,6 +8,7 @@
 #include "../Core/ShellHostParams.h"
 #include "../Core/SpectrumAnalyzer.h"
 #include "../Core/SpectrumConfig.h"
+#include "../Core/SpectrumMath.h"
 #include <memory>
 #include <vector>
 #include <mutex>
@@ -20,6 +21,9 @@
     std::unique_ptr<SpectrumAnalyzer> _analyzer;
     SpectrumAnalyzer::Settings _settings;  // last applied, for view-sized bar count updates
     bool _autoBars;             // bar count follows the view size ("Auto" bars, or Curve mode)
+    bool _isoBars;              // bars on the ISO 1/3-octave bands
+    double _cfgMinHz, _cfgMaxHz; // Lowest / Highest frequency as set (ISO bars: the bands centred within)
+    double _isoNyquist;         // ISO bars: the Nyquist frequency the bands were picked for
     id _displayLink;            // CADisplayLink (macOS 14+); otherwise _timer drives ticks
     NSTimer *_timer;
     CFTimeInterval _lastTick;   // time of the previous tick, 0 before the first
@@ -33,6 +37,7 @@
     CFTimeInterval _shownAt;         // 0 once a live frame came, or not shown
     BOOL _shownPlaying;
     BOOL _visibleTicking;            // the previous tick drew (shown, uncovered)
+    bool _wasActive;                 // the analyzer was settling at the previous tick
 }
 @property (nonatomic, readwrite) SpectrumView *spectrumView;
 - (void)shutdownForQuit;
@@ -214,11 +219,13 @@ namespace {
 // stop drawing and clear what is shown, but keep the stream. A new stream has
 // no audio for the first seconds of playback (SpectrumAnalyzer.h), which was
 // the delay before the bars moved each time the panel was shown again.
+// Peaks held until clicked stay: they are what the user is collecting.
 - (void)viewDidDisappear {
     [super viewDidDisappear];
     [self stopTimer];
-    _analyzer->reset();
-    [self.spectrumView clearBars];
+    _analyzer->reset(/*keepHeldPeaks*/ true);
+    _wasActive = false;
+    [self pushToView];
 }
 
 - (void)shutdownForQuit {
@@ -250,15 +257,20 @@ namespace {
     if (_autoBars) s.barCount = (int)[self.spectrumView autoBarCount];
     s.fftSize   = (int)getConfigInt(kKeyFftSize, kDefaultFftSize);
     s.window    = getWindowType();
-    s.minHz     = (int)getConfigInt(kKeyMinHz, kDefaultMinHz);
-    s.maxHz     = (int)getConfigInt(kKeyMaxHz, kDefaultMaxHz);
+    s.minHz     = (double)getConfigInt(kKeyMinHz, kDefaultMinHz);
+    s.maxHz     = (double)getConfigInt(kKeyMaxHz, kDefaultMaxHz);
     s.smoothing = (int)getConfigInt(kKeySmoothing, kDefaultSmoothing);
-    s.smoothingMode = (int)getConfigInt(kKeySmoothingMode, kDefaultSmoothingMode);
+    s.smoothingMode = getSmoothingMode();
     s.rmsMs     = getRmsMs();
-    s.stereoMode = (int)getConfigInt(kKeyStereoMode, kDefaultStereoMode);
+    s.stereoMode = getStereoMode();
     s.slopeDbPerOct = getConfigInt(kKeySlopeTenths, kDefaultSlopeTenths) / 10.0f;
     s.freqScale = (int)getConfigInt(kKeyFreqScale, kDefaultFreqScale);
+    _cfgMinHz   = s.minHz;
+    _cfgMaxHz   = s.maxHz;
+    _isoBars    = !curve && s.barCount == kBarCountIso;
+    if (_isoBars) [self applyIsoBandsTo:s];
     s.peakHold  = getConfigBool(kKeyPeakHold, kDefaultPeakHold);
+    s.peakHoldForever = getConfigBool(kKeyPeakHoldForever, kDefaultPeakHoldForever);
     s.topDb     = (float)getTopDb();
     s.rangeDb   = (float)getRangeDb();
 
@@ -275,6 +287,15 @@ namespace {
         const double curveFall = curveFallDbPerSec / 60.0 / s.rangeDb;
         s.shadowFall = (float)(curveFall * (0.15 + 0.75 * shadowSpeed));
     }
+    // Peak smoothing: the release in height per frame, like the peak fall.
+    const double releaseDbPerSec = getReleaseDbPerSec();
+    s.releaseFall    = (float)(releaseDbPerSec / 60.0 / s.rangeDb);
+    if (s.smoothingMode == SmoothingPeak) {
+        // The bars fall at the release rate, about as fast as the fixed
+        // shadow rates, which would stay hidden under them. Scale the slider
+        // to 15-90% of that rate, as for RMS, so the shadow trails the bars.
+        s.shadowFall = (float)(s.releaseFall * (0.15 + 0.75 * shadowSpeed));
+    }
     s.peakFall       = (float)(getPeakFallDbPerSec() / 60.0 / s.rangeDb);
     s.peakHoldSec    = (float)(peakHoldMs / 1000.0);
 
@@ -283,6 +304,21 @@ namespace {
 
     [self updateColorMode];
     [self updateGlassBackground];
+}
+
+// 1/3-octave bars: the ISO bands centred within Lowest / Highest frequency
+// that fit below the current Nyquist frequency, at their exact edges on a
+// log axis. configure() would raise a count below four, and Settings limits
+// edges to Nyquist, so both are settled here. The view picks the same bands
+// for its labels and readout.
+- (void)applyIsoBandsTo:(SpectrumAnalyzer::Settings &)s {
+    _isoNyquist = _analyzer->sampleRate() * 0.5;
+    const spectrum_math::IsoBandRange r = spectrum_math::isoBandRange(_cfgMinHz, _cfgMaxHz, _isoNyquist);
+    s.barCount   = r.count;
+    s.minHz      = r.loHz;
+    s.maxHz      = r.hiHz;
+    s.freqScale  = spectrum_config::FreqScaleLog;
+    s.exactEdges = true;
 }
 
 - (void)handleSettingsChanged:(NSNotification *)note {
@@ -417,20 +453,40 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
         }
         self.spectrumView.playing = live;
         if (live) [self.spectrumView setSampleRate:_analyzer->sampleRate()];
-
-        // Redraw while there is live audio or bars/peaks are still settling.
-        if (live || _analyzer->isActive()) {
-            const auto &bars = _analyzer->bars();
-            const auto &shadow = _analyzer->shadow();
-            const auto &peaks = _analyzer->peaks();
-            const auto &side = _analyzer->side();
-            [self.spectrumView setBarsData:bars.data()
-                                    shadow:shadow.data()
-                                     peaks:peaks.data()
-                                      side:(side.size() == bars.size() ? side.data() : nullptr)
-                                     count:(NSInteger)bars.size()];
+        // ISO bars: a new sample rate can add or drop the 20k band.
+        if (_isoBars && _analyzer->sampleRate() * 0.5 != _isoNyquist) {
+            [self applyIsoBandsTo:_settings];
+            _analyzer->configure(_settings);
         }
+
+        // Redraw while there is live audio or bars/peaks are still settling,
+        // and once more for the frame they settled in. After that, LED bars
+        // may still glow: redraw the same levels until the glow has faded.
+        const bool active = _analyzer->isActive();
+        if (live || active || _wasActive) [self pushToView];
+        else if ([self.spectrumView isGlowing]) [self.spectrumView setNeedsDisplay:YES];
+        _wasActive = active;
     }
+}
+
+// Hand the analyzer's current levels to the view, which redraws.
+- (void)pushToView {
+    const auto &bars = _analyzer->bars();
+    const auto &shadow = _analyzer->shadow();
+    const auto &peaks = _analyzer->peaks();
+    const auto &side = _analyzer->side();
+    [self.spectrumView setBarsData:bars.data()
+                            shadow:shadow.data()
+                             peaks:peaks.data()
+                              side:(side.size() == bars.size() ? side.data() : nullptr)
+                             count:(NSInteger)bars.size()];
+}
+
+// Start the peaks again from the current levels. Pushed at once: while
+// stopped the ticks send nothing.
+- (void)resetPeaks {
+    _analyzer->resetPeaks();
+    [self pushToView];
 }
 
 #pragma mark - SpectrumViewDelegate
@@ -448,6 +504,11 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
                                                  keyEquivalent:@""];
     fullScreen.target = self;
     [menu addItem:fullScreen];
+    NSMenuItem *resetPeaks = [[NSMenuItem alloc] initWithTitle:@"Reset Peaks"
+                                                        action:@selector(menuResetPeaks:)
+                                                 keyEquivalent:@""];
+    resetPeaks.target = self;
+    [menu addItem:resetPeaks];
     [menu addItem:[NSMenuItem separatorItem]];
     NSMenuItem *prefs = [[NSMenuItem alloc] initWithTitle:@"Preferences..."
                                                    action:@selector(menuShowPreferences:)
@@ -483,6 +544,14 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
 
 - (void)spectrumViewRequestsFullScreenToggle:(SpectrumView *)view {
     [self toggleFullScreen];
+}
+
+- (void)spectrumViewRequestsPeakReset:(SpectrumView *)view {
+    [self resetPeaks];
+}
+
+- (void)menuResetPeaks:(NSMenuItem *)sender {
+    [self resetPeaks];
 }
 
 - (void)menuToggleFullScreen:(NSMenuItem *)sender {

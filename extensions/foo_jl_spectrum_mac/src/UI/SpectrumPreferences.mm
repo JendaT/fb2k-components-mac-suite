@@ -76,6 +76,10 @@ bool colorBarStyle() {
     const int style = configInt(kKeyCurveStyle, kDefaultCurveStyle);
     return curveMode() && (style == CurveStyleColorBars || style == CurveStyleLineColorBars);
 }
+// Bars split into LED segments: they have an afterglow instead of the shadow.
+bool ledBars() { return !curveMode() && configBool(kKeyLedSegments, kDefaultLedSegments); }
+// Bars on the ISO 1/3-octave bands: always on a log axis.
+bool isoBars() { return !curveMode() && configInt(kKeyBarCount, kDefaultBarCount) == kBarCountIso; }
 // Color bars without a line: no peak line and no legend either.
 bool colorBarsOnly() {
     return curveMode() && configInt(kKeyCurveStyle, kDefaultCurveStyle) == CurveStyleColorBars;
@@ -98,7 +102,10 @@ void writeDefaults() {
     setConfigInt(kKeyTopDb, kDefaultTopDb);
     setConfigInt(kKeyRangeDb, kDefaultRangeDb);
     setConfigBool(kKeyPeakHold, kDefaultPeakHold);
+    setConfigBool(kKeyPeakHoldForever, kDefaultPeakHoldForever);
     setConfigBool(kKeyShadowFill, kDefaultShadowFill);
+    setConfigBool(kKeyLedSegments, kDefaultLedSegments);
+    setConfigInt(kKeyLedGlowMs, kDefaultLedGlowMs);
     setConfigBool(kKeyShowDbGuides, kDefaultShowDbGuides);
     setConfigBool(kKeyShowFreqAxis, kDefaultShowFreqAxis);
     setConfigBool(kKeyShowLegend, kDefaultShowLegend);
@@ -112,6 +119,7 @@ void writeDefaults() {
     setConfigInt(kKeySmoothingMode, kDefaultSmoothingMode);
     setConfigInt(kKeySmoothing, kDefaultSmoothing);
     setConfigInt(kKeyRmsMs, kDefaultRmsMs);
+    setConfigInt(kKeyReleaseDbPerSec, kDefaultReleaseDbPerSec);
     setConfigInt(kKeyShadowFallSpeed, kDefaultShadowFallSpeed);
     setConfigInt(kKeyPeakFallDbPerSec, kDefaultPeakFallDbPerSec);
     setConfigInt(kKeyPeakHoldMs, kDefaultPeakHoldMs);
@@ -158,6 +166,28 @@ const Preset kPresets[] = {
         setConfigInt(kKeyStereoMode, StereoMidSide);
         setConfigInt(kKeyCurveStyle, CurveStyleLine);
         setConfigInt(kKeyCurveOctaveFraction, 12);
+    }},
+    // Like a hardware 1/3-octave analyzer: LED bars with a short afterglow,
+    // release 20 dB/s, peaks held 2 s then falling 15 dB/s.
+    {@"Hardware RTA", [] {
+        setConfigInt(kKeyDrawMode, DrawModeBars);
+        setConfigInt(kKeyBarCount, kBarCountIso);
+        setConfigBool(kKeyLedSegments, true);
+        setConfigInt(kKeyLedGlowMs, 500);
+        setConfigInt(kKeySmoothingMode, SmoothingPeak);
+        setConfigInt(kKeyReleaseDbPerSec, 20);
+        setConfigBool(kKeyPeakHold, true);
+        setConfigInt(kKeyPeakHoldMs, 2000);
+        setConfigInt(kKeyPeakFallDbPerSec, 15);
+        setConfigInt(kKeyStereoMode, StereoLouder);
+        setConfigInt(kKeyTopDb, 0);
+        setConfigInt(kKeyRangeDb, 50);
+        setConfigInt(kKeySlopeTenths, 0);
+        // The default 2048-point Blackman-Harris spreads a tone over ~170 Hz
+        // at 44.1 kHz, which blurs the 20-125 Hz bands into one ramp; 4096
+        // with Hann resolves them about four times finer.
+        setConfigInt(kKeyFftSize, 4096);
+        setConfigInt(kKeyWindow, WindowHann);
     }},
 };
 
@@ -395,11 +425,11 @@ const Preset kPresets[] = {
         [self addRow:std::move(r)];
     }
     {
-        std::vector<Choice> counts{{@"Auto", kBarCountAuto}};
+        std::vector<Choice> counts{{@"Auto", kBarCountAuto}, {@"1/3 octave (ISO)", kBarCountIso}};
         for (int n : {16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512}) counts.push_back({fmt(@"%d", n), n});
         auto [g, s] = intKey(kKeyBarCount, kDefaultBarCount);
-        Row r = [self popup:@"Bars" choices:counts width:100 get:g set:s
-                    tooltip:@"Auto draws one bar per 2 points of panel width"];
+        Row r = [self popup:@"Bars" choices:counts width:150 get:g set:s
+                    tooltip:@"Auto draws one bar per 2 points of panel width. 1/3 octave: the standard bands, 20, 25, 31.5 Hz ... 16, 20 kHz, those centred within Lowest / Highest frequency and below half the sample rate"];
         r.visible = bars;
         [self addRow:std::move(r)];
     }
@@ -415,6 +445,24 @@ const Preset kPresets[] = {
         auto [g, s] = intKey(kKeyGapPercent, kDefaultGapPercent);
         Row r = [self slider:@"Bar gap" min:0 max:80 get:g set:s format:[](int v) { return fmt(@"%d%%", v); } tooltip:nil];
         r.visible = bars;
+        [self addRow:std::move(r)];
+    }
+    {
+        auto [g, s] = boolKey(kKeyLedSegments, kDefaultLedSegments);
+        Row r = [self checkbox:@"LED segments" get:g set:s
+                       tooltip:@"Bars split into segments like a hardware analyzer; unlit segments glow faintly"];
+        r.visible = bars;
+        [self addRow:std::move(r)];
+    }
+    {
+        std::vector<Choice> glows;
+        for (int ms : kLedGlowMsChoices) {
+            glows.push_back({ms == 0 ? @"Off" : [NSString stringWithFormat:@"%g s", ms / 1000.0], ms});
+        }
+        Row r = [self popup:@"Afterglow" choices:glows width:100
+                        get:[] { return getLedGlowMs(); } set:[](int v) { setConfigInt(kKeyLedGlowMs, v); }
+                    tooltip:@"A segment the level has left glows dimly and fades out over this time, like a phosphor. Shorter follows the music more closely"];
+        r.visible = [] { return ledBars(); };
         [self addRow:std::move(r)];
     }
     {
@@ -442,8 +490,9 @@ const Preset kPresets[] = {
     }
     {
         auto [g, s] = boolKey(kKeyShadowFill, kDefaultShadowFill);
-        Row r = [self checkbox:@"Shadow fill" get:g set:s tooltip:@"Dim, slow-falling fill behind the levels; not drawn with color bars"];
-        r.enabled = [] { return !colorBarStyle(); };
+        Row r = [self checkbox:@"Shadow fill" get:g set:s
+                       tooltip:@"Dim, slow-falling fill behind the levels; not drawn with color bars, and LED bars have Afterglow instead"];
+        r.enabled = [] { return !colorBarStyle() && !ledBars(); };
         [self addRow:std::move(r)];
     }
     {
@@ -475,17 +524,23 @@ const Preset kPresets[] = {
     [self addRow:[self popup:@"Window" choices:{{@"Hann", WindowHann}, {@"Blackman-Harris", WindowBlackmanHarris}}
                        width:150 get:[] { return getWindowType(); } set:[](int v) { setConfigInt(kKeyWindow, v); }
                      tooltip:@"Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks"]];
-    {
-        auto [g, s] = intKey(kKeyStereoMode, kDefaultStereoMode);
-        [self addRow:[self popup:@"Stereo" choices:{{@"Mono", StereoMono}, {@"Mid + side", StereoMidSide}}
-                           width:130 get:g set:s tooltip:@"Mid + side adds the stereo difference (L-R) as a second line"]];
-    }
+    [self addRow:[self popup:@"Channels"
+                     choices:{{@"Mono", StereoMono}, {@"Mid + side", StereoMidSide}, {@"Left", StereoLeft},
+                              {@"Right", StereoRight}, {@"Louder of L / R", StereoLouder}}
+                       width:150
+                         get:[] { return getStereoMode(); } set:[](int v) { setConfigInt(kKeyStereoMode, v); }
+                     tooltip:@"Mid + side adds the stereo difference (L-R) as a second line. Louder of L / R shows, at each frequency, the louder channel: a sound panned hard to one side reads its full level, where Mono shows it 6 dB lower"]];
     {
         auto [g, s] = intKey(kKeyFreqScale, kDefaultFreqScale);
-        [self addRow:[self popup:@"Frequency scale"
-                         choices:{{@"Logarithmic", FreqScaleLog}, {@"Linear", FreqScaleLinear},
-                                  {@"Logarithmic (compact bass)", FreqScaleSoftLog}}
-                           width:210 get:g set:s tooltip:nil]];
+        // 1/3-octave bars draw on a plain log axis whatever is saved, so the
+        // greyed row shows that; the saved scale comes back with other bars.
+        std::function<int()> shown = [g] { return isoBars() ? (int)FreqScaleLog : g(); };
+        Row r = [self popup:@"Frequency scale"
+                    choices:{{@"Logarithmic", FreqScaleLog}, {@"Linear", FreqScaleLinear},
+                             {@"Logarithmic (compact bass)", FreqScaleSoftLog}}
+                      width:210 get:shown set:s tooltip:@"1/3-octave bars are always logarithmic"];
+        r.enabled = [] { return !isoBars(); };
+        [self addRow:std::move(r)];
     }
     [self addRow:[self number:@"Lowest frequency" min:10 max:2000 unit:@"Hz"
                           get:[] { return configInt(kKeyMinHz, kDefaultMinHz); }
@@ -509,18 +564,26 @@ const Preset kPresets[] = {
 
     // --- Motion ---
     [self section:@"Motion"];
+    [self addRow:[self popup:@"Smoothing mode"
+                     choices:{{@"Attack / decay", SmoothingAttackDecay}, {@"RMS average", SmoothingRms},
+                              {@"Peak", SmoothingPeak}}
+                       width:150
+                         get:[] { return getSmoothingMode(); } set:[](int v) { setConfigInt(kKeySmoothingMode, v); }
+                     tooltip:@"RMS average averages signal power over time, so levels rise and fall evenly like a real-time analyzer. Peak rises at once and falls at a steady rate, like a hardware analyzer"]];
+    const auto rms = [] { return getSmoothingMode() == SmoothingRms; };
+    const auto peak = [] { return getSmoothingMode() == SmoothingPeak; };
     {
-        auto [g, s] = intKey(kKeySmoothingMode, kDefaultSmoothingMode);
-        [self addRow:[self popup:@"Smoothing mode"
-                         choices:{{@"Attack / decay", SmoothingAttackDecay}, {@"RMS average", SmoothingRms}}
-                           width:150 get:g set:s
-                         tooltip:@"RMS average averages signal power over time, so levels rise and fall evenly like a real-time analyzer"]];
+        Row r = [self slider:@"Release" min:kMinReleaseDbPerSec max:kMaxReleaseDbPerSec
+                         get:[] { return getReleaseDbPerSec(); } set:[](int v) { setConfigInt(kKeyReleaseDbPerSec, v); }
+                      format:[](int v) { return fmt(@"%d dB/s", v); }
+                     tooltip:@"How fast the levels fall; 20 dB/s is a common hardware setting"];
+        r.visible = peak;
+        [self addRow:std::move(r)];
     }
-    const auto rms = [] { return configInt(kKeySmoothingMode, kDefaultSmoothingMode) == SmoothingRms; };
     {
         auto [g, s] = intKey(kKeySmoothing, kDefaultSmoothing);
         Row r = [self slider:@"Smoothing" min:0 max:100 get:g set:s format:[](int v) { return fmt(@"%d", v); } tooltip:nil];
-        r.visible = [rms] { return !rms(); };
+        r.visible = [] { return getSmoothingMode() == SmoothingAttackDecay; };
         [self addRow:std::move(r)];
     }
     {
@@ -535,18 +598,25 @@ const Preset kPresets[] = {
         auto [g, s] = intKey(kKeyShadowFallSpeed, kDefaultShadowFallSpeed);
         Row r = [self slider:@"Shadow fall" min:0 max:100 get:g set:s format:[](int v) { return fmt(@"%d", v); }
                      tooltip:@"How fast the shadow falls (higher = faster)"];
-        r.enabled = [] { return !colorBarStyle() && configBool(kKeyShadowFill, kDefaultShadowFill); };
-        r.note = [] { return colorBarStyle() ? @"Not drawn with color bars" : @"Shadow fill is off"; };
+        r.enabled = [] { return !colorBarStyle() && !ledBars() && configBool(kKeyShadowFill, kDefaultShadowFill); };
+        r.note = [] {
+            if (colorBarStyle()) return @"Not drawn with color bars";
+            return ledBars() ? @"LED bars use Afterglow" : @"Shadow fill is off";
+        };
         [self addRow:std::move(r)];
     }
     const auto peaksOn = [] { return configBool(kKeyPeakHold, kDefaultPeakHold) && !colorBarsOnly(); };
     const auto peaksOffNote = [] { return colorBarsOnly() ? @"Not drawn with color bars" : @"Show peaks is off"; };
+    // Peaks held until clicked neither hold for a time nor fall.
+    const auto heldForever = [] { return configBool(kKeyPeakHoldForever, kDefaultPeakHoldForever); };
+    const auto peaksFall = [peaksOn, heldForever] { return peaksOn() && !heldForever(); };
+    const auto peaksFallNote = [peaksOn, peaksOffNote] { return peaksOn() ? @"Held until clicked" : peaksOffNote(); };
     {
         Row r = [self slider:@"Peak fall" min:kMinPeakFallDbPerSec max:kMaxPeakFallDbPerSec
                          get:[] { return getPeakFallDbPerSec(); } set:[](int v) { setConfigInt(kKeyPeakFallDbPerSec, v); }
                       format:[](int v) { return fmt(@"%d dB/s", v); } tooltip:@"How fast peaks fall after their hold"];
-        r.enabled = peaksOn;
-        r.note = peaksOffNote;
+        r.enabled = peaksFall;
+        r.note = peaksFallNote;
         [self addRow:std::move(r)];
     }
     {
@@ -554,8 +624,15 @@ const Preset kPresets[] = {
         Row r = [self slider:@"Peak hold" min:0 max:kMaxPeakHoldMs get:g set:s format:[](int v) { return fmt(@"%d ms", v); }
                      tooltip:@"How long a peak stays before it falls"];
         r.step = 10;
+        r.enabled = peaksFall;
+        r.note = peaksFallNote;
+        [self addRow:std::move(r)];
+    }
+    {
+        auto [g, s] = boolKey(kKeyPeakHoldForever, kDefaultPeakHoldForever);
+        Row r = [self checkbox:@"Hold peaks until clicked" get:g set:s
+                       tooltip:@"The peaks stay at the highest level so far, e.g. over a whole song, until you click the panel or choose Reset Peaks"];
         r.enabled = peaksOn;
-        r.note = peaksOffNote;
         [self addRow:std::move(r)];
     }
 

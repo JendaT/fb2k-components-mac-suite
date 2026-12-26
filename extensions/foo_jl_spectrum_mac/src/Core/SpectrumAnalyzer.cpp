@@ -5,6 +5,7 @@
 
 #include "SpectrumAnalyzer.h"
 #include "SpectrumConfig.h"
+#include "SpectrumMath.h"
 #include <Accelerate/Accelerate.h>
 #include <cmath>
 #include <algorithm>
@@ -135,11 +136,19 @@ void SpectrumAnalyzer::configure(const SpectrumAnalyzer::Settings& settings) {
     if (_settings.barCount < 4)   _settings.barCount = 4;
     if (_settings.barCount > spectrum_config::kMaxBarCount) _settings.barCount = spectrum_config::kMaxBarCount;
     _settings.fftSize = nextPow2(std::max(256, std::min(_settings.fftSize, 32768)));
-    if (_settings.minHz < 10)     _settings.minHz = 10;
-    if (_settings.maxHz <= _settings.minHz + 100) _settings.maxHz = _settings.minHz + 100;
+    if (_settings.minHz < 10.0)   _settings.minHz = 10.0;
+    if (_settings.maxHz <= _settings.minHz + 100.0) _settings.maxHz = _settings.minHz + 100.0;
     if (_settings.smoothing < 0)   _settings.smoothing = 0;
     if (_settings.smoothing > 100) _settings.smoothing = 100;
+    if (_settings.smoothingMode != spectrum_config::SmoothingRms &&
+        _settings.smoothingMode != spectrum_config::SmoothingPeak) {
+        _settings.smoothingMode = spectrum_config::SmoothingAttackDecay;
+    }
+    if (_settings.releaseFall < 0.0001f) _settings.releaseFall = 0.0001f;
     _settings.rmsMs = std::max(0, std::min(_settings.rmsMs, spectrum_config::kMaxRmsMs));
+    if (_settings.stereoMode < spectrum_config::StereoMono || _settings.stereoMode > spectrum_config::StereoLouder) {
+        _settings.stereoMode = spectrum_config::StereoMono;
+    }
     if (_settings.shadowFall < 0.0005f) _settings.shadowFall = 0.0005f;
     if (_settings.peakFall < 0.0001f) _settings.peakFall = 0.0001f;
     // The peak history grows with the hold time.
@@ -216,8 +225,10 @@ void SpectrumAnalyzer::rebuildBands() {
     const double octaveHalf = _settings.octaveFraction > 0
         ? std::pow(2.0, 0.5 / _settings.octaveFraction) : 0.0;
 
-    const double minHz = std::min<double>(_settings.minHz, nyquist - 1);
-    const double maxHz = std::min<double>(_settings.maxHz, nyquist);
+    // ISO bands come with edges that fit below Nyquist (the controller drops
+    // the bands that do not); narrowing them would shift every band.
+    const double minHz = _settings.exactEdges ? _settings.minHz : std::min(_settings.minHz, nyquist - 1);
+    const double maxHz = _settings.exactEdges ? _settings.maxHz : std::min(_settings.maxHz, nyquist);
     const double hzPerBin = sr / fftSize;
 
     const int scale = _settings.freqScale;
@@ -314,21 +325,41 @@ bool SpectrumAnalyzer::readAudio(double t) {
     const audio_sample* data = _chunk.get_data();
     if (channels == 0 || frames == 0 || data == nullptr) return false;
 
-    // Mid is the channel average (what the core's mono mode shows); side is
-    // half the difference of the first two channels.
-    const bool wantSide = _settings.stereoMode == spectrum_config::StereoMidSide;
+    // Mono is the channel average (what the core's mono mode shows); Mid +
+    // side adds half the difference of the first two channels. Left and
+    // Right read the first or second channel, Louder of L / R both. A mono
+    // source has only the first: Right reads it, and Louder reads it alone.
+    const int mode = _settings.stereoMode;
+    const bool stereo = channels >= 2;
+    const bool wantSide = mode == spectrum_config::StereoMidSide;
+    _haveRight = mode == spectrum_config::StereoLouder && stereo;
     const size_t count = std::min(frames, (size_t)n);
     const float invCh = 1.0f / (float)channels;
     for (size_t i = 0; i < count; ++i) {
         const audio_sample* f = data + i * channels;
-        float sum = 0.0f;
-        for (unsigned c = 0; c < channels; ++c) sum += cleanSample(f[c]);
-        _mid[i] = sum * invCh;
-        if (wantSide) _side[i] = channels >= 2 ? 0.5f * (cleanSample(f[0]) - cleanSample(f[1])) : 0.0f;
+        switch (mode) {
+            case spectrum_config::StereoLeft:
+                _mid[i] = cleanSample(f[0]);
+                break;
+            case spectrum_config::StereoRight:
+                _mid[i] = cleanSample(f[stereo ? 1 : 0]);
+                break;
+            case spectrum_config::StereoLouder:
+                _mid[i] = cleanSample(f[0]);
+                if (_haveRight) _side[i] = cleanSample(f[1]);
+                break;
+            default: {
+                float sum = 0.0f;
+                for (unsigned c = 0; c < channels; ++c) sum += cleanSample(f[c]);
+                _mid[i] = sum * invCh;
+                if (wantSide) _side[i] = stereo ? 0.5f * (cleanSample(f[0]) - cleanSample(f[1])) : 0.0f;
+                break;
+            }
+        }
     }
     // A short chunk (start of a track) is zero-padded.
     std::fill(_mid.begin() + (long)count, _mid.end(), 0.0f);
-    if (wantSide) std::fill(_side.begin() + (long)count, _side.end(), 0.0f);
+    if (wantSide || _haveRight) std::fill(_side.begin() + (long)count, _side.end(), 0.0f);
     return true;
 }
 
@@ -360,9 +391,11 @@ void SpectrumAnalyzer::computeSpectrum(const std::vector<float>& in, std::vector
 }
 
 void SpectrumAnalyzer::updateLayer(std::vector<float>& layer, std::vector<float>& mag, std::vector<float>& pow,
-                                   bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep) {
+                                   bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep,
+                                   float release) {
     const int bars = (int)layer.size();
     const bool rms = _settings.smoothingMode == spectrum_config::SmoothingRms;
+    const bool peak = _settings.smoothingMode == spectrum_config::SmoothingPeak;
     // Running power sums for octave smoothing, taken from `mag` once it holds
     // the values the bars are read from.
     const auto prepare = [&](int bins) {
@@ -382,6 +415,12 @@ void SpectrumAnalyzer::updateLayer(std::vector<float>& layer, std::vector<float>
         }
         prepare(binCount);
         for (int i = 0; i < bars; ++i) layer[i] = barTarget(i, mag, _cumPow, binCount);
+    } else if (live && peak) {
+        // Up at once, down in a straight line at the release rate.
+        prepare(binCount);
+        for (int i = 0; i < bars; ++i) {
+            layer[i] = spectrum_math::peakRelease(layer[i], barTarget(i, mag, _cumPow, binCount), release);
+        }
     } else if (live) {
         prepare(binCount);
         for (int i = 0; i < bars; ++i) {
@@ -400,6 +439,9 @@ void SpectrumAnalyzer::updateLayer(std::vector<float>& layer, std::vector<float>
         }
         prepare(bins);
         for (int i = 0; i < bars; ++i) layer[i] = barTarget(i, mag, _cumPow, bins);
+    } else if (peak) {
+        // No live audio: fall to zero at the release rate.
+        for (int i = 0; i < bars; ++i) layer[i] = spectrum_math::peakRelease(layer[i], 0.0f, release);
     } else {
         // No live audio: decay everything toward zero.
         for (int i = 0; i < bars; ++i) {
@@ -421,6 +463,13 @@ void SpectrumAnalyzer::updateLayer(std::vector<float>& layer, std::vector<float>
 void SpectrumAnalyzer::updatePeaks(double dtSec) {
     _clock += dtSec;
     const size_t n = _bars.size();
+    if (_settings.peakHoldForever) {
+        // The highest level since the last reset; nothing falls, so no history.
+        if (!_peakTimes.empty()) clearPeakHistory();
+        if (_peaks.size() != n) _peaks.assign(n, 0.0f);
+        vDSP_vmax(_peaks.data(), 1, _bars.data(), 1, _peaks.data(), 1, (vDSP_Length)n);
+        return;
+    }
     const double hold = _settings.peakHoldSec;
     const double fallPerSec = _settings.peakFall * 60.0;
 
@@ -487,6 +536,9 @@ bool SpectrumAnalyzer::tick(double dt) {
     const double rmsTauMs = _settings.rmsMs;
     const float rmsKeep = rmsTauMs > 0.0 ? (float)std::exp(-(frames * 1000.0 / 60.0) / rmsTauMs) : 0.0f;
 
+    // Peak mode: linear fall in display units for this step.
+    const float release = _settings.releaseFall * frames;
+
     bool gotData = false;
     if (_stream.is_empty()) ensureStream();
     try {
@@ -520,10 +572,16 @@ bool SpectrumAnalyzer::tick(double dt) {
 
     if (gotData) {
         computeSpectrum(_mid, _binMag);
-        if (wantSide) computeSpectrum(_side, _binMagSide);
+        if (wantSide || _haveRight) computeSpectrum(_side, _binMagSide);
+        // Louder of L / R: per bin the louder channel, so a sound panned to
+        // one side reads its full level (Mono shows it 6 dB lower). RMS mode
+        // then averages that one spectrum.
+        if (_haveRight) spectrum_math::louderOf(_binMag.data(), _binMagSide.data(), _binMag.size());
     }
-    updateLayer(_bars, _binMag, _binPow, gotData, binCount, attackKeep, decayKeep, rmsKeep);
-    if (wantSide) updateLayer(_sideBars, _binMagSide, _binPowSide, gotData, binCount, attackKeep, decayKeep, rmsKeep);
+    updateLayer(_bars, _binMag, _binPow, gotData, binCount, attackKeep, decayKeep, rmsKeep, release);
+    if (wantSide) {
+        updateLayer(_sideBars, _binMagSide, _binPowSide, gotData, binCount, attackKeep, decayKeep, rmsKeep, release);
+    }
 
     // Three timescales, each rising instantly to the bar and falling slower
     // than the layer beneath it: bar (fast) < shadow (medium) < peak (slowest).
@@ -547,9 +605,11 @@ bool SpectrumAnalyzer::tick(double dt) {
         std::fill(_peaks.begin(), _peaks.end(), 0.0f);
     }
 
+    // Held peaks stay where they are, so they need no redraw.
+    const bool peaksMove = !_settings.peakHoldForever;
     bool anyActive = false;
     for (int i = 0; i < bars && !anyActive; ++i) {
-        if (_bars[i] > 0.0f || _shadow[i] > 0.0f || _peaks[i] > 0.0f) anyActive = true;
+        if (_bars[i] > 0.0f || _shadow[i] > 0.0f || (peaksMove && _peaks[i] > 0.0f)) anyActive = true;
     }
     for (float v : _sideBars) {
         if (anyActive) break;
@@ -600,15 +660,20 @@ void SpectrumAnalyzer::noteReadAttempt(bool hasTime, bool gotData,
     FB2K_console_formatter() << "[Spectrum] stream ready after " << (int64_t)ms << " ms";
 }
 
-void SpectrumAnalyzer::reset() {
+void SpectrumAnalyzer::reset(bool keepHeldPeaks) {
     std::fill(_bars.begin(), _bars.end(), 0.0f);
     std::fill(_shadow.begin(), _shadow.end(), 0.0f);
-    std::fill(_peaks.begin(), _peaks.end(), 0.0f);
+    if (!(keepHeldPeaks && _settings.peakHoldForever)) std::fill(_peaks.begin(), _peaks.end(), 0.0f);
     std::fill(_sideBars.begin(), _sideBars.end(), 0.0f);
     std::fill(_binPow.begin(), _binPow.end(), 0.0f);
     std::fill(_binPowSide.begin(), _binPowSide.end(), 0.0f);
     clearPeakHistory();
     _active = false;
+}
+
+void SpectrumAnalyzer::resetPeaks() {
+    clearPeakHistory();
+    std::fill(_peaks.begin(), _peaks.end(), 0.0f);
 }
 
 void SpectrumAnalyzer::suspend() {

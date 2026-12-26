@@ -61,7 +61,8 @@ inline double freqScaleHz(int scale, double pos) {
 // How bar levels are smoothed over time
 enum SmoothingMode {
     SmoothingAttackDecay = 0,   // Fast attack, slower decay, applied to the dB display value
-    SmoothingRms = 1            // Exponential average of power per FFT bin (RTA-style)
+    SmoothingRms = 1,           // Exponential average of power per FFT bin (RTA-style)
+    SmoothingPeak = 2           // Instant rise, linear fall at the Release rate (hardware RTA)
 };
 
 // How the spectrum is drawn
@@ -90,10 +91,13 @@ enum WindowType {
     WindowBlackmanHarris = 1    // 4-term, -92 dB sidelobes: clean floor, wider peaks
 };
 
-// Which channels the spectrum shows
+// Which channels the spectrum shows ("Channels" in the preferences)
 enum StereoMode {
     StereoMono = 0,     // Mid (L+R)/2 only
-    StereoMidSide = 1   // Mid, plus the side (L-R)/2 as a second line
+    StereoMidSide = 1,  // Mid, plus the side (L-R)/2 as a second line
+    StereoLeft = 2,     // Left channel only
+    StereoRight = 3,    // Right channel only
+    StereoLouder = 4    // Per FFT bin, the louder of left and right
 };
 
 // Which colour pair the panel draws with: the one for foobar2000's
@@ -106,6 +110,7 @@ enum ColorMode {
 
 // --- Defaults ---
 constexpr int      kBarCountAuto      = 0;       // Bar count follows the view size
+constexpr int      kBarCountIso       = -1;      // Bars on the ISO 1/3-octave bands (spectrum_math::isoBandRange)
 constexpr int      kDefaultBarCount   = 96;      // Number of frequency bars in Bars mode
 constexpr double   kAutoBarPitch      = 2.0;     // Auto: points per bar along the frequency axis
 constexpr double   kCurvePointPitch   = 1.0;     // Curve mode: points per curve knot (Bars setting not used)
@@ -124,6 +129,9 @@ constexpr int      kDefaultSmoothing  = 82;      // Attack/decay smoothing 0-100
 constexpr int      kDefaultSmoothingMode = SmoothingRms;
 constexpr int      kDefaultRmsMs      = 255;     // RMS mode: power averaging time constant (ms); falls up to ~17 dB/s
 constexpr int      kMaxRmsMs          = 500;
+constexpr int      kDefaultReleaseDbPerSec = 20; // Peak smoothing: how fast levels fall (dB/s)
+constexpr int      kMinReleaseDbPerSec = 3;
+constexpr int      kMaxReleaseDbPerSec = 60;
 constexpr int      kDefaultSlopeTenths = 10;      // Spectral slope around 1 kHz, in 0.1 dB/octave
 constexpr int      kMaxSlopeTenths    = 60;
 constexpr int      kDefaultShadowFallSpeed = 76; // Shadow band fall speed 0-100 (higher = faster)
@@ -136,12 +144,16 @@ constexpr int      kDefaultTopDb      = 0;       // Level at the top of the disp
 constexpr int      kMinTopDb          = -60;
 constexpr int      kMaxTopDb          = 0;
 constexpr int      kDefaultRangeDb    = 90;      // dB from the top of the display to the bottom
-constexpr int      kRangeDbChoices[]  = { 60, 80, 90, 120 };
+constexpr int      kRangeDbChoices[]  = { 50, 60, 80, 90, 120 };
 constexpr bool     kDefaultPeakHold   = true;    // Show falling peak caps
+constexpr bool     kDefaultPeakHoldForever = false; // Peaks stay at the highest level until clicked
 constexpr bool     kDefaultShowDbGuides = true;  // Show dB scale on the right edge
 constexpr bool     kDefaultShowFreqAxis = true;  // Show frequency labels/gridlines
 constexpr bool     kDefaultShowLegend = false;   // Live / Peak hold legend in Curve mode
 constexpr bool     kDefaultShadowFill = true;    // Slow-decaying dim fill behind bars
+constexpr bool     kDefaultLedSegments = false;  // Bars mode: bars split into LED segments
+constexpr int      kDefaultLedGlowMs  = 500;     // LED bars: afterglow of a segment the level has left (ms)
+constexpr int      kLedGlowMsChoices[] = { 0, 250, 500, 1000 };   // 0 = no afterglow
 constexpr int      kDefaultGridOpacity = 60;     // Grid line opacity 0-100
 constexpr int      kDefaultTheme = 12;           // Color preset index (0 = Custom, 12 = P3 amber)
 constexpr bool     kDefaultGlassBackground = false;
@@ -184,18 +196,22 @@ static const char* const kKeyGapPercent     = "gap_percent";
 static const char* const kKeySmoothing      = "smoothing";
 static const char* const kKeySmoothingMode  = "smoothing_mode";
 static const char* const kKeyRmsMs          = "rms_ms";
+static const char* const kKeyReleaseDbPerSec = "release_db_s";
 static const char* const kKeySlopeTenths    = "slope_tenths";
 static const char* const kKeyShadowFallSpeed = "shadow_fall_speed";
 static const char* const kKeyPeakFallSpeed   = "peak_fall_speed";  // up to 0.3.0: 0-100 gravity, read only to migrate
 static const char* const kKeyPeakFallDbPerSec = "peak_fall_db_s";
 static const char* const kKeyPeakHoldMs      = "peak_hold_ms";
 static const char* const kKeyPeakHold       = "peak_hold";
+static const char* const kKeyPeakHoldForever = "peak_hold_forever";
 static const char* const kKeyTopDb          = "top_db";
 static const char* const kKeyRangeDb        = "range_db";
 static const char* const kKeyShowDbGuides   = "show_db_guides";
 static const char* const kKeyShowFreqAxis   = "show_freq_axis";
 static const char* const kKeyShowLegend     = "show_legend";
 static const char* const kKeyShadowFill     = "shadow_fill";
+static const char* const kKeyLedSegments    = "led_segments";
+static const char* const kKeyLedGlowMs      = "led_glow_ms";
 static const char* const kKeyGridOpacity    = "grid_opacity";
 static const char* const kKeyGridColorLight = "grid_color_light";
 static const char* const kKeyGridColorDark  = "grid_color_dark";
@@ -241,6 +257,19 @@ inline bool getConfigBool(const char* key, bool defaultVal) {
 
 inline void setConfigBool(const char* key, bool value) {
     setConfigInt(key, value ? 1 : 0);
+}
+
+// Smoothing mode, limited to the known modes. Anything else reads as
+// Attack / decay, as the analyzer has always treated it.
+inline int getSmoothingMode() {
+    const int64_t mode = getConfigInt(kKeySmoothingMode, kDefaultSmoothingMode);
+    return mode >= SmoothingAttackDecay && mode <= SmoothingPeak ? (int)mode : SmoothingAttackDecay;
+}
+
+// Peak smoothing release rate in dB/s.
+inline int getReleaseDbPerSec() {
+    return (int)std::max<int64_t>(kMinReleaseDbPerSec,
+        std::min<int64_t>(getConfigInt(kKeyReleaseDbPerSec, kDefaultReleaseDbPerSec), kMaxReleaseDbPerSec));
 }
 
 // RMS averaging time in ms. Up to 0.3.0 RMS mode had no key of its own and read
@@ -289,6 +318,12 @@ inline int getRangeDb() {
     return kDefaultRangeDb;
 }
 
+// Channels, limited to the known modes; anything else reads as Mono.
+inline int getStereoMode() {
+    const int64_t mode = getConfigInt(kKeyStereoMode, kDefaultStereoMode);
+    return mode >= StereoMono && mode <= StereoLouder ? (int)mode : StereoMono;
+}
+
 // FFT window type, limited to the known windows.
 inline int getWindowType() {
     return getConfigInt(kKeyWindow, kDefaultWindow) == WindowBlackmanHarris ? WindowBlackmanHarris : WindowHann;
@@ -298,6 +333,15 @@ inline int getWindowType() {
 inline int getColorMode() {
     const int64_t mode = getConfigInt(kKeyColorMode, kDefaultColorMode);
     return mode >= ColorModeSystem && mode <= ColorModeDark ? (int)mode : kDefaultColorMode;
+}
+
+// LED afterglow in ms, limited to the choices.
+inline int getLedGlowMs() {
+    const int64_t ms = getConfigInt(kKeyLedGlowMs, kDefaultLedGlowMs);
+    for (int choice : kLedGlowMsChoices) {
+        if (ms == choice) return choice;
+    }
+    return kDefaultLedGlowMs;
 }
 
 // Curve detail as an octave fraction (0 = full detail), limited to the choices.

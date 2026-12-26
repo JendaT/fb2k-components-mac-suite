@@ -5,11 +5,17 @@
 
 #import "SpectrumView.h"
 #include "../Core/SpectrumConfig.h"
+#include "../Core/SpectrumMath.h"
 #include "../../../../shared/UIStyles.h"
 #include "../../../../shared/ThemeColor.h"
+#import <QuartzCore/QuartzCore.h>
 #include <algorithm>
+#include <array>
 #include <vector>
 #include <cmath>
+
+// LED afterglow: the brightness steps it fades out in (see drawBarsBase).
+static constexpr int kLedGlowLevels = 8;
 
 @implementation SpectrumView {
     std::vector<float> _bars;
@@ -25,8 +31,11 @@
     bool     _vertical;
     bool     _autoBars;
     int      _gapPercent;
-    int      _cfgMinHz;    // configured range
-    int      _cfgMaxHz;
+    double   _cfgMinHz;    // configured range
+    double   _cfgMaxHz;
+    bool     _isoBars;     // Bars mode on the ISO 1/3-octave bands
+    int      _isoFirst;    // ISO bars: index of the first band shown (spectrum_math::isoBandLabel)
+    int      _isoCount;    // ISO bars: how many
     double   _sampleRate;  // of the audio shown; 0 until known
     double   _minHz;       // range drawn: the configured one, limited to Nyquist
     double   _maxHz;
@@ -39,6 +48,12 @@
     CGFloat  _pMag;        // pixels along the magnitude axis
     bool     _peakHold;
     bool     _shadowFill;
+    bool     _ledSegments; // Bars mode: bars split into LED segments
+    double   _ledGlowSeconds;  // LED afterglow; 0 = none
+    std::vector<double> _ledLit;  // when each segment of each bar was last lit (CACurrentMediaTime)
+    NSInteger _ledBars, _ledSegs; // the grid _ledLit is laid out for
+    BOOL     _ledGlowing;  // a segment still glows: the view needs frames until it fades
+    std::array<std::vector<CGRect>, kLedGlowLevels> _ledGlowRects;   // per brightness step, reused
     bool     _showDbGuides;
     int      _topDb;       // level at the top of the plot
     int      _rangeDb;     // dB from the top of the plot to the bottom
@@ -91,16 +106,21 @@
     _vertical      = getConfigInt(kKeyOrientation, kDefaultOrientation) == OrientationVertical;
     _autoBars      = getConfigInt(kKeyBarCount, kDefaultBarCount) == kBarCountAuto;
     _gapPercent    = (int)getConfigInt(kKeyGapPercent, kDefaultGapPercent);
-    _cfgMinHz      = (int)getConfigInt(kKeyMinHz, kDefaultMinHz);
-    _cfgMaxHz      = (int)getConfigInt(kKeyMaxHz, kDefaultMaxHz);
+    _isoBars       = _drawMode == DrawModeBars && getConfigInt(kKeyBarCount, kDefaultBarCount) == kBarCountIso;
+    _cfgMinHz      = (double)getConfigInt(kKeyMinHz, kDefaultMinHz);
+    _cfgMaxHz      = (double)getConfigInt(kKeyMaxHz, kDefaultMaxHz);
     // Same clamps as SpectrumAnalyzer::configure(), so fractionForHz: cannot
     // divide by zero or take log10 of a non-positive bound.
     if (_cfgMinHz < 10) _cfgMinHz = 10;
     if (_cfgMaxHz <= _cfgMinHz + 100) _cfgMaxHz = _cfgMinHz + 100;
+    // ISO bands are always on a log axis, whatever the Frequency scale.
+    _freqScale     = _isoBars ? (int)FreqScaleLog : (int)getConfigInt(kKeyFreqScale, kDefaultFreqScale);
     [self updateFrequencyRange];
-    _freqScale     = (int)getConfigInt(kKeyFreqScale, kDefaultFreqScale);
     _peakHold      = getConfigBool(kKeyPeakHold, kDefaultPeakHold);
     _shadowFill    = getConfigBool(kKeyShadowFill, kDefaultShadowFill);
+    _ledSegments   = getConfigBool(kKeyLedSegments, kDefaultLedSegments);
+    _ledGlowSeconds = getLedGlowMs() / 1000.0;
+    _ledGlowing    = NO;   // the next frame decides
     _showDbGuides  = getConfigBool(kKeyShowDbGuides, kDefaultShowDbGuides);
     _topDb         = getTopDb();
     _rangeDb       = getRangeDb();
@@ -121,8 +141,20 @@
 
 // The analyzer stops at half the sample rate (SpectrumAnalyzer::rebuildBands);
 // the grid, labels and readout follow it so they line up with the curve.
+// ISO bars span the same bands as the analyzer's (SpectrumController
+// applyIsoBandsTo:), which leave out a band past Nyquist instead.
 - (void)updateFrequencyRange {
     const double nyquist = (_sampleRate > 0 ? _sampleRate : 44100.0) * 0.5;
+    if (_isoBars) {
+        const spectrum_math::IsoBandRange r = spectrum_math::isoBandRange(_cfgMinHz, _cfgMaxHz, nyquist);
+        _isoFirst = r.first;
+        _isoCount = r.count;
+        _minHz = r.loHz;
+        _maxHz = r.hiHz;
+        return;
+    }
+    _isoFirst = -1;
+    _isoCount = 0;
     _minHz = std::min<double>(_cfgMinHz, nyquist - 1);
     _maxHz = std::min<double>(_cfgMaxHz, nyquist);
 }
@@ -134,6 +166,8 @@
     _barLabels = nil;
     [self setNeedsDisplay:YES];
 }
+
+- (BOOL)isGlowing { return _ledGlowing; }
 
 - (void)setBarsData:(const float *)bars
              shadow:(const float *)shadow
@@ -348,6 +382,15 @@ static const CGFloat kLiveLineWidth = 1.75;
 static const CGFloat kPeakLineWidth = 1.0;
 static const CGFloat kPeakLineAlpha = 0.45;
 
+// Bars with LED segments: a segment every kLedPitch along the magnitude
+// axis, kLedGap of it dark; unlit segments at this alpha of the bar color.
+static const CGFloat kLedPitch = 4.0;
+static const CGFloat kLedGap = 1.0;
+static const CGFloat kLedUnlitAlpha = 0.08;
+// The afterglow of a segment the level has left: starts at this fraction of
+// full brightness and is gone after the Afterglow time.
+static const CGFloat kLedGlowStart = 0.34;
+
 // Plot length along the frequency axis. Only the dB-label margin shortens it
 // (the frequency-label margin runs across the other axis), so it is known
 // before bar labels are laid out.
@@ -427,6 +470,7 @@ static const CGFloat kPeakLineAlpha = 0.45;
     // The layout below works inside the outer margin.
     const CGFloat W = bounds.size.width - kMarginLeft - kMarginRight;
     const CGFloat H = bounds.size.height - kMarginTop - kMarginBottom;
+    _ledGlowing = NO;   // set again below while LED bars still glow
 
     if (!_glass && !_hostTransparent) {
         CGContextSetFillColorWithColor(ctx, [self bgColor].CGColor);
@@ -522,15 +566,94 @@ static const CGFloat kPeakLineAlpha = 0.45;
         spans[(size_t)i] = {off, th};
     }
 
-    auto clamp01 = [](float v) -> CGFloat { return v < 0 ? 0 : (v > 1 ? 1 : v); };
     auto barRect = [&](NSInteger i, CGFloat m) {
         return [self barRectAtOffset:spans[(size_t)i].off thickness:spans[(size_t)i].th magnitude:m];
     };
 
+    // LED segments: the bars are drawn through stripes across the magnitude
+    // axis and light whole segments only (peak caps land on segment edges),
+    // and the unlit segments glow faintly up to the top, as on a hardware
+    // analyzer. The pitch is whole pixels, so every segment and gap is crisp.
+    const bool led = _ledSegments && _pMag >= 2.0 * kLedPitch;
+    const CGFloat pitch = std::max(2.0 * px, snap(kLedPitch));
+    auto clamp01 = [&](float v) -> CGFloat {
+        const CGFloat c = v < 0 ? 0 : (v > 1 ? 1 : v);
+        if (!led || c <= 0) return c;
+        return std::min<CGFloat>(1.0, std::ceil(c * _pMag / pitch - 0.05) * pitch / _pMag);
+    };
+    if (led) {
+        const CGFloat dark = std::max(px, snap(kLedGap));
+        std::vector<CGRect> stripes;
+        stripes.reserve((size_t)std::ceil(_pMag / pitch));
+        for (CGFloat t = 0; t < _pMag; t += pitch) {
+            const CGFloat lit = std::min(pitch - dark, _pMag - t);
+            stripes.push_back(_vertical ? CGRectMake(_pOx + t, _pOy, lit, _pFreq) : CGRectMake(_pOx, _pOy + t, _pFreq, lit));
+        }
+        CGContextSaveGState(ctx);
+        CGContextClipToRects(ctx, stripes.data(), stripes.size());
+        CGContextBeginPath(ctx);
+        for (NSInteger i = 0; i < n; ++i) CGContextAddRect(ctx, barRect(i, 1.0));
+        CGContextSetFillColorWithColor(ctx, [base colorWithAlphaComponent:kLedUnlitAlpha].CGColor);
+        CGContextFillPath(ctx);
+    }
+
     // Each layer is drawn for all bars before the next (bars never overlap),
     // and single-colour layers go out as one path fill. With an "Auto" bar
     // count there can be ~1000 bars per frame.
-    if (_shadowFill) {
+    // LED bars have an afterglow instead of the shadow: a segment the level
+    // has just left glows at kLedGlowStart of full brightness and fades out
+    // over the Afterglow time, so a falling level trails off like a phosphor.
+    if (led && _ledGlowSeconds > 0) {
+        const NSInteger segs = (NSInteger)std::ceil(_pMag / pitch);
+        if (_ledBars != n || _ledSegs != segs) {
+            _ledLit.assign((size_t)(n * segs), -1e9);
+            _ledBars = n;
+            _ledSegs = segs;
+        }
+        // The glow goes out in kLedGlowLevels steps: each step's segments
+        // (neighbours in a bar merged into one rect) are filled at once. A
+        // fill per segment, each through the stripe clip, costs more to
+        // render than the rest of the frame together.
+        for (auto &rects : _ledGlowRects) rects.clear();
+        const double now = CACurrentMediaTime();
+        for (NSInteger i = 0; i < n; ++i) {
+            const NSInteger lit = std::min(segs, (NSInteger)std::lround(clamp01(_bars[(size_t)i]) * _pMag / pitch));
+            double *row = _ledLit.data() + i * segs;
+            for (NSInteger k = 0; k < lit; ++k) row[k] = now;
+            const CGFloat off = spans[(size_t)i].off, th = spans[(size_t)i].th;
+            int runLevel = -1;
+            NSInteger runStart = 0;
+            const auto flush = [&](NSInteger end) {
+                if (runLevel < 0) return;
+                const CGFloat t = runStart * pitch, len = (end - runStart) * pitch;
+                _ledGlowRects[(size_t)runLevel].push_back(_vertical ? CGRectMake(_pOx + t, _pOy + off, len, th)
+                                                                    : CGRectMake(_pOx + off, _pOy + t, th, len));
+            };
+            for (NSInteger k = lit; k < segs; ++k) {
+                const double age = now - row[k];
+                int level = -1;
+                if (age < _ledGlowSeconds) {
+                    _ledGlowing = YES;
+                    level = std::min(kLedGlowLevels - 1, (int)((1.0 - age / _ledGlowSeconds) * kLedGlowLevels));
+                }
+                if (level != runLevel) {
+                    flush(k);
+                    runLevel = level;
+                    runStart = k;
+                }
+            }
+            flush(segs);
+        }
+        for (int level = 0; level < kLedGlowLevels; ++level) {
+            const auto &rects = _ledGlowRects[(size_t)level];
+            if (rects.empty()) continue;
+            const CGFloat glow = kLedGlowStart * (CGFloat)(level + 1) / kLedGlowLevels;
+            const CGFloat alpha = kLedUnlitAlpha + (1.0 - kLedUnlitAlpha) * glow;
+            CGContextSetFillColorWithColor(ctx, [base colorWithAlphaComponent:alpha].CGColor);
+            CGContextFillRects(ctx, rects.data(), rects.size());
+        }
+    }
+    if (_shadowFill && !led) {
         CGContextBeginPath(ctx);
         for (NSInteger i = 0; i < n; ++i) {
             const CGFloat sv = clamp01(_shadow[i]);
@@ -573,6 +696,7 @@ static const CGFloat kPeakLineAlpha = 0.45;
         CGContextSetFillColorWithColor(ctx, base.CGColor);
         CGContextFillPath(ctx);
     }
+    if (led) CGContextRestoreGState(ctx);
 
     [self drawSideLine];
 
@@ -998,13 +1122,16 @@ static NSString *compactHz(double f) {
 
 // Label text matches the analyzer's band centres: geometric mean of the band
 // edges on a log scale (fraction (i + 0.5) / n), arithmetic mean on linear.
+// ISO bars take the bands' nominal names (20, 25, 31.5 ... 1k25 ... 20k).
 - (void)ensureBarLabelsForCount:(NSInteger)n {
     if (_barLabels && (NSInteger)_barLabels.count == n) return;
     NSDictionary *attrs = [self barLabelAttrs];
     NSMutableArray<NSString *> *labels = [NSMutableArray arrayWithCapacity:n];
     CGFloat maxW = 0, h = 0;
     for (NSInteger i = 0; i < n; ++i) {
-        NSString *s = compactHz([self hzForFraction:((CGFloat)i + 0.5) / n]);
+        NSString *s = _isoFirst >= 0 && n == _isoCount
+            ? @(spectrum_math::isoBandLabel(_isoFirst + (int)i))
+            : compactHz([self hzForFraction:((CGFloat)i + 0.5) / n]);
         NSSize sz = [s sizeWithAttributes:attrs];
         maxW = MAX(maxW, sz.width);
         h = MAX(h, sz.height);
@@ -1015,8 +1142,8 @@ static NSString *compactHz(double f) {
     _barLabelH = std::ceil(h);
 }
 
-// One lane when every bar fits a label; otherwise two staggered lanes (as on
-// RME DigiCheck) and, if still too dense, a label every Nth bar.
+// One lane when every bar fits a label; otherwise two staggered lanes and,
+// if still too dense, a label every Nth bar.
 - (void)layoutBarLabelsForCount:(NSInteger)n length:(CGFloat)len crossSpace:(CGFloat)cross {
     [self ensureBarLabelsForCount:n];
     const CGFloat slot = len / (CGFloat)n;
@@ -1242,11 +1369,18 @@ static NSString *noteName(double f) {
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
 
-// Double-click toggles full screen; ctrl-click opens the context menu.
+// Ctrl-click opens the context menu; a plain click restarts the peaks, and a
+// double-click (its first click has restarted them) toggles full screen.
 - (void)mouseDown:(NSEvent *)event {
     if (event.modifierFlags & NSEventModifierFlagControl) {
         [self rightMouseDown:event];
         return;
+    }
+    const NSEventModifierFlags mods = event.modifierFlags &
+        (NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagCommand);
+    if (event.clickCount == 1 && mods == 0 &&
+        [self.delegate respondsToSelector:@selector(spectrumViewRequestsPeakReset:)]) {
+        [self.delegate spectrumViewRequestsPeakReset:self];
     }
     if (event.clickCount == 2 &&
         [self.delegate respondsToSelector:@selector(spectrumViewRequestsFullScreenToggle:)]) {

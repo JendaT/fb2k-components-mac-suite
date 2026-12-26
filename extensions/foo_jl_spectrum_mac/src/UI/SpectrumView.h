@@ -21,6 +21,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)spectrumView:(SpectrumView *)view autoBarCountChanged:(NSInteger)count;
 // Sent on a left double-click.
 - (void)spectrumViewRequestsFullScreenToggle:(SpectrumView *)view;
+// Sent on a plain left click (also the first click of a double-click).
+- (void)spectrumViewRequestsPeakReset:(SpectrumView *)view;
 // Sent when the view enters or leaves a window (view.window is already updated).
 - (void)spectrumViewDidMoveToWindow:(SpectrumView *)view;
 // Sent when the view or an ancestor is unhidden.
@@ -57,6 +59,10 @@ NS_ASSUME_NONNULL_BEGIN
 // Sample rate of the audio shown. The analyzer stops at half of it, and so do
 // the frequency grid, labels and readout.
 - (void)setSampleRate:(double)rate;
+
+// LED bars with an afterglow: a segment the level has left still glows. The
+// view needs frames (new levels or not) until this turns NO.
+- (BOOL)isGlowing;
 
 // Provide the latest bar magnitudes, shadow fill, peak positions and, in
 // Mid + side mode, the side channel (nil otherwise); each 0..1 with `count`
