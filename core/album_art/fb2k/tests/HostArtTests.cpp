@@ -70,7 +70,7 @@ TEST(drives) {
 TEST(theFolderOfATrack) {
     host();
     World w;
-    for (const char* name : {"01.flac", "02.flac", "03 broken.flac", "disc.cue", "cover.jpg", "More\\04.flac"}) w.files->addFile(kFolder + name, "x");
+    for (const char* name : {"01.flac", "._01.flac", "02.flac", "03 broken.flac", "disc.cue", "cover.jpg", "More\\04.flac"}) w.files->addFile(kFolder + name, "x");
     w.database.knows(kSong, 0, {{"ALBUM", "Record"}, {"TRACKNUMBER", "1/2"}});
     FolderFacts facts = readFolder(w.track(), *w.files, w.abort);
     CHECK(facts.listed && !facts.fromCueSheet && !facts.tooMany);

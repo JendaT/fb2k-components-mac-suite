@@ -24,7 +24,7 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Several panels**: cancelling a search in one no longer stops the search in another.
 - **Busy servers**: a source that is busy or doesn't answer is asked again, up to three times. Deezer's quota counts as busy too.
 - **Slow sources**: each has 35 seconds, and a server that says nothing for 10 is asked again; what the others found stays.
-- **Same album first**: results are compared with the folder's artist, title and tracks, and the best match comes first. The viewer says why it fits; other albums are behind "Show other albums". Untested in the app.
+- **Same album first**: results are compared with the folder's artist, title and tracks, and the best match comes first. The viewer says why it fits; other albums are behind "Show other albums". The `._` files of macOS don't count as tracks. Untested in the app.
 - **Search messages**: say which source is busy or didn't answer, and when you're offline.
 - **Names with `+`**: found at iTunes, Deezer and MusicBrainz.
 - **Tracks with only an album artist**: can be searched for.

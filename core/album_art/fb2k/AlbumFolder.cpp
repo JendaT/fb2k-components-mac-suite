@@ -16,6 +16,7 @@ std::optional<std::vector<std::string>> audioFiles(const metadb_handle_ptr& trac
     std::vector<std::string> found;
     const Status visited = files.visit(*info->folder, [&](const std::string& name, FileInfo::Type type) {
         if (type != FileInfo::Type::File && type != FileInfo::Type::Link) return true;
+        if (name.starts_with("._")) return true;                     // AppleDouble: what macOS keeps beside a file where the disk has no place for it
         pfc::string8 location;
         filesystem::g_get_canonical_path(siblingOf(info->location, name).c_str(), location);
         if (input_entry::g_is_supported_path(location.c_str())) found.emplace_back(location.c_str());
