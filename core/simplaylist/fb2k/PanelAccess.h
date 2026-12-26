@@ -40,6 +40,11 @@ public:
     int64_t rowAt(Point at) const { return c.rowAt(at); }
     Rect rowBox(int64_t row) const { return c.rowBox(row); }
     const std::vector<ShownNote> &notes() const { return c.m_notes; }
+    // Where a sticky note's paper is in the document, empty for another note and one that isn't shown.
+    Rect paperOf(uint64_t id) const {
+        const auto paper = c.papers().of(id);
+        return paper ? paper->box : Rect{};
+    }
     int64_t rowOfNote(uint64_t id) const { return c.rowOfNote(id); }
     std::optional<std::vector<std::string>> texts(int64_t index) const {
         const PanelController::Texts made = c.textsOf(index);

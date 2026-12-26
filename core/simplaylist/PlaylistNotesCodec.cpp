@@ -11,6 +11,7 @@
 #include "common/Json.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <utility>
 
@@ -44,6 +45,14 @@ std::optional<bool> readFlag(const Json *value) {
     if (!value) return false;
     const std::optional<double> number = value->numberAsDouble();
     return number ? std::optional<bool>(*number != 0) : std::nullopt;
+}
+
+// A missing one stays as it is.
+bool readSize(const Json *value, int *out) {
+    if (!value) return true;
+    const std::optional<uint64_t> number = wholeNumberBelow(value, INT_MAX);
+    if (number) *out = (int)*number;
+    return number.has_value();
 }
 
 // A missing key is a note at the start or the end; one of another form is damage.
@@ -82,6 +91,11 @@ std::optional<std::string> encodeNotes(const NoteList &list) {
         writeKey(entry, "prev", note.prev);
         if (note.lost) entry.set("lost", Json::boolean(true));
         if (note.underHeader) entry.set("under", Json::boolean(true));
+        if (note.over) entry.set("over", Json::boolean(true));
+        const NoteLook usual;
+        if (note.look.lines != usual.lines) entry.set("lines", Json::integer(note.look.lines));
+        if (note.look.width != usual.width) entry.set("width", Json::integer(note.look.width));
+        if (note.look.collapsed) entry.set("collapsed", Json::boolean(true));
         notes.push(std::move(entry));
     }
     JsonWriteOptions options;
@@ -113,7 +127,12 @@ std::optional<NoteList> decodeNotes(const std::string &bytes) {
         const std::optional<uint64_t> at = wholeNumberBelow(entry.find("at"), kMaxCount);
         if (!at || !readKey(entry.find("next"), &note.next) || !readKey(entry.find("prev"), &note.prev)) return std::nullopt;
         const std::optional<bool> lost = readFlag(entry.find("lost")), under = readFlag(entry.find("under"));
-        if (!lost || !under) return std::nullopt;
+        const std::optional<bool> over = readFlag(entry.find("over")), collapsed = readFlag(entry.find("collapsed"));
+        if (!lost || !under || !over || !collapsed) return std::nullopt;
+        if (!readSize(entry.find("lines"), &note.look.lines) || !readSize(entry.find("width"), &note.look.width)) return std::nullopt;
+        note.look.collapsed = *collapsed;
+        note.look = allowedLook(note.look);
+        note.over = *over && note.style == kStickyStyle;
         note.id = newNoteId();
         note.underHeader = *under;
         note.lost = *lost;
@@ -123,9 +142,11 @@ std::optional<NoteList> decodeNotes(const std::string &bytes) {
         note.atEnd = !note.lost && !note.next && note.was >= list.count;
         list.notes.push_back(std::move(note));
     }
-    std::stable_sort(list.notes.begin(), list.notes.end(), [&list](const Note &a, const Note &b) {
+    // As the list keeps them: above the header, under it, over the track.
+    const auto side = [](const Note &note) { return note.over ? 2 : note.underHeader ? 1 : 0; };
+    std::stable_sort(list.notes.begin(), list.notes.end(), [&](const Note &a, const Note &b) {
         if (a.at != b.at) return a.at < b.at;
-        return a.at < list.count && !a.underHeader && b.underHeader;
+        return a.at < list.count && side(a) < side(b);
     });
     return list;
 }

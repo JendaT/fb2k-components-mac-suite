@@ -279,6 +279,21 @@ NoteSave PlaylistNotesStore::remove(const PlaylistRef &ref, uint64_t id) {
     });
 }
 
+NoteSave PlaylistNotesStore::setLook(const PlaylistRef &ref, uint64_t id, const NoteLook &look) {
+    return change(ref, [&](Entry &entry, const NoteTracks &) {
+        return noteSetLook(entry.list, id, look) ? NoteSave::Saved : NoteSave::Gone;
+    });
+}
+
+NoteSave PlaylistNotesStore::setOver(const PlaylistRef &ref, uint64_t id, bool over) {
+    return change(ref, [&](Entry &entry, const NoteTracks &tracks) {
+        if (!noteWithId(entry.list, id)) return NoteSave::Gone;
+        if (!noteSetOver(entry.list, id, over, tracks)) return NoteSave::Refused;
+        entry.snapshots.forget(id);
+        return NoteSave::Saved;
+    });
+}
+
 NoteSave PlaylistNotesStore::move(const PlaylistRef &ref, uint64_t id, bool up, const HasHeader &hasHeader) {
     return change(ref, [&](Entry &entry, const NoteTracks &tracks) {
         if (!noteWithId(entry.list, id)) return NoteSave::Gone;
@@ -293,7 +308,7 @@ bool PlaylistNotesStore::canMove(const PlaylistRef &ref, uint64_t id, bool up, c
     return entry && noteCanMove(entry->list, id, up, hasHeader);
 }
 
-uint64_t PlaylistNotesStore::beginDraft(const PlaylistRef &ref, size_t at, bool underHeader) {
+uint64_t PlaylistNotesStore::beginDraft(const PlaylistRef &ref, size_t at, bool underHeader, bool over) {
     if (allowed(ref) != NotesAllowed::Yes) return 0;
     const std::unique_ptr<NoteTracks> tracks = m_host.tracks(ref);
     Entry &entry = m_entries[ref];
@@ -302,7 +317,7 @@ uint64_t PlaylistNotesStore::beginDraft(const PlaylistRef &ref, size_t at, bool 
         entry.list.count = tracks->count();
     }
     settle(entry, *tracks);
-    return noteAddDraft(entry.list, at, *tracks, underHeader);
+    return noteAddDraft(entry.list, at, *tracks, underHeader, over);
 }
 
 void PlaylistNotesStore::dropDraft(const PlaylistRef &ref, uint64_t id) {

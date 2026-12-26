@@ -72,6 +72,12 @@ void testHover() {
     HEARD(view, "");
     CHECK(!view.links.hover, "a title leads nowhere");
 
+    view.overlay = {0, view.inRow(4, 0).y - 5, 100, 10};
+    view.move(view.inRow(4, 10));
+    HEARD(view, "");
+    CHECK(!view.links.hover, "under a note there is no link");
+    view.overlay = {};
+
     view.move(view.inRow(4, 10));
     view.take();
     view.covered = true;

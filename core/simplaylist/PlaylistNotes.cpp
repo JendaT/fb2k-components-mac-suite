@@ -49,8 +49,8 @@ uint64_t orderHash(const NoteTracks &tracks) {
 
 size_t distance(size_t a, size_t b) { return a > b ? a - b : b - a; }
 
-// Where a note is among those of its track: 0 above the header, 1 under it. The end has no header.
-int side(const Note &note, size_t count) { return note.underHeader && note.at < count ? 1 : 0; }
+// Where a note is among those of its track: 0 above the header, 1 under it, 2 over the track. The end has no sides.
+int side(const Note &note, size_t count) { return note.at >= count ? 0 : note.over ? 2 : note.underHeader ? 1 : 0; }
 
 void sortByPlace(NoteList &list) {
     const size_t count = list.count;
@@ -417,9 +417,10 @@ uint64_t noteAdd(NoteList &list, const std::string &words, const std::string &st
     return insertNote(list, std::move(note), at, tracks);
 }
 
-uint64_t noteAddDraft(NoteList &list, size_t at, const NoteTracks &tracks, bool underHeader) {
+uint64_t noteAddDraft(NoteList &list, size_t at, const NoteTracks &tracks, bool underHeader, bool over) {
     Note note;
     note.draft = true;
+    note.over = over;
     note.underHeader = underHeader;
     return insertNote(list, std::move(note), at, tracks);
 }
@@ -431,6 +432,30 @@ bool noteEdit(NoteList &list, uint64_t id, const std::string &words, const std::
     note->style = style;
     note->draft = false;
     if (note->lost) pin(*note, tracks);
+    if (note->over && style != kStickyStyle) {
+        note->over = false;
+        note->underHeader = true;
+        sortByPlace(list);
+        renumber(list);
+    }
+    return true;
+}
+
+bool noteSetLook(NoteList &list, uint64_t id, const NoteLook &look) {
+    const auto note = findNote(list, id);
+    if (note == list.notes.end()) return false;
+    note->look = allowedLook(look);
+    return true;
+}
+
+bool noteSetOver(NoteList &list, uint64_t id, bool over, const NoteTracks &tracks) {
+    const auto note = findNote(list, id);
+    if (note == list.notes.end() || note->style != kStickyStyle || (over && note->at >= list.count)) return false;
+    note->over = over;
+    note->underHeader = true;
+    pin(*note, tracks);
+    sortByPlace(list);
+    renumber(list);
     return true;
 }
 
@@ -444,6 +469,7 @@ bool noteDelete(NoteList &list, uint64_t id) {
 bool noteCanMove(const NoteList &list, uint64_t id, bool up, const HasHeader &hasHeader) {
     const Note *note = noteWithId(list, id);
     if (!note) return false;
+    if (side(*note, list.count) == 2) return up ? note->at > 0 : note->at + 1 < list.count;
     if (!up) return note != &list.notes.back() || note->at < list.count;
     return note != &list.notes.front() || note->at > 0 || (side(*note, list.count) == 1 && hasHeader(0));
 }
@@ -451,8 +477,16 @@ bool noteCanMove(const NoteList &list, uint64_t id, bool up, const HasHeader &ha
 bool noteMove(NoteList &list, uint64_t id, bool up, const NoteTracks &tracks, const HasHeader &hasHeader) {
     if (!noteCanMove(list, id, up, hasHeader)) return false;
     auto note = findNote(list, id);
+    if (side(*note, list.count) == 2) {
+        note->at += up ? -1 : 1;
+        pin(*note, tracks);
+        sortByPlace(list);
+        renumber(list);
+        return true;
+    }
     const auto past = up ? note - (note == list.notes.begin() ? 0 : 1) : note + 1;
-    const bool passesNote = past != note && past != list.notes.end() && past->at == note->at;
+    const bool passesNote = past != note && past != list.notes.end() && past->at == note->at &&
+                            side(*past, list.count) != 2;
     const bool header = note->at < list.count && hasHeader(note->at);
     const int here = side(*note, list.count);
     if (header && here == (up ? 1 : 0) && !(passesNote && side(*past, list.count) == here)) {

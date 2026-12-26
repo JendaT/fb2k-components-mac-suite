@@ -123,6 +123,7 @@ struct RowPaintPlan {
     std::vector<PaintCover> covers;        // Rows has one for each track, those of an album one after another
     std::optional<Outline> focus;          // on a row or a tile, in focusInk
     Ink focusInk;
+    std::vector<PaintNote> notesOver;      // sticky notes that lie over tracks, the last on top
     std::optional<Rect> dropMark;          // dropFill
 };
 
@@ -147,7 +148,9 @@ struct PaintState {
     int64_t dropRow = -1;
     Rect caret;                   // Grid's, in place of the mark at dropRow
     bool focusOnTile = false;     // GridViewModel's answer
-    std::span<const ShownNote> notes;  // by the layout's numbers of them
+    std::span<const ShownNote> notes;  // those with a row, by the layout's numbers of them
+    std::span<const ShownNote> notesOver;  // those that lie over a track (ShownNote::liesOver), by their tracks
+    double visibleWidth = 0;      // the viewport's, which those keep to the right of
 };
 
 // Of a decoration, what the plan needs.

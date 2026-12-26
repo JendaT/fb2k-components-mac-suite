@@ -26,6 +26,11 @@ double lengthWidth(const RowsTracks &tracks, const PaintState &state, int64_t in
 
 }  // namespace
 
+double noteLeft(const LayoutModel &layout, const PaintState &state) {
+    if (state.style == kDisplayStyleRows) return rowsModel(layout, state).textLeft();
+    return ListGeometry(layout, state.metrics).columnsLeft() + 4;
+}
+
 RowsViewModel rowsModel(const LayoutModel &layout, const PaintState &state) {
     return RowsViewModel(layout, {.displaySize = state.displaySize,
                                   .view = state.metrics.view,

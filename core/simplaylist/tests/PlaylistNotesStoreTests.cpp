@@ -483,6 +483,24 @@ void testMove() {
     CHECK_TEXT(f.shown(), "[n]abcd");
 }
 
+void testSticky() {
+    g_context = "a sticky note's look and place";
+    Fixture f;
+    const uint64_t id = f.store.beginDraft(kA, 1, true, true);
+    CHECK(f.store.edit(kA, id, "n", "sticky") == NoteSave::Saved, "written over a track");
+    CHECK(f.store.notesOf(kA)[0].over, "it lies over it");
+    CHECK(f.store.setLook(kA, id, {4, 300, true}) == NoteSave::Saved, "resized");
+    CHECK(f.stored().find("\"width\":300") != std::string::npos, "saved at once");
+    f.clear();
+    f.add(0, "abcd");
+    CHECK(f.store.notesOf(kA)[0].at == 1 && f.store.notesOf(kA)[0].look == (NoteLook{4, 300, true}), "kept over an undo");
+    CHECK(f.store.setOver(kA, id, false) == NoteSave::Saved && !f.store.notesOf(kA)[0].over, "back in a row");
+    CHECK(f.store.edit(kA, id, "n", "plain") == NoteSave::Saved, "plain");
+    CHECK(f.store.setOver(kA, id, true) == NoteSave::Refused, "which lies over nothing");
+    CHECK(f.store.setLook(kA, 9999, {}) == NoteSave::Gone, "no such note");
+    CHECK(f.store.setOver(kA, 9999, true) == NoteSave::Gone, "nor to lie over one");
+}
+
 }  // namespace
 
 int main() {
@@ -494,5 +512,6 @@ int main() {
     testUndo();
     testDraftsAndRoles();
     testMove();
+    testSticky();
     TEST_MAIN_END();
 }

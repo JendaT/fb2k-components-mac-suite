@@ -126,6 +126,7 @@ void LinkSession::textsChanged(LinkHost &host) {
 LinkSession::Hit LinkSession::linkAt(LinkHost &host, Point at, bool asksHeadings) {
     const Size size = host.documentSize();
     if (!host.linksOffered() || host.style() == kDisplayStyleGrid || !Rect{0, 0, size.w, size.h}.contains(at)) return {};
+    if (host.isUnderNote(at)) return {};
     const LayoutModel &rows = host.rows();
     const int64_t row = host.rowAt(at);
     if (row < 0) return {};

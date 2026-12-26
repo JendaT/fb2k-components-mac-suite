@@ -37,16 +37,17 @@ void testAdd() {
     reads(titles(*addNoteItems(NotesAllowed::Unreadable, true, true)), "This Playlist's Notes Can't Be Read by This Version (off)", "a later version's");
     reads(titles(*addNoteItems(NotesAllowed::Full, true, true)), "This Playlist Has as Many Notes as It Can (off)", "full");
     const auto all = *addNoteItems(NotesAllowed::Yes, true, true);
-    reads(titles(all), "Above This Track... | Above This Album... | At End of Playlist...", "on a track of an album");
-    CHECK(all[0].id == (int)TrackCommand::NoteAboveTrack && all[1].id == (int)TrackCommand::NoteAboveAlbum && all[2].id == (int)TrackCommand::NoteAtEnd,
+    reads(titles(all), "Above This Track... | Over This Track... | Above This Album... | At End of Playlist...", "on a track of an album");
+    CHECK(all[0].id == (int)TrackCommand::NoteAboveTrack && all[1].id == (int)TrackCommand::NoteOverTrack &&
+              all[2].id == (int)TrackCommand::NoteAboveAlbum && all[3].id == (int)TrackCommand::NoteAtEnd,
           "their ids");
-    reads(titles(*addNoteItems(NotesAllowed::Yes, true, false)), "Above This Track... | Above This Album... (off) | At End of Playlist...", "with no groups");
-    reads(titles(*addNoteItems(NotesAllowed::Yes, false, false)), "Above This Track... (off) | Above This Album... (off) | At End of Playlist...", "on none");
+    reads(titles(*addNoteItems(NotesAllowed::Yes, true, false)), "Above This Track... | Over This Track... | Above This Album... (off) | At End of Playlist...", "with no groups");
+    reads(titles(*addNoteItems(NotesAllowed::Yes, false, false)), "Above This Track... (off) | Over This Track... (off) | Above This Album... (off) | At End of Playlist...", "on none");
 }
 
 void testMenu() {
     g_context = "a note's menu";
-    std::vector<MenuItem> menu = noteMenu("heading", true, false);
+    std::vector<MenuItem> menu = noteMenu({.style = "heading"}, true, false);
     reads(titles(menu), "Edit Note... | Style | - | Move Up | Move Down (off) | - | Delete Note...", "the items");
     reads(titles(menu[1].children), "Plain | Sticky Note | Heading (on) | Highlight | Important | Quiet", "its style is checked");
     CHECK(menu[1].kind == MenuItem::Kind::Submenu, "a submenu");
@@ -55,13 +56,28 @@ void testMenu() {
         CHECK(style && item.title == style->title, "each item's style");
     }
     CHECK(!noteStyleChoice(0) && !noteStyleChoice((int)NoteCommand::Delete) && !noteStyleChoice(kNoteStyleId + 6), "no other item is one");
-    reads(titles(noteMenu("sparkling", false, false)[1].children), "Plain | Sticky Note | Heading | Highlight | Important | Quiet", "a later version's");
+    reads(titles(noteMenu({.style = "sparkling"}, false, false)[1].children), "Plain | Sticky Note | Heading | Highlight | Important | Quiet", "a later version's");
+
+    g_context = "a sticky note's menu";
+    Note note{.style = "sticky", .next = TrackKey{"a", 0}};
+    menu = noteMenu(note, false, true);
+    reads(titles(menu), "Edit Note... | Style | Over the Track | Collapse | Default Size (off) | - | Move Up (off) | Move Down | - | Delete Note...", "more items");
+    CHECK(menu[2].id == (int)NoteCommand::Over && menu[3].id == (int)NoteCommand::Collapse && menu[4].id == (int)NoteCommand::UsualSize, "their ids");
+    note.over = true;
+    note.look = {.lines = 3, .collapsed = true};
+    menu = noteMenu(note, true, true);
+    reads(titles({menu[2], menu[3], menu[4]}), "Over the Track (on) | Expand | Default Size", "as the note is");
+    note.next.reset();
+    CHECK(noteMenu(note, true, true)[2].enabled, "back into a row anyway");
+    note.over = false;
+    CHECK(!noteMenu(note, true, true)[2].enabled, "nothing to lie over at the end");
 }
 
 void testWords() {
     g_context = "what is said";
-    NoteForm form = newNoteForm();
+    NoteForm form = newNoteForm(false);
     CHECK(form.title == "Add Note" && form.words.empty() && form.style == "plain" && form.problem.empty(), "a new note");
+    CHECK(newNoteForm(true).style == "sticky" && newNoteForm(true).title == "Add Note", "one over a track is a sticky note");
     form = noteForm("Keep", "quiet");
     CHECK(form.title == "Edit Note" && form.words == "Keep" && form.style == "quiet" && form.problem.empty(), "one that is there");
     CHECK(!noteProblem(NoteSave::Saved) && !noteProblem(NoteSave::Gone), "the editor doesn't open again");
@@ -72,7 +88,7 @@ void testWords() {
     const auto message = [](NoteSave result) { return noteUnchanged(result)->title + ": " + noteUnchanged(result)->message; };
     reads(message(NoteSave::Failed), "The note was not changed: foobar2000 did not save the change. Try again.", "failed");
     reads(message(NoteSave::Gone), "The note was not changed: It is no longer there.", "gone");
-    reads(message(NoteSave::Refused), "The note was not changed: It can't go further that way, or its text is longer than a note may be.", "refused");
+    reads(message(NoteSave::Refused), "The note was not changed: It can't go there, or its text is longer than a note may be.", "refused");
     reads(noteNotAdded().title + ": " + noteNotAdded().message, "No note was added: The playlist changed while the menu was open. Try again.", "not added");
 
     const Prompt unsaved = noteUnsaved("My words");

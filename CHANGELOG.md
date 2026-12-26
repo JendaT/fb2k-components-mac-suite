@@ -53,7 +53,7 @@ Unified search, first cut; untested in the app.
 - **Radio style**: Radios get their own display style, Rows by default, also once saved as a playlist.
 - **Album and artist links of TIDAL tracks**: Go to TIDAL while signed in; the track menu has the library's too.
 - **Back in the Browser**: A button in its title bar, or Cmd+[, brings back what the Browser showed before, up to 20 steps.
-- **Note rows**: Your own notes between the tracks in List and Rows, in six styles, a sticky note among them; right-click a track, then Add Note, above the track or its album.
+- **Note rows**: Your own notes between the tracks in List and Rows, in six styles; a sticky note can be resized, collapsed and laid over a track; right-click a track, then Add Note.
 - **Suite popover**: The download button beside "?" installs or updates the suite's other components.
 
 #### Changed

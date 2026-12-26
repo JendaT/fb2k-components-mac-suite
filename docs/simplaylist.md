@@ -131,11 +131,13 @@ Where a text is a link (see "Go to an album, artist, year, genre or BPM" under S
 
 ### Notes in a Playlist
 
-In List and Rows you can put your own notes between the tracks, for example why two tracks follow each other. Right-click a track and choose **Add Note > Above This Track...**, **Above This Album...** or **At End of Playlist...**. A note above an album's first track stands between the album's header and the track; one above the album stands above the header.
+In List and Rows you can put your own notes between the tracks, for example why two tracks follow each other. Right-click a track and choose **Add Note > Above This Track...**, **Over This Track...**, **Above This Album...** or **At End of Playlist...**. A note above an album's first track stands between the album's header and the track; one above the album stands above the header.
 
 - **Styles** - Plain, Sticky Note, Heading, Highlight, Important and Quiet, chosen in the dialog or in the note's own menu.
+- **Sticky notes** - Two lines high at first. Drag the folded corner to resize one, and click the minus to collapse it to one line; a click on a collapsed note opens it again. **Default Size** in its menu undoes the resizing.
+- **Over a track** - A sticky note can lie over its track instead of between two, at the right of the list and over the rows below. Collapsed, it is a small tag in the track's row. **Over the Track** in its menu turns this on and off.
 - **Change it** - Double-click a note to edit it. Right-click it for its style, Move Up, Move Down and Delete Note. Moving takes a note past one track, note or album header at a time. Deleting a note, or any other change of one, can't be undone with Cmd+Z.
-- **One line** - A longer note is cut at the panel's edge, and a sticky note after three lines; the tooltip and the dialog show all of it. In the dialog, Return saves and Option+Return starts a new line. A note holds up to 2,000 characters, a playlist up to 500 notes.
+- **One line** - A longer note is cut at the panel's edge, and a sticky note after its last line; the tooltip and the dialog show all of it. In the dialog, Return saves and Option+Return starts a new line. A note holds up to 2,000 characters, a playlist up to 500 notes.
 - **A note stays above its track** - Sorting the playlist or moving the track takes the note along. Tracks dropped at a note go above it. A note at the end stays at the end. When its track is removed, it stays where it was.
 - **A warning sign before the text** - The tracks next to the note are gone and others took their place, so its position is only its old number. Move or edit the note to clear the sign.
 - Notes aren't tracks: they can't be selected, played, dragged or searched, and they aren't copied with tracks to another playlist. They are stored with the playlist in foobar2000, and nothing is written to your music files.

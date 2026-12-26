@@ -56,6 +56,7 @@ struct View : LinkHost {
     std::map<int64_t, LinkKind> headings;                  // by a group's first track
     bool rechecks = false, watching = false;
     double timer = -1;
+    Rect overlay;                                          // a note's paper, over the rows
     std::vector<Rect> marks;
     std::function<void()> whileAsked;                      // runs inside inputQueued
 
@@ -174,6 +175,7 @@ struct View : LinkHost {
         for (const jl::text::Match &part : parts) out.push_back({text.x + 6.0 * (double)part.at, text.y, 6.0 * (double)part.length, text.h});
         return out;
     }
+    bool isUnderNote(Point at) const override { return overlay.contains(at); }
     Rect headingBox(int64_t group) const override {
         const Rect row = rowBox(layout.rowForGroupHeader(group));
         return {row.x + 10, row.y, 60, row.h};

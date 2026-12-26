@@ -57,6 +57,7 @@ public:
     // Where parts of that text's value are drawn, empty for one out of sight: partBoxes (ListPaintRules.h) of what the host
     // measures in TextPlaces.h's place, a mark before the value included.
     virtual std::vector<Rect> partsAt(const TextPlace &place, const std::string &value, const std::vector<text::Match> &parts) const = 0;
+    virtual bool isUnderNote(Point at) const = 0;       // a note lies over the rows there (NotePapers.h); at in the document
     virtual Rect headingBox(int64_t group) const = 0;   // TextPlaces.h's; empty for a group without a heading
 
     // --- What the panel knows ---

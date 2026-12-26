@@ -3755,7 +3755,7 @@ TEST(a_note_is_added_where_the_menu_says) {
         FakeWindow &window = rig.open(), &other = rig.open();
         chooseIn(rig, window, at(window, 4), id(where));
         const MenuItem *add = itemOf(window.menuItems, id(TrackCommand::NoteMenu));
-        CHECK(add && add->title == "Add Note" && add->children.size() == 3);
+        CHECK(add && add->title == "Add Note" && add->children.size() == 4);
         if (add) for (const MenuItem &item : add->children) CHECK(item.enabled);
         CHECK_EQ(rig.noteWindows.forms.size(), size_t(1));
         CHECK(rig.noteWindows.forms[0].title == "Add Note" && rig.noteWindows.forms[0].style == "plain" && rig.noteWindows.forms[0].words.empty());
@@ -3965,6 +3965,310 @@ TEST(a_notes_menu_styles_moves_and_deletes_it) {
     CHECK_EQ(rowsOf(window), "= 0 1 2 = 3 4 5");
     CHECK_EQ(rowsOf(other), "= 0 1 2 = 3 4 5");
     CHECK_EQ(storedNotes(0), "none");
+}
+
+uint64_t addSticky(Rig &rig, size_t at, const std::string &words, bool over, const NoteLook &look = {}) {
+    PlaylistNotesStore &store = rig.notes.store();
+    const uint64_t id = store.beginDraft(refOf(0), at, true, over);
+    CHECK(store.edit(refOf(0), id, words, "sticky") == NoteSave::Saved && store.setLook(refOf(0), id, look) == NoteSave::Saved);
+    return id;
+}
+// A sticky note as it is kept: its size, and what else is true of it.
+std::string lookIn(Rig &rig, uint64_t id) {
+    for (const Note &note : rig.notes.store().notesOf(refOf(0))) {
+        if (note.id != id) continue;
+        return std::to_string(note.look.width) + "x" + std::to_string(note.look.lines) + (note.look.collapsed ? " folded" : "") + (note.over ? " over" : "");
+    }
+    return "gone";
+}
+void drag(Rig &rig, FakeWindow &window, Point from, Point to) {
+    window.input->pressed(PanelPart::List, pointer(from));
+    window.input->dragged(PanelPart::List, pointer(to));
+    window.input->released(PanelPart::List, pointer(to));
+    rig.tell();
+}
+
+TEST(a_sticky_notes_corner_resizes_it) {
+    for (const DisplayStyle style : {kDisplayStyleList, kDisplayStyleRows}) {
+        reset();
+        addAlbums("A", 9);
+        Rig rig;
+        rig.set(simplaylist_config::kDisplayStyle, style);
+        const uint64_t id = addSticky(rig, 2, "n", false);
+        FakeWindow &window = rig.open(), &other = rig.open();
+        const PanelAccess panel(*window.input), beside(*other.input);
+        const Rect paper = panel.paperOf(id), row = panel.rowBox(panel.rowOfNote(id));
+        CHECK_EQ(paper.w, 250.0);
+        CHECK(paper.y > row.y && paper.bottom() < row.bottom());
+        const double line = (paper.h - 16) / 2;
+        const Point corner{paper.right() - 4, paper.bottom() - 4}, to{corner.x - 50, corner.y + 2 * line};
+        said();
+        window.input->pressed(PanelPart::List, pointer(corner));
+        window.input->dragged(PanelPart::List, pointer(to));
+        CHECK_EQ(lookIn(rig, id), "250x2");                  // nothing is saved while it's dragged
+        CHECK(panel.paperOf(id) == (Rect{paper.x, paper.y, 200, paper.h + 2 * line}));
+        CHECK_EQ(panel.rowBox(panel.rowOfNote(id)).h, row.h + 2 * line);
+        CHECK(beside.paperOf(id) == paper);
+        window.input->released(PanelPart::List, pointer(to));
+        rig.tell();
+        CHECK_EQ(lookIn(rig, id), "200x4");
+        CHECK(beside.paperOf(id) == panel.paperOf(id));
+        CHECK_EQ(window.count("drag"), 0);
+        CHECK_EQ(selected(0), "000000000");
+        const Rect larger = panel.paperOf(id);
+        drag(rig, window, {larger.right() - 4, larger.bottom() - 4}, {-900, -900});
+        CHECK_EQ(lookIn(rig, id), "80x1");
+
+        // The size it is kept with comes back when it can't be saved, and when the press is taken away.
+        const Rect least = panel.paperOf(id);
+        const Point end{least.right() - 4, least.bottom() - 4};
+        click(rig, window, end);
+        CHECK_EQ(lookIn(rig, id), "80x1");
+        refusesProperties() = true;
+        drag(rig, window, end, {end.x + 90, end.y});
+        refusesProperties() = false;
+        CHECK(rig.noteWindows.prompts.size() == 1 && panel.paperOf(id) == least);
+        window.input->pressed(PanelPart::List, pointer(end));
+        window.input->dragged(PanelPart::List, pointer({end.x + 90, end.y}));
+        CHECK_EQ(panel.paperOf(id).w, 170.0);
+        window.input->pressCancelled(PanelPart::List);
+        CHECK(panel.paperOf(id) == least);
+        CHECK_EQ(lookIn(rig, id), "80x1");
+        CHECK(rig.noteWindows.forms.empty());
+    }
+}
+
+TEST(a_sticky_note_folds_away_by_its_button) {
+    for (const DisplayStyle style : {kDisplayStyleList, kDisplayStyleRows}) {
+        reset();
+        addAlbums("A", 9);
+        Rig rig;
+        rig.set(simplaylist_config::kDisplayStyle, style);
+        const uint64_t id = addSticky(rig, 2, "n", false);
+        FakeWindow &window = rig.open();
+        const PanelAccess panel(*window.input);
+        const Rect open = panel.paperOf(id);
+        click(rig, window, {open.right() - 8, open.y + 8});
+        CHECK_EQ(lookIn(rig, id), "250x2 folded");
+        CHECK_EQ(panel.rowBox(panel.rowOfNote(id)).h, style == kDisplayStyleRows ? 28.0 : 22.0);
+        const Point middle = panel.paperOf(id).centre();
+        click(rig, window, middle, 0, 2);
+        CHECK(rig.noteWindows.forms.empty());                // the second click of that double-click
+        window.input->pressed(PanelPart::List, pointer(middle));
+        window.input->released(PanelPart::List, pointer({middle.x, middle.y + 90}));
+        rig.tell();
+        CHECK_EQ(lookIn(rig, id), "250x2 folded");
+        click(rig, window, middle);
+        CHECK_EQ(lookIn(rig, id), "250x2");
+        CHECK(panel.paperOf(id) == open);
+        CHECK_EQ(selected(0), "000000000");
+    }
+}
+
+TEST(a_note_over_a_track_takes_no_row_and_every_press_on_it) {
+    for (const DisplayStyle style : {kDisplayStyleList, kDisplayStyleRows}) {
+        reset();
+        addAlbums("A", 6);
+        Rig rig;
+        rig.set(simplaylist_config::kDisplayStyle, style);
+        const uint64_t id = addSticky(rig, 2, "sheet", true), tag = addSticky(rig, 2, "tag", true, {.collapsed = true});
+        FakeWindow &window = rig.open();
+        const PanelAccess panel(*window.input);
+        CHECK_EQ(rowsOf(window), "= 0 1 2 = 3 4 5");
+        CHECK_EQ(window.paint().notesOver.size(), size_t(2));
+        CHECK_EQ(panel.rowOfNote(id), -1);
+        const Rect track = panel.rowBox(panel.rows().rowForPlaylistIndex(2)), sheet = panel.paperOf(id), tab = panel.paperOf(tag);
+        CHECK_EQ(sheet.y, track.y + 2);
+        CHECK(sheet.right() == window.listSize().w - 52 && sheet.w == 250);
+        CHECK(tab.w == 26 && tab.y >= track.y && tab.bottom() <= track.bottom());
+
+        click(rig, window, {30, panel.rowBox(panel.rows().rowForPlaylistIndex(5)).centre().y - window.offset.y});
+        const std::string before = selected(0);
+        const Point body{sheet.x + 60, sheet.bottom() - 6};
+        said();
+        click(rig, window, body);
+        CHECK_EQ(selected(0), before);
+        click(rig, window, body, 0, 2);
+        CHECK(rig.noteWindows.forms.size() == 1 && rig.noteWindows.forms[0].words == "sheet");
+        rig.noteWindows.cancel();
+        CHECK(said().empty());                               // and nothing plays
+        menuAt(rig, window, PanelPart::List, body);
+        CHECK(!window.menu.host && itemOf(window.menuItems, (int)NoteCommand::Over)->checked);
+        const ToolTip tip = window.input->listToolTip(body);
+        CHECK(tip.text == "sheet" && tip.over == sheet);
+        drag(rig, window, {sheet.x + 4, sheet.bottom() - 4}, {sheet.x + 44, sheet.bottom() - 4});
+        CHECK_EQ(lookIn(rig, id), "210x2 over");
+        CHECK_EQ(panel.paperOf(id).right(), sheet.right());
+        click(rig, window, tab.centre());
+        CHECK_EQ(lookIn(rig, tag), "250x2 over");
+        CHECK_EQ(selected(0), before);
+        click(rig, window, {panel.paperOf(tag).x - 8, track.y + track.h / 2});
+        CHECK_EQ(selected(0), "001000");                  // beside it is the track
+
+        window.areas.clear();
+        window.resize({700, 400});
+        CHECK(!window.areas.empty());
+        CHECK_EQ(panel.paperOf(id).right(), window.listSize().w - 52);
+        rig.set(simplaylist_config::kDisplayStyle, kDisplayStyleGrid);
+        rig.settingsWritten();
+        CHECK(window.paint().notesOver.empty());
+        CHECK(window.input->listToolTip(body).text.empty());
+    }
+}
+
+TEST(a_note_over_a_track_is_scrolled_to) {
+    for (const DisplayStyle style : {kDisplayStyleList, kDisplayStyleRows}) {
+        reset();
+        addAlbums("A", 90);
+        Rig rig;
+        rig.set(simplaylist_config::kDisplayStyle, style);
+        const uint64_t last = addSticky(rig, 89, "last", true, {.lines = 8}), first = addSticky(rig, 3, "first", true), end = addSticky(rig, 90, "end", true);
+        FakeWindow &window = rig.open();
+        const PanelAccess panel(*window.input);
+        auto &controller = static_cast<PanelController &>(*window.input);
+        CHECK(panel.paperOf(last).bottom() <= window.document.h);   // it stays in the list
+        CHECK(panel.rowOfNote(end) >= 0);                    // where there is no track it has a row
+        const auto shows = [&](uint64_t id) {
+            const Rect paper = panel.paperOf(id), seen{window.offset.x, window.offset.y, window.listSize().w, window.listSize().h};
+            return !paper.empty() && paper == intersection(paper, seen);
+        };
+        CHECK(!shows(last));
+        controller.revealNote(last, refOf(0));
+        CHECK(shows(last) && !shows(first));
+        controller.revealNote(first, refOf(0));
+        CHECK(shows(first));
+        if (style == kDisplayStyleRows) continue;            // which has no sideways
+        for (const char *wide : {"Date", "Codec", "Bitrate", "Sample Rate"}) toggleColumn(rig, window, wide);
+        window.resize({300, 400});
+        window.offset.x = window.document.w - window.listSize().w;
+        window.input->scrolled(window.offset);
+        CHECK(window.offset.x > 0 && !shows(first));
+        controller.revealNote(first, refOf(0));
+        CHECK(shows(first));
+    }
+}
+
+TEST(a_panel_can_close_while_a_failed_resize_is_told) {
+    reset();
+    addAlbums("A", 6);
+    Rig rig;
+    const uint64_t id = addSticky(rig, 2, "n", false);
+    FakeWindow &window = rig.open();
+    const Rect paper = PanelAccess(*window.input).paperOf(id);
+    const Point corner{paper.right() - 4, paper.bottom() - 4};
+    refusesProperties() = true;
+    rig.noteWindows.whileOpen = [&] {
+        window.end();
+        window.input.reset();
+    };
+    window.input->pressed(PanelPart::List, pointer(corner));
+    window.input->dragged(PanelPart::List, pointer({corner.x - 50, corner.y}));
+    window.input->released(PanelPart::List, pointer({corner.x - 50, corner.y}));
+    refusesProperties() = false;
+    CHECK_EQ(rig.noteWindows.prompts.size(), size_t(1));
+    CHECK_EQ(lookIn(rig, id), "250x2");
+    rig.settle();
+}
+
+TEST(a_new_note_can_lie_over_its_track) {
+    reset();
+    addAlbums("A", 6);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    chooseIn(rig, window, at(window, 4), (int)TrackCommand::NoteOverTrack);
+    CHECK(rig.noteWindows.forms.size() == 1 && rig.noteWindows.forms[0].style == "sticky");
+    rig.noteWindows.save("new", "sticky");
+    CHECK_EQ(wordsIn(rig, 0), "4u:new/sticky");
+    CHECK_EQ(rowsOf(window), "= 0 1 2 = 3 4 5");
+    CHECK(window.paint().notesOver.size() == 1 && window.paint().notesOver[0].words == "new");
+}
+
+TEST(a_sticky_notes_menu_changes_its_look_and_place) {
+    reset();
+    addAlbums("A", 6);
+    Rig rig;
+    const uint64_t id = addSticky(rig, 3, "n", false, {5, 320, false});
+    FakeWindow &window = rig.open();
+    const PanelAccess panel(*window.input);
+    const auto choose = [&](NoteCommand command) {
+        const Rect paper = panel.paperOf(id);
+        chooseIn(rig, window, {paper.x + paper.w / 2, paper.centre().y}, (int)command);
+    };
+    choose(NoteCommand::Collapse);
+    CHECK_EQ(lookIn(rig, id), "320x5 folded");
+    choose(NoteCommand::UsualSize);
+    CHECK_EQ(lookIn(rig, id), "250x2 folded");
+    choose(NoteCommand::Over);
+    CHECK_EQ(lookIn(rig, id), "250x2 folded over");
+    CHECK_EQ(rowsOf(window), "= 0 1 2 = 3 4 5");
+    choose(NoteCommand::Collapse);
+    CHECK_EQ(lookIn(rig, id), "250x2 over");
+    choose(NoteCommand::MoveDown);
+    CHECK_EQ(wordsIn(rig, 0), "4u:n/sticky");
+    choose(NoteCommand::Over);
+    CHECK_EQ(lookIn(rig, id), "250x2");
+    CHECK_EQ(rowsOf(window), "= 0 1 2 = 3 n 4 5");
+    CHECK(rig.noteWindows.prompts.empty());
+}
+
+TEST(a_sticky_notes_corner_has_its_cursor) {
+    reset();
+    addAlbums("A", 90);
+    Rig rig;
+    const uint64_t id = addSticky(rig, 1, "n", false), over = addSticky(rig, 4, "o", true);
+    FakeWindow &window = rig.open();
+    const PanelAccess panel(*window.input);
+    const auto moveTo = [&](Point where) {
+        window.pointer = where;
+        window.input->hovered(PanelPart::List, where);
+        return window.cursor;
+    };
+    const Rect paper = panel.paperOf(id), sheet = panel.paperOf(over);
+    const Point corner{paper.right() - 4, paper.bottom() - 4};
+    CHECK(moveTo(paper.centre()) == Cursor::Arrow);
+    CHECK(moveTo(corner) == Cursor::ResizeBottomRight);
+    CHECK(window.input->cursorWanted(PanelPart::List, corner));
+    CHECK(moveTo(paper.centre()) == Cursor::Arrow);
+    CHECK(!window.input->cursorWanted(PanelPart::List, paper.centre()));
+    CHECK(moveTo({sheet.x + 4, sheet.bottom() - 4}) == Cursor::ResizeBottomLeft);
+    window.input->hovered(PanelPart::List, std::nullopt);
+    CHECK(window.cursor == Cursor::Arrow);
+    CHECK(moveTo(corner) == Cursor::ResizeBottomRight);
+    window.scroll(300);
+    CHECK(window.cursor == Cursor::Arrow);                   // it went from under the pointer
+    window.scroll(0);
+    CHECK(window.cursor == Cursor::ResizeBottomRight);
+    window.covered = true;
+    window.cursor = Cursor::Text;
+    CHECK(moveTo(corner) == Cursor::Text);                   // another view's
+    window.covered = false;
+    CHECK(moveTo(corner) == Cursor::ResizeBottomRight);
+    window.pointer = Point{corner.x + 60, corner.y};
+    drag(rig, window, corner, *window.pointer);
+    CHECK_EQ(lookIn(rig, id), "310x2");
+    CHECK(window.cursor == Cursor::ResizeBottomRight);
+    window.input->hovered(PanelPart::List, std::nullopt);
+    CHECK(window.cursor == Cursor::Arrow);
+}
+
+TEST(a_note_over_a_track_covers_its_links) {
+    reset();
+    browserLists();
+    Rig rig;
+    withBrowser(rig);
+    const uint64_t id = addSticky(rig, 2, "n", true, {.width = 1000});
+    FakeWindow &window = rig.open();
+    window.reachable = window.searchTakes = true;
+    const PanelAccess panel(*window.input);
+    const Point where = at(window, 2, kArtist);
+    CHECK(panel.paperOf(id).contains(where));
+    window.pointer = where;
+    window.input->hovered(PanelPart::List, where);
+    CHECK(window.cursor == Cursor::Arrow);
+    CHECK(rig.notes.store().remove(refOf(0), id) == NoteSave::Saved);
+    rig.panels.alive()[0]->notesChanged(refOf(0));
+    window.input->hovered(PanelPart::List, where);
+    CHECK(window.cursor == Cursor::Hand);
 }
 
 TEST(a_note_that_moves_out_of_view_is_followed) {
