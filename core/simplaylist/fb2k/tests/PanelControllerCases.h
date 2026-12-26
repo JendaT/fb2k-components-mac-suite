@@ -726,6 +726,23 @@ TEST(delete_removes_what_is_selected_and_its_undo_is_the_hosts) {
     CHECK(std::count(did.begin(), did.end(), std::string("undo point")) == 1);
 }
 
+TEST(a_removal_is_shown_at_once) {
+    reset();
+    addAlbums("A", 9);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    window.atOnce = 0;
+    Playlist &list = playlists()[0];
+    list.items.push_back(list.items[0]);
+    list.selected.push_back(false);
+    rig.tell();
+    CHECK_EQ(window.atOnce, 0);                               // an add waits for the next frame
+    click(rig, window, at(window, 1));
+    CHECK(type(rig, window, pressed(Key::Delete)));
+    rig.tell();
+    CHECK_EQ(window.atOnce, 1);
+}
+
 TEST(delete_takes_an_edit_that_still_waits_first) {
     for (const PanelCommand how : {PanelCommand::Remove, PanelCommand::Cut}) {
         reset();

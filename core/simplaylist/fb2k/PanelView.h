@@ -152,6 +152,8 @@ struct PanelView {
     virtual void setDocument(Size content, Point offset) = 0;
     virtual void redraw(PanelPart part) = 0;
     virtual void redraw(PanelPart part, const Rect& area) = 0;     // also of what is out of view, which the Mac may have drawn ahead. Windows draws the whole part anyway
+    // What change does to the list is shown without animation, and is on screen when this returns: not a frame later.
+    virtual void showAtOnce(const std::function<void()>& change) = 0;
     virtual void drawNow() = 0;                                    // what was asked for is on screen when this returns, also under an open menu
     virtual void lookChanged() = 0;                                // look() answers differently: every part is drawn anew
     virtual void focus(PanelPart part) = 0;                        // the find bar: its field, all of it selected

@@ -95,6 +95,7 @@ public:
     void setDocument(jl::Size content, jl::Point offset) override;
     void redraw(jl::simplaylist::PanelPart part) override;
     void redraw(jl::simplaylist::PanelPart part, const jl::Rect &area) override;
+    void showAtOnce(const std::function<void()> &change) override;
     void drawNow() override;
     void lookChanged() override;
     void focus(jl::simplaylist::PanelPart part) override;

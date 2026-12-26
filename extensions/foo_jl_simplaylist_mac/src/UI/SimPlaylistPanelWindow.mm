@@ -428,6 +428,14 @@ void PanelWindow::redraw(PanelPart part) {
 
 void PanelWindow::redraw(PanelPart part, const jl::Rect &area) { [viewOf(part) setNeedsDisplayInRect:jl::cg(area)]; }
 
+// The commit draws what was asked for meanwhile, when no other transaction is open.
+void PanelWindow::showAtOnce(const std::function<void()> &change) {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    change();
+    [CATransaction commit];
+}
+
 void PanelWindow::drawNow() {
     [m_root.window displayIfNeeded];
     [CATransaction flush];

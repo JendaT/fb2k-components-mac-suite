@@ -74,6 +74,7 @@ public:
     std::string tip;                        // the header's
     ToolTip pillTip;
     int resizes = 0, deepest = 0;
+    int atOnce = 0;                         // changes shown at once that did something
 
     int count(const std::string &what) const { return (int)std::count(did.begin(), did.end(), what); }
     // What it did since the last time, without the redraws.
@@ -192,6 +193,11 @@ public:
     void redraw(PanelPart part, const Rect &area) override {
         effect("redraw " + std::to_string((int)part));
         if (part == PanelPart::List) areas.push_back(area);
+    }
+    void showAtOnce(const std::function<void()>& change) override {
+        const size_t before = did.size();
+        change();
+        if (did.size() > before) atOnce++;
     }
     void drawNow() override { effect("draw now"); }
     void lookChanged() override { effect("look"); }

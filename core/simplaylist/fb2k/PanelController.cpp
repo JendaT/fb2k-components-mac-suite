@@ -53,6 +53,7 @@ struct NoWindow final : PanelView {
     void setDocument(Size, Point) override {}
     void redraw(PanelPart) override {}
     void redraw(PanelPart, const Rect &) override {}
+    void showAtOnce(const std::function<void()> &change) override { change(); }
     void drawNow() override {}
     void lookChanged() override {}
     void focus(PanelPart) override {}
@@ -536,7 +537,10 @@ void PanelController::changesCame(const PlaylistChangesPtr &changes, const Chang
             m_pinHeldAtPreview = false;
         }
     }
-    m_session->applyChanges(*changes, tracks);
+    const auto apply = [&] { m_session->applyChanges(*changes, tracks); };
+    // A removal, and so a Show in the Browser, which replaces its tracks
+    if (changes->removals > 0 || (!m_session->followsActive() && changes->boundRemovals > 0)) m_view->showAtOnce(apply);
+    else apply();
 
     const std::optional<PlaylistRef> &current = m_session->current();
     bool ours = false, moved = false, others = false;
