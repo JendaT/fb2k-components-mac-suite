@@ -38,6 +38,44 @@ TEST(trackingHoldsBackOnlyTheWaitingTimers) {
     CFRelease(idle);
 }
 
+// A dialog keeps the run loop turning inside whatever opened it. The main queue starts nothing while one of its own tasks runs.
+TEST(aTaskThatTurnsTheRunLoopHoldsBackTheNext) {
+    const auto x = newExecutor();
+    const auto turn = [] { for (int i = 0; i < 10; ++i) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false); };
+    int posted = 0, fire = 0, often = 0, wall = 0, wait = 0, postedInside = -1, timersInside = -1, waitInside = -1;
+    std::vector<TimerToken> timers;
+    const auto start = [&] {
+        posted = fire = often = wall = wait = 0;
+        timers.clear();
+        x->postMain([&] { ++posted; });
+        timers.push_back(x->after(1ms, [&] { ++fire; }));
+        timers.push_back(x->every(1ms, 0ms, [&] { ++often; }));
+        timers.push_back(x->atWall(newClock()->wall(), [&] { ++wall; }));
+        timers.push_back(x->after(1ms, [&] { ++wait; }, WhileTracking::Wait));
+    };
+    const auto dialog = [&] {
+        start();
+        turn();
+        postedInside = posted;
+        timersInside = fire + often + wall;
+        waitInside = wait;
+    };
+    x->postMain(dialog);
+    CHECK(pumpUntil([&] { return postedInside >= 0; }));
+    CHECK_EQ(postedInside, 0);
+    CHECK_EQ(timersInside, 0);
+    CHECK_EQ(waitInside, 1);                                       // the run loop's own
+    CHECK(pumpUntil([&] { return posted == 1 && fire == 1 && often > 0 && wall == 1; }));
+
+    // Opened by an event or a timer of the run loop, it holds back nothing.
+    const auto from = x->after(1ms, [&] {
+        start();
+        CHECK(pumpUntil([&] { return posted == 1 && fire == 1 && often > 0 && wall == 1; }));
+        ++postedInside;
+    }, WhileTracking::Wait);
+    CHECK(pumpUntil([&] { return postedInside == 1; }));
+}
+
 // Objects that a task autoreleases go with it, not whenever the worker thread is next idle.
 TEST(eachTaskHasAPool) {
     const auto x = newExecutor();

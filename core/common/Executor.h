@@ -31,7 +31,9 @@ enum class WhileTracking { Fire, Wait };                           // Wait: not 
 struct Executor {
     virtual ~Executor() = default;
     virtual bool onMain() const = 0;
-    virtual void postMain(Task t) = 0;                             // in order, never inline, also while a menu or modal window is open
+    // In order, never inline, also while a menu or modal window is open. On the Mac not if a main task opened it, from
+    // postMain or a timer without WhileTracking::Wait: other such tasks and timers then wait until that task returns.
+    virtual void postMain(Task t) = 0;
     virtual void post(Priority p, Task t) = 0;                     // any order
     virtual std::shared_ptr<Lane> makeLane(std::string name, Priority p, int width = 1) = 0;        // width: tasks at once
     [[nodiscard]] virtual TimerToken after(Millis delay, Task onMain, WhileTracking w = WhileTracking::Fire) = 0;                       // does not advance in sleep
