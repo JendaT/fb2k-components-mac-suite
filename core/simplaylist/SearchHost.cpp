@@ -97,9 +97,10 @@ struct SearchHost::State {
     int64_t nowMs() const { return std::chrono::duration_cast<Millis>(clock.awake()).count(); }
 
     // A call of a source's. On a throw the source is broken for the process, said once, and false comes back.
+    // So it does once foobar2000 quits: the services are let go of then.
     template <typename F>
     bool guarded(Provider &provider, const char *what, F &&call) {
-        if (provider.broken) return false;
+        if (provider.broken || quitting) return false;
         const auto say = [&](const std::string &how) {
             surroundings.say(provider.facts.name + " " + what + " threw" + how + "; hidden until foobar2000 restarts");
         };
@@ -1259,8 +1260,11 @@ void SearchHost::stopForQuit() {
         if (!impl || impl->closed) continue;
         impl->cancelShow();
         for (size_t i = 0; i < impl->tasks.size(); i++) impl->cancelTask(i);
+        impl->handles.assign(impl->handles.size(), {});
     }
     host.quitting = true;
+    // Other components' services, and this host stays until exit(). The sessions go by the places in the list.
+    for (Provider &p : host.providers) p.service.reset();
     host.surroundings.stopLocal();
 }
 

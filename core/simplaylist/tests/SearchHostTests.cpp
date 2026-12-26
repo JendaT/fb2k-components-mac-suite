@@ -339,6 +339,10 @@ void testNavigation() {
     expect({"Local resolve k", "page", "stopped"}, "the quit comes first");
     rig.wait(2000);
     expect({}, "and nothing is shown");
+    rig.around.sources.clear();
+    const std::weak_ptr<Source> source = local;
+    CHECK(source.use_count() == 1, "the source is let go of");
+    CHECK(rig.host.providers().size() == 1 && !rig.host.playsSingly(0), "and not asked again");
 }
 
 // The settings by their stored keys.
