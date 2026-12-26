@@ -119,18 +119,20 @@ void PanelTrackMenu::sortBy(const std::string &pattern, bool selectionOnly) {
     runGuarded("Sort playlist", [&] { m_host.commands.sortPattern(pattern, selectionOnly); });
 }
 
-// The commands look the playlist up only once it's answered: the active one can change while it's open.
+// The commands look the playlist up only once it's answered: the active one can change while it's open. The pattern is
+// kept for the next time also when the panel has gone by then.
 void PanelTrackMenu::askPattern(bool selectionOnly) {
     std::string last = text::decodeLikeNSString(simplaylist_config::getConfigString(simplaylist_config::kLastSortPattern, "")).value_or("");
     if (last.empty()) last = kSortPromptFirst;
     m_host.panel.askText({kSortPromptTitle, kSortPromptText, kSortPromptButton, kSortPromptCancel, std::move(last)},
-                         m_life.guard([this, selectionOnly](std::optional<std::string> answer) {
+                         [sort = m_life.guard([this, selectionOnly](const std::string &pattern) { sortBy(pattern, selectionOnly); })](
+                             std::optional<std::string> answer) mutable {
                              if (!answer) return;
                              const std::string pattern(text::trim(*answer));
                              if (pattern.empty()) return;
                              simplaylist_config::setConfigString(simplaylist_config::kLastSortPattern, pattern.c_str());
-                             sortBy(pattern, selectionOnly);
-                         }));
+                             sort(pattern);
+                         });
 }
 
 // In the background, with no window of the host's. It doesn't say how far it is.

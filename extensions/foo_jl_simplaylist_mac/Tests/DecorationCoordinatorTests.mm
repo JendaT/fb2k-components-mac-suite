@@ -138,21 +138,10 @@ jl_context_action command(const char *title, uint32_t id, bool enabled = true) {
     action.enabled = enabled;
     return action;
 }
-// What the providers offer, after a separator as in the track menu. An item's representedObject runs it.
-BOOL append(DecorationCoordinator *coordinator, NSMenu *menu, metadb_handle_list_cref tracks) {
-    const auto actions = coordinator.decorators->actions(tracks);
-    if (actions.empty()) return NO;
-    [menu addItem:[NSMenuItem separatorItem]];
-    for (const DecoratorAction &each : actions) {
-        const DecoratorAction action = each;  // the block copies this, not the list's
-        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@(action.title.c_str()) action:nil keyEquivalent:@""];
-        item.enabled = action.enabled;
-        item.representedObject = ^{ coordinator.decorators->run(action.provider, action.id); };
-        [menu addItem:item];
-    }
-    return YES;
-}
-void choose(NSMenuItem *item) { ((void (^)(void))item.representedObject)(); }
+// What the providers offer for these tracks. The track menu puts them in (PanelTrackMenu.h, SimPlaylistPanelTests).
+using Offered = std::vector<DecoratorAction>;
+Offered offered(DecorationCoordinator *coordinator, metadb_handle_list_cref tracks) { return coordinator.decorators->actions(tracks); }
+void choose(DecorationCoordinator *coordinator, const DecoratorAction &action) { coordinator.decorators->run(action.provider, action.id); }
 
 bool waitFor(const std::function<bool()> &done, std::chrono::duration<double> limit = kLong) {
     const auto end = std::chrono::steady_clock::now() + limit;
@@ -346,22 +335,18 @@ int main() {
             g_context = "a menu";
             Panel panel;
             panel.first->offers = panel.second->offers = {command("", 0), command("Off", 7, false)};
-            NSMenu *menu = [[NSMenu alloc] init];
-            CHECK(!append(panel.coordinator, menu, metadb_handle_list()), "nothing for no tracks");
-            CHECK(append(panel.coordinator, menu, panel.tracks({0})), "added");
-            CHECK(menu.numberOfItems == 3 && menu.itemArray[0].isSeparatorItem && [menu.itemArray[1].title isEqual:@"Off"] &&
-                      !menu.itemArray[1].enabled, "after a separator, those with a title");
+            CHECK(offered(panel.coordinator, metadb_handle_list()).empty(), "nothing for no tracks");
+            const Offered menu = offered(panel.coordinator, panel.tracks({0}));
+            CHECK(menu.size() == 2 && menu[0].title == "Off" && !menu[0].enabled, "those with a title");
         }
         {
             g_context = "titles";
             Panel panel;
             panel.first->offers = {command("bad\xFF", 1), command("\xEF\xBB\xBF", 2), command("\xED\xA0\x80", 3), command("\xC5\x98", 4)};
-            NSMenu *menu = [[NSMenu alloc] init];
-            CHECK(append(panel.coordinator, menu, panel.tracks({0})) && menu.numberOfItems == 2 &&
-                      [menu.itemArray[1].title isEqual:@"\u0158"], "one that isn't UTF-8, or has nothing to read, is left out");
+            const Offered menu = offered(panel.coordinator, panel.tracks({0}));
+            CHECK(menu.size() == 1 && menu[0].title == "\xC5\x98", "one that isn't UTF-8, or has nothing to read, is left out");
             panel.first->offers.pop_back();
-            CHECK(!append(panel.coordinator, menu, panel.tracks({0})) && menu.numberOfItems == 2,
-                  "with none left there is no separator");
+            CHECK(offered(panel.coordinator, panel.tracks({0})).empty(), "with none left there is nothing");
         }
         {
             g_context = "a command";
@@ -369,18 +354,14 @@ int main() {
             using Throws = Provider::Throws;
             panel.first->offers = {command("One", 1)};
             panel.second->offers = {command("Two", 4000000000u), command("Three", 3)};
-            const auto open = [&](std::vector<size_t> places) {
-                NSMenu *menu = [[NSMenu alloc] init];
-                append(panel.coordinator, menu, panel.tracks(places));
-                return menu;
-            };
-            NSMenu *menu = open({0, 2});
-            CHECK(menu.numberOfItems == 4 && menu.itemArray[1].enabled, "each provider's");
+            const auto open = [&](std::vector<size_t> places) { return offered(panel.coordinator, panel.tracks(places)); };
+            Offered menu = open({0, 2});
+            CHECK(menu.size() == 3 && menu[0].enabled, "each provider's");
             CHECK_EQ(panel.holders(2), 1, "the tracks are kept for it");
-            choose(menu.itemArray[2]);
+            choose(panel.coordinator, menu[1]);
             CHECK(panel.first->ran.empty() && panel.second->ran == Lines{"4000000000 on t0 t2"}, "its own provider, id and tracks");
             CHECK_EQ(panel.holders(2), 0, "and let go");
-            choose(menu.itemArray[1]);
+            choose(panel.coordinator, menu[0]);
             CHECK(panel.first->ran == Lines{"1 on"}, "one command a menu");
             open({1});
             CHECK_EQ(panel.holders(1), 1, "a menu nobody chose from keeps them");
@@ -392,20 +373,20 @@ int main() {
 
             menu = open({0});
             panel.second->menu = Throws::Reason;
-            choose(menu.itemArray[2]);
+            choose(panel.coordinator, menu[1]);
             CHECK_EQ(panel.holders(0), 0, "let go though it threw");
             panel.second->menu = Throws::Something;
-            choose(menu.itemArray[2]);
+            choose(panel.coordinator, menu[1]);
             CHECK((said() == Lines{"[SimPlaylist] decorator provider threw in execute_context_action(): why",
                                    "[SimPlaylist] decorator provider threw in execute_context_action()"}), "said");
-            CHECK_EQ(open({0}).numberOfItems, 2, "without what one offered before it threw");
+            CHECK_EQ(open({0}).size(), 1, "without what one offered before it threw");
             panel.second->menu = Throws::Reason;
-            CHECK_EQ(open({0}).numberOfItems, 2, "either way");
+            CHECK_EQ(open({0}).size(), 1, "either way");
             CHECK((said() == Lines{"[SimPlaylist] decorator provider threw in context_actions()",
                                    "[SimPlaylist] decorator provider 1 threw in context_actions(): why"}), "said, with its number if it has a reason");
             menu = open({0});
             [panel.coordinator shutdown];
-            choose(menu.itemArray[1]);
+            choose(panel.coordinator, menu[0]);
             CHECK_EQ(panel.first->ran.size(), 1, "none after the shutdown");
         }
         {

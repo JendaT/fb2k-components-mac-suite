@@ -178,7 +178,8 @@ struct Rig final : TrackMenuPort {
     bool linksLive() override { return false; }
     std::optional<search::TrackSource> sourceOf(const std::string &, uint32_t, const std::vector<SourceRelations::Relation> &) override { return std::nullopt; }
     void navigate(BrowserLinks::Navigation) override { log.push_back("navigate"); }
-    bool browserVisible() override { return false; }
+    bool browserSeen = false;
+    bool browserVisible() override { return browserSeen; }
     std::optional<std::vector<MenuItem>> styles() override { return std::vector<MenuItem>{{.id = 0x300, .title = "Style"}}; }
     RowDecorators *decorators() override { return offered.get(); }
     std::function<void(std::optional<std::string>)> answer;
@@ -230,6 +231,20 @@ TEST(theAnswerOfThePrompt) {
     rig.menu.reset();                                              // the panel went while it was open
     rig.answer("%title%");
     CHECK_EQ(rig.lists->calls.size(), 2);
+    CHECK_EQ(host().store->strings["foo_simplaylist_mac.last_sort_pattern"], "%title%");   // kept for the next panel all the same
+}
+
+TEST(showInBrowser) {
+    Rig rig;
+    const std::string item = "Show in Browser";
+    rig.browserSeen = true;
+    CHECK(titles(rig.opened(1)).find(item) == std::string::npos);  // Browsing is off
+    rig.lists->browsing = true;
+    CHECK(titles(rig.opened(1)).starts_with(item));
+    rig.browserSeen = false;
+    CHECK(titles(rig.opened(1)).find(item) == std::string::npos);  // it would land out of sight
+    rig.menu->choose(static_cast<int>(TrackCommand::ShowInBrowser));
+    CHECK((rig.log == Lines{"show"}));
 }
 
 TEST(reload) {
@@ -284,4 +299,10 @@ TEST(focusPlayingNowInABoundPanel) {
     rig.menu->choose(static_cast<int>(TrackCommand::FocusPlayingNow));
     CHECK((rig.log == Lines{"focus 0:1", "select 0 1 0 0"}));
     CHECK_EQ(rig.viewport.centered, before + 1);
+
+    rig.log.clear();
+    rig.target.ref = PlaylistRef::fromGuid(FakePlaylists::lists[1].guid);   // it is to show the other one, and hasn't opened it yet
+    CHECK(!rig.opened(1).back().enabled);
+    rig.menu->choose(static_cast<int>(TrackCommand::FocusPlayingNow));
+    CHECK(rig.log.empty());
 }

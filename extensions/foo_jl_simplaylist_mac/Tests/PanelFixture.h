@@ -156,6 +156,7 @@ NSImage *simplaylist::art::imageOf(const ArtPicturePtr &picture) {
 
 namespace panel_fixture {
 inline bool g_decorators = false;
+inline RowDecorators *g_rowDecorators = nullptr;     // what the track menu asks; a suite makes its own
 inline void (^g_decorationsChanged)(void) = nil;
 struct Asks final : DecorationAsks {
     void prepareTracks(const std::vector<IndexRange> &places, size_t playlist) override {
@@ -180,7 +181,7 @@ struct Asks final : DecorationAsks {
     panel_fixture::g_decorationsChanged = [handler copy];
     return [[self alloc] init];
 }
-- (simplaylist::RowDecorators *)decorators { return nullptr; }
+- (simplaylist::RowDecorators *)decorators { return panel_fixture::g_rowDecorators; }
 - (DecorationStore *)store {
     static DecorationStore *store = [[DecorationStore alloc] init];
     return store;

@@ -37,9 +37,12 @@
 
 #import "PanelFixture.h"
 #import "../src/Core/ColumnDefinition.h"
+#include "../src/Integration/HostServices.h"
 #include "../src/Integration/PlaylistKindsService.h"
 #include "simplaylist/PlaylistChangeFlush.h"
+#include "simplaylist/fb2k/RowDecorators.h"
 #include "simplaylist/fb2k/TrackLinks.h"
+#import "../src/UI/SimPlaylistContextMenu.h"
 #import "../src/UI/SimPlaylistController+Binding.h"
 #import "../src/UI/SimPlaylistController+Find.h"
 #import "../src/UI/SimPlaylistController+Links.h"
@@ -421,11 +424,13 @@ static NSMenu *trackMenu(const Panel &p, NSRange tracks) {
 // What "Sort by..." is answered with, and what it showed.
 static NSString *g_typed;
 static std::string g_prompt;
+static void (^g_onPrompt)(void);  // while it is open
 static NSModalResponse answerPrompt(NSAlert *alert, SEL) {
     NSTextField *field = (NSTextField *)alert.accessoryView;
     g_prompt = std::string(alert.messageText.UTF8String) + " | " + alert.informativeText.UTF8String + " |";
     for (NSButton *button in alert.buttons) g_prompt += std::string(" ") + button.title.UTF8String;
     g_prompt += std::string(" | ") + field.stringValue.UTF8String;
+    if (g_onPrompt) g_onPrompt();
     if (!g_typed) return NSAlertSecondButtonReturn;
     field.stringValue = g_typed;
     return NSAlertFirstButtonReturn;
@@ -467,6 +472,88 @@ static void testMenuSort() {
     g_typed = nil;
     sort(1, @"Sort by...");
     CHECK(g_prompt.ends_with(" | %codec%"), "it is there the next time");
+}
+
+static void testMenuPromptOutlived() {
+    method_setImplementation(class_getInstanceMethod([NSAlert class], @selector(runModal)), (IMP)answerPrompt);
+    addPlaylist("A", 4);
+    Panel p;
+    g_typed = @"%date%";
+    SimPlaylistContextMenu *menu = p.part<SimPlaylistContextMenu>("_contextMenu");
+    g_onPrompt = ^{ [menu detach]; };
+    choose(itemNamed(itemNamed(trackMenu(p, NSMakeRange(1, 1)), @"Sort").submenu, @"Sort by..."));
+    g_onPrompt = nil;
+    EXPECT_HOST("nothing is sorted once the panel went", {});
+    CHECK_STR(state().config[kPrefix + "last_sort_pattern"], "%date%", "what was typed is kept for the next time");
+}
+
+// A provider of the test's own, asked for its commands alone.
+struct MenuDecorator final : jl_row_decorator_provider {
+    std::vector<jl_context_action> offers;
+    void offer(const char *title, uint32_t id, bool enabled) {
+        jl_context_action action;
+        action.title = title;
+        action.action_id = id;
+        action.enabled = enabled;
+        offers.push_back(action);
+    }
+    void decorate(metadb_handle_list_cref, pfc::list_t<jl_row_decoration> &) override {}
+    bool decorate_group(const jl_group_key &, metadb_handle_list_cref, jl_group_decoration &) override { return false; }
+    void context_actions(metadb_handle_list_cref tracks, pfc::list_t<jl_context_action> &out) override {
+        note("commands for" + fake_host::pathsOf(tracks));
+        for (const jl_context_action &one : offers) out.add_item(one);
+    }
+    void execute_context_action(uint32_t id, metadb_handle_list_cref tracks) override {
+        note("command " + std::to_string(id) + " on" + fake_host::pathsOf(tracks));
+    }
+    void register_invalidate_callback(jl_decoration_invalidate_callback *) override {}
+    void unregister_invalidate_callback(jl_decoration_invalidate_callback *) override {}
+};
+struct NoAnswers final : simplaylist::DecorationAnswers {
+    size_t entryCount() const override { return 0; }
+    bool hasEntry(uintptr_t) const override { return false; }
+    std::optional<uintptr_t> handle(int64_t) const override { return std::nullopt; }
+    void bind(int64_t, uintptr_t) override {}
+    void set(uintptr_t, const jl::simplaylist::RowDecorationData &) override {}
+    bool isGroupResolved(int64_t) const override { return false; }
+    void setGroup(int64_t, const std::optional<jl::simplaylist::GroupDecorationData> &) override {}
+    void clearBindings() override {}
+    void clearGroups() override {}
+    void invalidate(const uintptr_t *, size_t) override {}
+    void invalidateAll() override {}
+};
+
+static void testMenuDecorators() {
+    const auto provider = std::make_shared<MenuDecorator>();
+    fake_host::services<jl_row_decorator_provider> = {provider};
+    NoAnswers answers;
+    const auto decorators = simplaylist::RowDecorators::make({simplaylist::hostExecutor(), simplaylist::hostQuitGate(), answers, [] {}});
+    g_decorators = true;
+    g_rowDecorators = decorators.get();
+    fake_host::trackMenu = {{"Properties", 7, 0, {}}};
+    addPlaylist("A", 4);
+    Panel p;
+    const auto lastOf = [](NSMenu *menu, size_t count) {
+        Lines lines = linesOf(menu);
+        lines.erase(lines.begin(), lines.end() - std::min<ptrdiff_t>((ptrdiff_t)lines.size(), (ptrdiff_t)count));
+        return lines;
+    };
+    g_log.clear();
+    NSMenu *menu = trackMenu(p, NSMakeRange(1, 2));
+    EXPECT("asked with the menu's tracks", {"commands for /music/A/1 /music/A/2"});
+    g_log = lastOf(menu, 5);
+    EXPECT("none offers any: no separator of theirs", {"Display Style", "-", "Properties", "-", "Focus Playing Now (off)"});
+    provider->offer("Correct", 4000000000u, true);
+    provider->offer("Skip", 6, false);
+    menu = trackMenu(p, NSMakeRange(1, 2));
+    g_log = lastOf(menu, 8);
+    EXPECT("after the host's commands and a separator",
+           {"Display Style", "-", "Properties", "-", "Correct", "Skip (off)", "-", "Focus Playing Now (off)"});
+    choose(itemNamed(menu, @"Correct"));
+    EXPECT("run by its provider on the menu's tracks", {"command 4000000000 on /music/A/1 /music/A/2"});
+    choose(itemNamed(menu, @"Properties"));
+    EXPECT_HOST("the host's stay the host's", {"track menu command 7"});
+    g_rowDecorators = nullptr;
 }
 
 static void testMenuActions() {
@@ -902,6 +989,8 @@ int main(int argc, char **argv) {
                      {"menus", testMenus},
                      {"menu sort", testMenuSort},
                      {"menu actions", testMenuActions},
+                     {"menu prompt outlived", testMenuPromptOutlived},
+                     {"menu decorators", testMenuDecorators},
                      {"tag field", testTagField},
                      {"find", testFind},
                      {"links", testLinks},
