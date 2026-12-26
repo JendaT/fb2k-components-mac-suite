@@ -63,6 +63,7 @@ struct FakePlaylists : playlist_manager_v5 {
     struct List {
         GUID guid{};
         std::vector<metadb_handle_ptr> items;
+        std::vector<size_t> selected;
     };
     inline static std::vector<List> lists;
     inline static size_t active = 0;
@@ -79,7 +80,9 @@ struct FakePlaylists : playlist_manager_v5 {
     t_size playlist_get_item_count(t_size list) override { return list < lists.size() ? lists[list].items.size() : 0; }
     void playlist_enum_items(t_size list, enum_items_callback &item, const bit_array &mask) override {
         for (size_t i = 0; i < playlist_get_item_count(list); i++) {
-            if (mask.get(i) && !item.on_item(i, lists[list].items[i], false)) return;
+            const std::vector<size_t> &selected = lists[list].selected;
+            const bool on = std::find(selected.begin(), selected.end(), i) != selected.end();
+            if (mask.get(i) && !item.on_item(i, lists[list].items[i], on)) return;
         }
     }
     GUID playlist_get_guid(size_t list) override { return lists.at(list).guid; }
