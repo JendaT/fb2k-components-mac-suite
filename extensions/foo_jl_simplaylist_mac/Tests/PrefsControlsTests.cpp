@@ -42,6 +42,7 @@ const Expected kExpected[] = {
     {"inline_album_spacing", simplaylist_config::kDefaultInlineAlbumSpacing, Kind::Popup, Notify::Settings},
     {"glass_background", simplaylist_config::kDefaultGlassBackground, Kind::Checkbox, Notify::Settings},
     {"now_playing_shading", simplaylist_config::kDefaultNowPlayingShading, Kind::Checkbox, Notify::Redraw},
+    {"selection_color_mode", simplaylist_config::kDefaultSelectionColorMode, Kind::Popup, Notify::Redraw},
     {"dim_parentheses", simplaylist_config::kDefaultDimParentheses, Kind::Checkbox, Notify::Redraw},
     {"show_group_duration", simplaylist_config::kDefaultShowGroupDuration, Kind::Checkbox, Notify::Redraw},
     {"debug_rendering", simplaylist_config::kDefaultDebugRendering, Kind::Checkbox, Notify::Redraw},
@@ -67,7 +68,8 @@ const Expected kExpected[] = {
 int main() {
     g_context = "the rows";
     CHECK_EQ(kPrefsControlCount, std::size(kExpected), "one row per frozen key");
-    CHECK_EQ(kPrefsControlCount, 24, "24 controls: 22 from the design's list, album_art_size (N14) and album_colors (P13 S1)");
+    CHECK_EQ(kPrefsControlCount, 25,
+             "25 controls: 22 from the design's list, album_art_size (N14), album_colors (P13 S1) and selection_color_mode");
 
     std::set<std::string> ids;
     std::set<std::string> keys;

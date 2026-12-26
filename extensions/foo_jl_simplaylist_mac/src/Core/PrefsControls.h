@@ -17,6 +17,7 @@
 //  album_art_size is the one control with two keys: saveAlbumArtSize also writes group_column_width when the art column's
 //  fit changes it.
 //
+//  The selection color's well (selection_color) isn't a row: the pop-up selection_color_mode above it is.
 //  The group presets (group_presets, the pattern fields), the library sort pattern and the Layout Lines playlist aren't
 //  rows: no single control stores them.
 //
@@ -62,6 +63,8 @@ inline constexpr PrefsControl kPrefsControls[] = {
      PrefsControl::Kind::Checkbox, PrefsControl::Notify::Settings},
     {"now_playing_shading", "now_playing_shading", simplaylist_config::kDefaultNowPlayingShading,
      PrefsControl::Kind::Checkbox, PrefsControl::Notify::Redraw},
+    {"selection_color_mode", "selection_color_mode", simplaylist_config::kDefaultSelectionColorMode,
+     PrefsControl::Kind::Popup, PrefsControl::Notify::Redraw},
     {"dim_parentheses", "dim_parentheses", simplaylist_config::kDefaultDimParentheses, PrefsControl::Kind::Checkbox,
      PrefsControl::Notify::Redraw},
     {"show_group_duration", "show_group_duration", simplaylist_config::kDefaultShowGroupDuration,

@@ -175,6 +175,7 @@ int main() {
     CHECK_EQ(std::size(kGroupHeaderSpacingItems), 3, "group header spacing: 0-2");
     CHECK_EQ(std::size(kAlbumSpacingItems), 4, "album spacing: 0-2 rows and Inset");
     CHECK_EQ(std::size(kAccentItems), 2, "accent: 0 none, 1 tinted");
+    CHECK_EQ(std::size(kSelectionColorItems), 2, "selection color: 0 system accent, 1 custom");
     CHECK_EQ(std::size(kQueueColumnItems), 2, "queue column: 0 brackets, 1 accent color");
     CHECK_EQ(std::size(kFinderOpenItems), 3, "open from Finder: 0 replace, 1 append, 2 named");
 

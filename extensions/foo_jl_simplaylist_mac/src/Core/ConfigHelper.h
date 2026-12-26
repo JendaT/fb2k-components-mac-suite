@@ -91,6 +91,11 @@ static const char* const kColumnHeaderSize = "column_header_size";
 // Column header accent color: 0 = none, 1 = tinted
 static const char* const kHeaderAccentColor = "header_accent_color";
 
+// Selection highlight color: 0 = system accent, 1 = custom (kSelectionColor)
+static const char* const kSelectionColorMode = "selection_color_mode";
+// Custom selection color as 0xAARRGGBB, Display P3 (shared/ThemeColor.h)
+static const char* const kSelectionColor = "selection_color";
+
 // Glass (transparent) background - allows content behind to show through
 static const char* const kGlassBackground = "glass_background";
 

@@ -29,6 +29,8 @@
 #import "ViewFixtures.h"
 #import "TestHarness.h"
 #import "../src/UI/SimPlaylistView+Styles.h"
+#import "../src/UI/SimPlaylistView+ListParts.h"
+#import "../../../shared/ThemeColor.h"
 #import "../src/Core/DecorationStore.h"
 
 #include <algorithm>
@@ -134,6 +136,37 @@ void testGroupColumnSelectionAndPlaying() {
         CHECK(sameRGB(playing, tint, 2) && std::abs(playing.a - tint.a) <= 2,
               "the playing track's content area carries the yellow tint");
         CHECK(sameRGB(bitmap.at(2, trackMidY(4)), background, 1), "and its group column doesn't");
+    }
+}
+
+// A custom selection color: the selected row's fill is the color as picked, its text black on a light color and white on a
+// dark one, and going back to the system's color draws the bytes from before.
+void testCustomSelectionColor() {
+    struct Case {
+        long argb;
+        RGBA text;
+        const char *name;
+    };
+    const Case cases[] = {{0xFFE0A526, {0, 0, 0, 255}, "amber"}, {0xFF203060, {255, 255, 255, 255}, "navy"}};
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        HostedView host = hostedView(kVisible);
+        [host.view applyDisplayLayout:groupedLayout(40, 8)];
+        [host.view applySelection:[NSIndexSet indexSetWithIndex:2]];
+        const Bitmap before = drawSlice(host.view, kSlice, appearance);
+        for (const Case &c : cases) {
+            g_context = std::string("custom selection, ") + c.name + ", " + appearanceLabel(appearance);
+            simplaylist::SimPlaylistSettings custom = settings();
+            custom.customSelectionColor = c.argb;
+            [host.view applySettings:custom];
+            const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+            const RGBA fill = resolved(JLColorFromARGB((uint32_t)c.argb), appearance);
+            CHECK(sameRGB(bitmap.at(kEmptyX, trackMidY(2)), fill, 2), "the fill is the color as picked");
+            CHECK(sameRGB(resolved([host.view selectionTextColor], appearance), c.text, 0), "the text contrasts with it");
+            CHECK(sameRGB(bitmap.at(kEmptyX, trackMidY(5)), before.at(kEmptyX, trackMidY(5)), 0), "other rows unchanged");
+        }
+        g_context = std::string("custom selection off again, ") + appearanceLabel(appearance);
+        [host.view applySettings:settings()];
+        CHECK(drawSlice(host.view, kSlice, appearance).bytes == before.bytes, "the bytes from before");
     }
 }
 
@@ -670,6 +703,7 @@ int main() {
     @autoreleasepool {
         startAppKitWithNoWindow();
         testGroupColumnSelectionAndPlaying();
+        testCustomSelectionColor();
         testEcho();
         testHeaderStyles();
         testEmptyPlaylistNoFill();

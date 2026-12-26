@@ -81,6 +81,10 @@ SimPlaylistSettings loadSettings() {
     s.queueStyle = getConfigInt(kQueueDisplayStyle, kDefaultQueueDisplayStyle);
     s.headerBarSize = getConfigInt(kColumnHeaderSize, kDefaultColumnHeaderSize);
     s.accentMode = getConfigInt(kHeaderAccentColor, kDefaultHeaderAccentColor);
+    if (getConfigInt(kSelectionColorMode, kDefaultSelectionColorMode) == 1) {
+        // Always opaque: the text color is chosen against this color alone.
+        s.customSelectionColor = (long)((uint32_t)getConfigInt(kSelectionColor, kDefaultSelectionColor) | 0xFF000000u);
+    }
     s.nowPlayingShading = getConfigBool(kNowPlayingShading, kDefaultNowPlayingShading);
     s.dimParentheses = getConfigBool(kDimParentheses, kDefaultDimParentheses);
     s.showGroupDuration = getConfigBool(kShowGroupDuration, kDefaultShowGroupDuration);

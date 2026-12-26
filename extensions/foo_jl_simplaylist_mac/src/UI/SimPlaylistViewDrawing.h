@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <algorithm>
+#include <cmath>
 
 namespace simplaylist::drawing {
 
@@ -68,6 +69,21 @@ inline NSColor *selectionFill(NSWindow *window) {
     // Keep the user's accent and the system foreground pair. A little graphite
     // subdues saturated accents without letting album colors bleed through.
     return fb2k_ui::blendColors(fb2k_ui::selectedBackgroundColor(), NSColor.blackColor, 0.13);
+}
+
+// Black or white, whichever has more WCAG contrast against a custom selection color: white text on a light one
+// (yellow, say) would be unreadable.
+inline NSColor *contrastingText(NSColor *background) {
+    NSColor *c = [background colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    if (!c) return NSColor.whiteColor;
+    const auto linear = [](CGFloat v) {
+        v = std::clamp(v, (CGFloat)0, (CGFloat)1);
+        return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+    };
+    const CGFloat luminance = 0.2126 * linear(c.redComponent) + 0.7152 * linear(c.greenComponent) +
+                              0.0722 * linear(c.blueComponent);
+    // Black and white give equal contrast at luminance ~0.179.
+    return luminance > 0.179 ? NSColor.blackColor : NSColor.whiteColor;
 }
 
 // A clipped rounded rectangle gives square joins within a selection. Compute the

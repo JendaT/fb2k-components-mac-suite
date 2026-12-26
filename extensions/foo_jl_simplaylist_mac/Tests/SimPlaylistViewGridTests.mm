@@ -40,6 +40,7 @@
 #import "../src/UI/SimPlaylistView+ListParts.h"
 #import "../src/Core/DecorationStore.h"
 #import "../../../shared/UIStyles.h"
+#import "../../../shared/ThemeColor.h"
 #include "../src/Core/DisplayStyle.h"
 #include "../src/Core/GridLayout.h"
 #include "../src/Core/PlaylistViewportSession.h"
@@ -512,6 +513,13 @@ void testSelectionRing() {
         const NSRect none = rectOf(grid.coverRect(0));
         CHECK_EQ(inkCount(bitmap, NSMinX(none) - 6, NSMinY(none), NSMinX(none), NSMaxY(none), background, 2), 0,
                  "no ring round a group with nothing selected");
+
+        simplaylist::SimPlaylistSettings custom = gridSettings();
+        custom.customSelectionColor = 0xFF203060;
+        [host.view applySettings:custom];
+        CHECK(sameRGB(drawSlice(host.view, host.view.bounds, appearance).at(NSMinX(whole) - 4.5, NSMidY(whole)),
+                      resolved(JLColorFromARGB(0xFF203060), appearance), 2),
+              "the ring in the custom selection color");
     }
 }
 

@@ -30,6 +30,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)drawSparseRow:(NSInteger)row inRect:(NSRect)rect;
 - (void)drawDropIndicatorAtRow:(NSInteger)row;
 - (void)drawFocusRingForRect:(NSRect)rect;
+// A selected row's fill and text: the custom selection color as picked, with black or white text, or else the system's.
+// Both are the system's inactive pair in a window that isn't key.
+- (NSColor *)selectionFillColor;
+- (NSColor *)selectionTextColor;
+// The custom selection color for a ring or outline, else the given system color.
+- (NSColor *)customSelectionColorOr:(NSColor *)systemColor;
 - (void)drawAlbumArtPlaceholderInRect:(NSRect)rect;
 // The group's header text, then its duration if shown and its decoration badge, in titleAttrs' font and paragraph
 // style.
