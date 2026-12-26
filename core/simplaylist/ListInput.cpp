@@ -60,6 +60,13 @@ int64_t clickedIndex(const ListHost &host, Point at) {
     return tracks && tracks->begin < tracks->end ? (int64_t)tracks->begin : -1;
 }
 
+std::optional<int64_t> notePressed(const ListHost &host, Point at) {
+    const int64_t note = host.rows().noteIndexForRow(host.rowAt(at));
+    if (note < 0) return {};
+    if (!inGroupColumn(host, at)) return note;
+    return host.rows().isNoteInsideGroup(note) ? std::nullopt : std::optional(kBetweenAlbums);
+}
+
 void selectIndex(SelectionHost &host, int64_t index, bool extend) {
     host.changeSelection([&](SelectionModel &selection) { selection.select(index, extend); });
     changed(host);

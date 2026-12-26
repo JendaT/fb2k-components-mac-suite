@@ -19,6 +19,7 @@
 #include "simplaylist/KnobWatch.h"
 #include "simplaylist/LinkSession.h"
 #include "simplaylist/ListInput.h"
+#include "simplaylist/NoteLook.h"
 #include "simplaylist/PanelColumns.h"
 #include "simplaylist/PanelCommands.h"
 #include "simplaylist/PanelCovers.h"
@@ -146,6 +147,11 @@ public:
     bool showsBrowserOnScreen() const override;
     void previewLook(const PreviewLook &look) override;
     void endLook(bool keep) override;
+    void notesChanged(const PlaylistRef &playlist) override;
+
+    // For a note's dialog that ends, while the panel is there: nothing if it shows another playlist, or no header known.
+    void revealNote(uint64_t id, const PlaylistRef &playlist);
+    HasHeader headersIn(const PlaylistRef &playlist);   // good until the panel's next call
 
 private:
     friend class PanelAccess;
@@ -160,7 +166,7 @@ private:
     class Source;
 
     // PanelSidePort
-    void setLayout(const DisplayLayout &layout) override;
+    void setLayout(const DisplayLayout &layout) override { setLayout(layout, readNotes()); }
     size_t groupCount() override { return m_rows.groupStarts().size(); }
     IndexRange detectedGroups() override { return m_rows.detectedGroups; }
     void setDurations(const std::optional<SharedList<double>> &seconds) override;
@@ -173,6 +179,7 @@ private:
     void tracksMayHaveChanged() override;
     void closeTagEdit() override { endTagEdit(false); }
     void setPlaylist(const std::optional<PlaylistRef> &ref) override;
+    void refreshNotes() override;
     void rowsGroupsChanged() override;
     void rowsReplaced() override;
     void rowsMayHaveMoved() override;
@@ -345,7 +352,7 @@ private:
     metadb_handle_list tracksAt(const IndexSet &indices) const;
     metadb_handle_ptr trackAt(int64_t index) const;
     void leaveForInput();
-    PanelMenu trackMenu(metadb_handle_list_cref tracks, const metadb_handle_ptr &clicked);
+    PanelMenu trackMenu(metadb_handle_list_cref tracks, int64_t clicked);
     PanelMenu columnMenu(int column);
     PanelDragContent dragContent(const IndexSet &indices, const std::optional<DragCapture> &capture) const;   // no capture: they couldn't be read
     PanelDragContent takeForDrag(const IndexSet &indices);   // kept as well, for a drop in this process
@@ -367,6 +374,21 @@ private:
     void goToLink(const BrowserLinks::Link &link);
     metadb_handle_ptr linkTrack(int64_t index) const;
     BrowserLinks::LinkKind headingLink(IndexRange tracks) const;
+
+    // Notes
+    static constexpr uint64_t kNoNote = 0;   // no note has this id
+    struct NotePlace;
+    std::vector<ShownNote> readNotes() const;
+    bool showsNotes() const;
+    void setLayout(const DisplayLayout &layout, std::vector<ShownNote> notes);
+    void setNotes(std::vector<ShownNote> notes);
+    void placeNotes();
+    int64_t rowOfNote(uint64_t id) const;    // -1: it isn't shown
+    std::optional<uint64_t> noteAt(Point inDocument) const;   // whose press it is: kNoNote for nobody's, none for a track's or an album's
+    void editNote(uint64_t id);
+    void showNoteMenu(uint64_t id, Point at);
+    std::shared_ptr<NotePlace> notePlace(int64_t index, std::optional<std::vector<MenuItem>> &items);   // for Add Note on this track
+    bool addNote(int id, const std::shared_ptr<NotePlace> &place);
 
     // Tag editing
     struct TagCheck;
@@ -433,6 +455,7 @@ private:
     SelectionModel m_selection{m_rows};
     bool m_anySelected = false;   // as the window was told last
     std::vector<std::string> m_headings;
+    std::vector<ShownNote> m_notes;       // Grid's too, which doesn't show them
     std::optional<SharedList<double>> m_durations;
     uint64_t m_generation = 0;
     int64_t m_playing = -1, m_echo = -1;
@@ -444,6 +467,7 @@ private:
     bool m_dragging = false;
     std::optional<bool> m_takesCopies;   // of the drag that is over it
     std::optional<Point> m_pressed;      // in the view: a correction or the wheel moves the rows under a mouse that hasn't moved
+    std::optional<uint64_t> m_notePress;  // as noteAt says; it selects, drags and plays nothing
     bool m_focusRingHidden = false;
 
     // Each with the panel, from opened() on

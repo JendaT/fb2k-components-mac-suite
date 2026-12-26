@@ -71,11 +71,14 @@ void PanelSide::showing(const std::optional<PlaylistRef> &ref, bool switching) {
     panel.findShows();
     if (!m_host->session.followsActive()) panel.boundShows(ref);
     panel.setPlaylist(ref);
+    // The empty list was pushed while the playlist left was still the panel's, with its notes.
+    if (!ref) panel.refreshNotes();
 }
 
 // An edit the session can't build on lands here, not in editFinished: an undo in a grouped list, which puts back the
 // selection of its point. So a bound panel that has the focus sets its tracks again here too.
 void PanelSide::landed() {
+    m_host->panel.refreshNotes();   // a reorder can keep every group, and then no rows were pushed
     SPL_BEGIN(sel_sync);
     readSelection();
     SPL_END(sel_sync);
@@ -108,6 +111,7 @@ void PanelSide::editFinished() {
     PanelSidePort &panel = m_host->panel;
     panel.tracksMayHaveChanged();
     panel.rowsEdited();
+    panel.refreshNotes();
     readSelection();
     panel.setFocus(m_host->commands.hostFocus());
     readPlaying();

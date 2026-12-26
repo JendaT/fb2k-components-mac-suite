@@ -327,6 +327,9 @@ void PanelController::end() {
     m_focusRing.reset();
     m_bandNoteEnd.reset();
     m_pressed.reset();
+    m_notePress.reset();
+    m_notes.clear();
+    m_rows.setNotes({});
     m_dragging = false;
     m_dropRow = -1;
     m_commands->cancelColumnSort();

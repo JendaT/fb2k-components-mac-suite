@@ -22,12 +22,14 @@ struct TrackMenuFacts {
     std::vector<std::string> reloads;                              // a row each (ReloadRows)
     SortMenuState sort = SortMenuState::Enabled;
     std::optional<std::vector<MenuItem>> styles;                   // the Display Style submenu's
+    std::optional<std::vector<MenuItem>> notes;                    // the Add Note submenu's (NoteMenu.h)
 };
 
 enum class TrackCommand : int {
     None, GoToAlbum, GoToArtist, GoToMenu, ShowInBrowser, ReloadInfo, Remove, SortMenu, StyleMenu,
     HostCommands,                                                  // not an item: where the host's commands and the decorators' actions go
     FocusPlayingNow,                                               // whether it's enabled is asked once the host's commands are in
+    NoteMenu, NoteAboveTrack, NoteAboveAlbum, NoteAtEnd,
 };
 // The ids of the other items. The Display Style submenu's own (StyleMenu.h) start above them, and a host's commands have
 // to start at kTrackMenuIdEnd.

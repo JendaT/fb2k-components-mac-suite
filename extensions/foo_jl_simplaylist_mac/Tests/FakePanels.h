@@ -33,6 +33,7 @@ struct FakePanel : OpenPanel {
     GroupSpec buildSpec() const override { return {}; }
     bool idleForBuild() const override { return true; }
     bool showsBrowserOnScreen() const override { return false; }
+    void notesChanged(const PlaylistRef &) override {}
     void previewLook(const PreviewLook &) override {}
     void endLook(bool) override {}
 };

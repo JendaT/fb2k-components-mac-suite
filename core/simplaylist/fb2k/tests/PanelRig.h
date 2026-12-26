@@ -220,6 +220,36 @@ struct LogLines final : Log {
     void line(std::string_view text) override { lines.emplace_back(text); }
 };
 
+// Each question waits for the test's answer, unless it is one that whileOpen gives before the call returns.
+struct NoteWindows final : NoteDialogs {
+    std::vector<NoteForm> forms;
+    std::function<void(std::optional<NoteForm>)> written;
+    std::function<void()> whileOpen;
+    std::vector<Prompt> prompts;
+    std::vector<bool> destroying;
+    std::function<void(int)> answered;
+    Lines copied;
+    void write(NoteForm form, std::function<void(std::optional<NoteForm>)> onMain) override {
+        forms.push_back(std::move(form));
+        written = std::move(onMain);
+        if (const auto now = std::exchange(whileOpen, nullptr)) now();
+    }
+    void ask(Prompt prompt, bool destroys, std::function<void(int)> onMain) override {
+        prompts.push_back(std::move(prompt));
+        destroying.push_back(destroys);
+        answered = std::move(onMain);
+    }
+    void copy(const std::string &words) override { copied.push_back(words); }
+
+    void save(const std::string &words, const std::string &style = "plain") {
+        NoteForm form = forms.back();
+        form.words = words;
+        form.style = style;
+        std::exchange(written, nullptr)(form);
+    }
+    void cancel() { std::exchange(written, nullptr)(std::nullopt); }
+};
+
 class RigPlaylists final : public SdkPlaylists {
 public:
     RigPlaylists(const Services &services, BrowsingVerbs &verbs) : SdkPlaylists(services), m_verbs(verbs) {}
@@ -268,6 +298,7 @@ struct Rig {
     StatusFlow flow{statuses, panels, *executor, *clock, gate};
     BuildActivity activity;
     Covers covers;
+    NoteWindows noteWindows;
     std::shared_ptr<PanelParts> parts = std::make_shared<PanelParts>();
     std::vector<Playlist> told;            // as the callbacks heard of it last
     size_t toldActive = SIZE_MAX;
@@ -287,6 +318,7 @@ struct Rig {
         parts->covers = &covers;
         parts->callbacks = callbacks.get();
         parts->browsing = &browsing;
+        parts->noteDialogs = &noteWindows;
         parts->layouts = &layouts;
         parts->host = [this] { return std::make_shared<RigPlaylists>(hosts, browsing); };
         parts->panels = &panels;

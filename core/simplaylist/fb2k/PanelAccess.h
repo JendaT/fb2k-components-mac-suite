@@ -39,6 +39,8 @@ public:
     int64_t match() const { return c.m_find.current; }
     int64_t rowAt(Point at) const { return c.rowAt(at); }
     Rect rowBox(int64_t row) const { return c.rowBox(row); }
+    const std::vector<ShownNote> &notes() const { return c.m_notes; }
+    int64_t rowOfNote(uint64_t id) const { return c.rowOfNote(id); }
     std::optional<std::vector<std::string>> texts(int64_t index) const {
         const PanelController::Texts made = c.textsOf(index);
         return made ? std::optional(*made) : std::nullopt;
@@ -68,6 +70,9 @@ public:
     void center(size_t index) const { c.center(index); }
     void scrollTo(double top) const { c.scrollTo(top); }
     void reveal(int64_t row) const { c.reveal(c.rowBox(row)); }
+    void revealNote(uint64_t id) const {
+        if (const int64_t row = c.rowOfNote(id); row >= 0) reveal(row);
+    }
 
     // Decorations and covers
     const DecorationCache<> &decorations() const { return c.m_decorationCache; }
@@ -117,7 +122,7 @@ public:
         if (!at.is_valid()) return {};
         metadb_handle_list tracks;
         tracks.add_item(at);
-        return c.trackMenu(tracks, at);
+        return c.trackMenu(tracks, track);
     }
     PanelMenu columnMenu(int column) const { return c.columnMenu(column); }
     // Opened over this track, whose place a style chosen in it keeps.
@@ -161,7 +166,9 @@ public:
     bool statusListOpen() const { return c.m_listOpen; }
 
     // As the playlist's side sets it
-    void setLayout(const DisplayLayout &layout) const { c.setLayout(layout); }
+    void setLayout(const DisplayLayout &layout) const { c.setLayout(layout, c.m_notes); }
+    void setLayout(const DisplayLayout &layout, std::vector<ShownNote> notes) const { c.setLayout(layout, std::move(notes)); }
+    void setNotes(std::vector<ShownNote> notes) const { c.setNotes(std::move(notes)); }
     void setDurations(const std::optional<SharedList<double>> &seconds) const { c.setDurations(seconds); }
     void setSelection(const IndexSet &selection) const { c.setSelection(selection); }
     void setFocus(int64_t track) const { c.setFocus(track); }

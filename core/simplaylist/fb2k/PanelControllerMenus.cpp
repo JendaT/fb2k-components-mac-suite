@@ -162,6 +162,7 @@ void PanelController::withStyleMenu(PanelMenu &menu, int submenu, std::function<
         }
     });
     menu.chosen = m_alive.guard([this, chosen = std::move(chosen)](int id) {
+        const auto self = shared_from_this();   // a dialog may run the event loop, and the panel goes
         if (id != 0) chosen(id);
         if (!open()) return;
         SPL_MARK(style_menu, spl_probe::style_menu_return);
@@ -215,6 +216,10 @@ void PanelController::menuWanted(PanelPart part, std::optional<Point> at) {
         const Point point = m_list->toDocument(*at);
         std::optional<int64_t> tile;
         if (style() == kDisplayStyleGrid) tile = m_grid.menuPress(*m_gridHost, point);
+        if (const std::optional<uint64_t> note = tile ? std::nullopt : noteAt(point)) {
+            if (*note != kNoNote) showNoteMenu(*note, *at);
+            return;
+        }
         if (tile) {
             clicked = *tile;
         } else {
@@ -239,19 +244,24 @@ void PanelController::menuWanted(PanelPart part, std::optional<Point> at) {
         case RightClickMenu::Tracks: break;
     }
     pinAt(m_list->toDocument(where));
-    PanelMenu menu = trackMenu(tracks, trackAt(clicked));
+    PanelMenu menu = trackMenu(tracks, clicked);
     if (!menu.items.empty()) m_view->showMenu(part, where, std::move(menu));
 }
 
-PanelMenu PanelController::trackMenu(metadb_handle_list_cref tracks, const metadb_handle_ptr &clicked) {
+PanelMenu PanelController::trackMenu(metadb_handle_list_cref tracks, int64_t clicked) {
     PanelMenu menu;
-    runGuarded("Context menu build", [&] { menu.items = m_trackMenu->open(tracks, clicked); });
+    std::shared_ptr<NotePlace> place;
+    runGuarded("Context menu build", [&] {
+        std::optional<std::vector<MenuItem>> notes;
+        place = notePlace(clicked, notes);
+        menu.items = m_trackMenu->open(tracks, trackAt(clicked), std::move(notes));
+    });
     if (menu.items.empty()) return menu;
     menu.host = HostMenu{tracks, selectionType(), (int)TrackCommand::HostCommands,
                          m_alive.guard([this](std::vector<MenuItem> &items) { m_trackMenu->hostCommandsMade(items); })};
     menu.keys = {{(int)TrackCommand::ShowInBrowser, {.key = Key::Return, .modifiers = ModAlt}}};
-    withStyleMenu(menu, (int)TrackCommand::StyleMenu, [this](int id) {
-        if (!m_trackMenu->choose(id)) styleChosen(id);
+    withStyleMenu(menu, (int)TrackCommand::StyleMenu, [this, place](int id) {
+        if (!m_trackMenu->choose(id) && !addNote(id, place)) styleChosen(id);
     });
     return menu;
 }
@@ -502,7 +512,7 @@ DropEffect PanelController::dragOver(PanelDrop &drop, Point at, bool copy) {
         m_dropRow = row;
         dropMark(row);
     }
-    if (m_rows.rowCount() == 0) return DropEffect::Copy;
+    if (m_rows.itemCount == 0) return DropEffect::Copy;   // also one that has notes left
     if (drop.ours() && ownDrag().capture) return copy || movesAreCopies() ? DropEffect::Copy : DropEffect::Move;
     return drop.ours() || drop.hasEntities() || drop.hasTracks() || drop.hasFiles() ? DropEffect::Copy : DropEffect::None;
 }

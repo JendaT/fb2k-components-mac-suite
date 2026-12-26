@@ -213,6 +213,11 @@ TEST(items) {
     CHECK((Provider::ran == Lines{"5 on 2"}));
     CHECK(rig.menu->choose(static_cast<int>(TrackCommand::Remove)) && rig.menu->choose(kSortEntryId + 1));
     CHECK((rig.log == Lines{"remove", "ask %artist%"}));
+
+    // Add Note is the panel's to run.
+    const std::vector<MenuItem> noted = rig.menu->open(rig.tracks(1), metadb_handle_ptr(), std::vector<MenuItem>{{.id = static_cast<int>(TrackCommand::NoteAtEnd), .title = "End"}});
+    CHECK(titles(noted).starts_with("Reload Info | Remove | - | Sort | Display Style | Add Note | - | <host>"));
+    CHECK(!rig.menu->choose(static_cast<int>(TrackCommand::NoteAtEnd)));
     CHECK(!rig.menu->choose(0x300) && !rig.menu->choose(kGoToTagId) && !rig.menu->choose(0));
 }
 

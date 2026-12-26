@@ -53,6 +53,7 @@ struct Port final : PanelSidePort {
     void tracksMayHaveChanged() override { say("tracks"); }
     void closeTagEdit() override { say("edit closed"); }
     void setPlaylist(const std::optional<PlaylistRef> &ref) override { say("playlist" + of(ref)); }
+    void refreshNotes() override { say("notes"); }
     void rowsGroupsChanged() override { say("rows: groups"); }
     void rowsReplaced() override { say("rows: replaced"); }
     void rowsMayHaveMoved() override { say("rows: moved"); }
@@ -165,7 +166,7 @@ void testOpen() {
     x.port.playingAt = 4;
     x.session.open();
     CHECK(same(x.said(), {"opening", "tracks", "opened A", "rows: left", "rows: moved", "style A", "sort A", "links A", "edit closed", "find",
-                          "playlist A", "rows: groups", "layout", "rows: replaced", "rows: at place", "selection 2", "focus 2",
+                          "playlist A", "rows: groups", "layout", "rows: replaced", "rows: at place", "notes", "selection 2", "focus 2",
                           "playing -1", "playing 4", "echo -1", "follow selection", "landed", "reload"}),
           "a first open");
     x.executor.runAll();
@@ -179,7 +180,7 @@ void testOpen() {
     x.host->activate(std::nullopt);
     x.session.open();
     const Lines none = x.said();
-    CHECK(!none.empty() && none.back() == "playlist none" && std::find(none.begin(), none.end(), "edit closed") != none.end() &&
+    CHECK(!none.empty() && none.back() == "notes" && none[none.size() - 2] == "playlist none" && std::find(none.begin(), none.end(), "edit closed") != none.end() &&
               std::find(none.begin(), none.end(), "landed") == none.end(),
           "none");
 }
@@ -216,7 +217,7 @@ void testEdit() {
     x.said();
     x.port.echoAt = 1;
     x.side.editFinished();
-    CHECK(same(x.said(), {"tracks", "rows: edited", "selection 0", "focus -1", "playing -1", "echo 1", "reload", "follow selection"}),
+    CHECK(same(x.said(), {"tracks", "rows: edited", "notes", "selection 0", "focus -1", "playing -1", "echo 1", "reload", "follow selection"}),
           "what follows an edit");
     x.host->activate(std::nullopt);
     x.side.readSelection();

@@ -300,8 +300,10 @@ struct Tags : FakeMetadbIo {
 };
 
 // Nothing is there: no playlist, no setting.
+inline bool &refusesProperties() { return Playlists::refusesProperties; }
 inline void reset() {
     host();
+    Playlists::refusesProperties = false;
     static const bool added = [] {
         const auto add = [](const GUID &guid, service_base *service) { host().services.emplace_back(guid, service); };
         add(playlist_manager::class_guid, new service_impl_t<Playlists>());

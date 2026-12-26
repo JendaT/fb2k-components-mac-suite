@@ -94,6 +94,7 @@ public:
     void quit();
 
     PanelEvents &events() { return m_events; }
+    PlaylistNotesStore &notes() { return m_host.notes.store(); }
     // PanelEvents::watch, with a callback of its own for as long as any playlist is watched.
     void watch(const void *panel, const std::optional<PlaylistRef> &playlist);
     // The active playlist's selection.

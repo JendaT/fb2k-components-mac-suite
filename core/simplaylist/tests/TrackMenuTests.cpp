@@ -41,6 +41,20 @@ TEST(thePlainMenu) {
     CHECK_EQ(titles(trackMenu(f)), "Reload Info | - | Display Style | - | <host> | - | Focus Playing Now");
 }
 
+TEST(addNote) {
+    TrackMenuFacts f = one();
+    f.styles.emplace();
+    f.notes.emplace();
+    f.notes->push_back({.id = static_cast<int>(TrackCommand::NoteAtEnd), .title = "At End of Playlist..."});
+    const auto menu = trackMenu(f);
+    CHECK_EQ(titles(menu), "Reload Info | Remove | - | Sort | Display Style | Add Note | - | <host> | - | Focus Playing Now");
+    const MenuItem* add = find(menu, TrackCommand::NoteMenu);
+    CHECK(add && add->kind == Kind::Submenu && titles(add->children) == "At End of Playlist...");
+    f.styles.reset();
+    f.sort = SortMenuState::Hidden;
+    CHECK_EQ(titles(trackMenu(f)), "Reload Info | Remove | - | Add Note | - | <host> | - | Focus Playing Now");
+}
+
 TEST(goTo) {
     using SourceRelations::Relation;
     using BrowserLinks::LinkKind;

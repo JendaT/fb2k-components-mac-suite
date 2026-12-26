@@ -141,6 +141,7 @@ PANEL_SOURCES=(
     src/Integration/SimPlaylistSettingsLoader.mm
     src/UI/AlbumArtPlaceholder.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
     src/UI/SimPlaylistFindBar.mm src/UI/SimPlaylistHeaderBar.mm src/UI/SimPlaylistHostCommands.mm
+    src/UI/SimPlaylistNoteDialogs.mm src/UI/SimPlaylistNoteEditor.mm
     src/UI/SimPlaylistPanelController.mm src/UI/SimPlaylistPanelList.mm src/UI/SimPlaylistPanelMenu.mm
     src/UI/SimPlaylistPanelWindow.mm src/UI/SimPlaylistPanels.mm src/UI/SimPlaylistRoleBand.mm
     src/UI/SimPlaylistStatusPill.mm src/UI/SimPlaylistStatusPopover.mm src/UI/SimPlaylistTagField.mm
@@ -153,6 +154,7 @@ PANEL_SOURCES=(
     ../../core/simplaylist/fb2k/PanelController.cpp ../../core/simplaylist/fb2k/PanelControllerBand.cpp
     ../../core/simplaylist/fb2k/PanelControllerFind.cpp ../../core/simplaylist/fb2k/PanelControllerLinks.cpp
     ../../core/simplaylist/fb2k/PanelControllerList.cpp ../../core/simplaylist/fb2k/PanelControllerMenus.cpp
+    ../../core/simplaylist/fb2k/PanelControllerNotes.cpp
     ../../core/simplaylist/fb2k/PanelControllerStatus.cpp ../../core/simplaylist/fb2k/PanelControllerStyles.cpp
     ../../core/simplaylist/fb2k/PanelControllerTagEdit.cpp ../../core/simplaylist/fb2k/PanelSelection.cpp
     ../../core/simplaylist/fb2k/PanelTrackMenu.cpp ../../core/simplaylist/fb2k/PlaylistNotesService.cpp

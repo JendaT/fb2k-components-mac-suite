@@ -79,6 +79,7 @@ struct FakePlaylists : playlist_manager_v5 {
     inline static std::optional<std::vector<t_playback_queue_item>> queue;
     inline static std::function<std::string(size_t list, size_t item, const titleformat_object *script)> formatted;
     inline static std::optional<std::pair<size_t, size_t>> playing;  // its playlist and its place; SIZE_MAX: none plays
+    inline static bool refusesProperties = false;                    // setting one throws
     inline static std::vector<std::string> *changes = nullptr;       // the focus and the selections set, in words
 
     t_size get_playlist_count() override { return lists.size(); }
@@ -180,6 +181,7 @@ struct FakePlaylists : playlist_manager_v5 {
     virtual Properties &propertiesOf(size_t list) { return lists.at(list).properties; }
     static std::string nameOf(const GUID &property) { return pfc::print_guid(property).get_ptr(); }
     void playlist_set_property(t_size list, const GUID &property, stream_reader *from, t_size size, abort_callback &abort) override {
+        if (refusesProperties) throw exception_io();
         std::string bytes(size, '\0');
         from->read_object(bytes.data(), size, abort);
         propertiesOf(list)[nameOf(property)] = std::move(bytes);

@@ -77,6 +77,11 @@ bool inGroupColumn(const ListHost &host, Point at);
 // group, an empty row and no row. GridViewModel has Grid's.
 int64_t clickedIndex(const ListHost &host, Point at);
 
+// A press or a menu there that is a note's and no track's or album's: which, by the layout's number of it. In the group
+// column beside a note among an album's own rows it is the album's, as on any of them.
+inline constexpr int64_t kBetweenAlbums = -1;   // beside one between two albums: nobody's
+std::optional<int64_t> notePressed(const ListHost &host, Point at);
+
 void selectIndex(SelectionHost &host, int64_t index, bool extend);
 // By rows, over those without a track. Scrolls to where it comes to.
 void moveFocus(ListHost &host, int64_t rows, bool extend);
