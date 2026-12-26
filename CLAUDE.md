@@ -20,7 +20,7 @@ The suite is built for macOS and Windows from one C++ core. **What can feasibly 
 | `core/common/`, `core/fb2k/` | The same for more than one component. Look here before writing a helper: HTTP, JSON, text, paths, dates, FFT, timers and drags exist |
 | `shared/mac/` | Mac implementations of core's interfaces |
 | `extensions/foo_jl_<name>_mac/src/` | AppKit views and drawing, Metal, dialogs, menus on screen, Keychain, `Main.mm` |
-| `windows/` (not on main yet) | The same for Windows |
+| `windows/common/` (the components are not on main yet) | The same for Windows |
 
 - **Test for a new piece of code:** would Windows need the same decision? Then it's core. If the platform is needed for one step only, core decides and calls an interface for that step.
 - **Touching old logic in a `.mm` file:** move the part you change into core with it, if it's feasible. Say in your report what stayed and why.
