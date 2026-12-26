@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include "simplaylist/ChangedTracks.h"
 #include "simplaylist/LocalCorpusFlow.h"
 #include "simplaylist/TextIndex.h"
 #include "simplaylist/TrackFacets.h"
@@ -68,6 +69,9 @@ struct LocalCorpus final : LocalBuild {
     // Main's: tracks whose tags changed.
     metadb_handle_list refold;    // for the own index
     metadb_handle_list refacet;   // for the table
+    // Past these counts the two drop their duplicates (ChangedTracks.h).
+    size_t refoldMark = kChangedDedupFloor;
+    size_t refacetMark = kChangedDedupFloor;
 
 private:
     std::unordered_map<const metadb_handle *, size_t> m_rows;

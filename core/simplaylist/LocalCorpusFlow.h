@@ -11,6 +11,8 @@
 //    the last build began, with the engines the current one has, and is answered from the current one until the new one is
 //    ready. A job may ask for the changes there are now (LocalJob::needsChanges, K6): it waits for a Build whose snapshot
 //    began after them.
+//  - Browsing turned on or off is such a change, though nothing tells of it: the role playlists go out or come in. It is
+//    seen when a job is placed, and by noteBrowsing.
 //  - A rebuild takes over once it has every engine and the table that the current Build has, or couldn't build one.
 //  - A job that waits is run once its Build has its engine, or ends: cancelled with its task or its corpus, or failed.
 //  - The changes are listened for only while a Build does exist, and a Build only after a job.
@@ -56,6 +58,7 @@ public:
 
     uint64_t id = 0;
     uint64_t changes = 0;         // every change up to that one is in it
+    bool rolesLeftOut = false;    // Browsing as its snapshot began: on, and the role playlists are left out
     bool facetsKept = false;      // the table is made, or its making has been asked for: tag edits are noted for it
     bool facetsBuilding = false;  // before the Build takes over
 
@@ -80,6 +83,7 @@ class LocalCorpusWork {
 public:
     virtual ~LocalCorpusWork() = default;
     virtual void listen(bool on) = 0;                               // to the changes; on again is nothing new
+    virtual bool browsingOn() = 0;
     virtual std::shared_ptr<LocalBuild> makeBuild() = 0;            // with an id no other had
     virtual void takeSnapshot(std::shared_ptr<LocalBuild> build) = 0;                       // then snapshotDone
     // Then indexDone; or why it can't even begin.
@@ -104,6 +108,8 @@ public:
 
     void changed();   // the library or a playlist
     uint64_t changes() const { return m_changes; }
+    // Browsing on or off since the newest corpus began counts as a change. Before stale() and knownEmpty().
+    void noteBrowsing();
     // Whether a job placed now would read a corpus from before a change: the current one while its rebuild waits or runs,
     // the first while that is still being taken. False with neither: the first is then taken from things as they are.
     bool stale() const;

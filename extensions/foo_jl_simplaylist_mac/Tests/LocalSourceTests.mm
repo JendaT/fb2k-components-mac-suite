@@ -130,6 +130,7 @@ void demoLibrary() {
 // --- The host's side ---
 
 std::set<size_t> g_roles;
+bool g_browsing = true;
 jl_source_provider &local() { return *fake_host::services<jl_source_provider>.at(0); }
 
 struct Sink : jl_search_sink {
@@ -251,6 +252,7 @@ std::optional<size_t> findRole(PanelRole role) {
     if (g_roles.size() <= at) return std::nullopt;
     return *std::next(g_roles.begin(), (ptrdiff_t)at);
 }
+bool browsingOn() { return g_browsing; }
 PlaylistRole playlistRoleOfIndex(size_t playlist) { return g_roles.count(playlist) ? PlaylistRole::Browser : PlaylistRole::None; }
 }  // namespace simplaylist
 
@@ -499,6 +501,38 @@ void testRebuild() {
     expect({"deep tracks 1 /e|Deep Blue|Else|Else", "deep done 0"}, "and is served by the old one");
 }
 
+// Browsing turned off: the role playlists are ordinary ones, with no playlist event to say so.
+void testBrowsingOff() {
+    addPlaylist({track("/role", {"Blue", "x", "x"})});
+    g_roles = {0};
+    search("blue");
+    expect({"blue tracks 0", "blue done 0"}, "left out");
+    CHECK(stateText() == "3 No Media Library folders", "so there is nothing");
+    g_browsing = false;
+    g_roles.clear();
+    CHECK(stateText() == "0 " && localCorpusStale(), "that may have changed");
+    resolve("now", {ref(jl_kind_query, "blue")}, LocalScope::All, true);
+    expect({"now 0 /role"}, "it is read again");
+    CHECK(!localCorpusStale(), "once");
+}
+
+// Edits that go on with no search between keep each track once.
+void testManyEdits() {
+    std::vector<metadb_handle_ptr> many;
+    for (int i = 0; i < 3000; i++) many.push_back(track("/many" + std::to_string(i), {"More", "x", "x"}));
+    fake_host::library.items = many;
+    search("more", 1, LocalScope::All, 0);
+    metadb_handle_list all;
+    for (const metadb_handle_ptr &one : many) all.add_item(one);
+    for (int pass = 0; pass < 4; pass++) {
+        fake_host::tell<metadb_io_callback_dynamic>(~0u, [&](metadb_io_callback_dynamic &callback) { callback.on_changed_sorted(all, false); });
+    }
+    count({"get_info_ref"});
+    search("more", 1, LocalScope::All, 0);
+    CHECK_EQ(g_calls["get_info_ref"], 3000, "each is read again once");
+    expect({"more tracks 3000", "more done 0", "more tracks 3000", "more done 0"}, "and the search is the same");
+}
+
 void testEngineChange() {
     demoLibrary();
     fake_host::search.answer = [](const std::string &, const std::vector<metadb_handle_ptr> &all, bool) { return std::vector<metadb_handle_ptr>{all[0]}; };
@@ -624,7 +658,7 @@ void testQuit() {
 }
 
 const Cases kCases = {{"own", testOwn}, {"core", testCore}, {"core missing", testCoreMissing}, {"resolve", testResolve}, {"tags", testTags},
-                      {"tags on core", testTagsOnCore}, {"scopes", testScopes}, {"corpus", testCorpus}, {"rebuild", testRebuild},
+                      {"tags on core", testTagsOnCore}, {"scopes", testScopes}, {"corpus", testCorpus}, {"rebuild", testRebuild}, {"browsing off", testBrowsingOff}, {"many edits", testManyEdits},
                       {"engine change", testEngineChange}, {"cancel", testCancel}, {"states", testStates}, {"release", testRelease}, {"quit", testQuit}};
 
 }  // namespace

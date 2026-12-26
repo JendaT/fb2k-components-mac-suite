@@ -834,6 +834,9 @@ void testVerbsResolved() {
     tidal->resolved({track("x")}, jl_source_ok, "Not in your country");
     expect({refs, "Now Playing gets [x,y,z] from 2 'abc' of 'abc' TIDAL", "play: Played", refs, "play: Failed 'TIDAL couldn't play this track'", refs,
             "play: Failed 'Not in your country'"}, "or from its place, when none was skipped");
+    session->rowVerb(last, Verb::Return, outcome("play"));
+    tidal->resolved({track("x"), {}, track("tidal://c")});
+    expect({refs, "Now Playing gets [x,tidal://c] from 1 'abc' of 'abc' TIDAL", "play: Played"}, "an empty handle in a track's place is skipped");
     session->rowVerb(last, Verb::Queue, outcome("queue"));
     tidal->resolved({track("tidal://c")});
     session->rowVerb(last, Verb::Show, outcome("show"));
@@ -1039,11 +1042,11 @@ void testRelated() {
     radio.label = "Radio: One";
     session->navigate(radio, landing("radio"));
     hop();
-    expect({"radio: Failed 'TIDAL is offline'"}, "why it can't");
+    expect({"changed", "radio: Failed 'TIDAL is offline'"}, "why it can't, and its line says so too");
     tidal->state = jl_state_ready;
     session->navigate(radio, landing("radio"));
     tidal->resolved({track("TIDAL/1"), track("TIDAL/2")}, jl_source_ok, "2 left out");
-    expect({"TIDAL related TIDAL/1#0 0", "TIDAL resolve mix:radio-9@", "Browser gets [TIDAL/1,TIDAL/2] 'Radio: One' of '' TIDAL/radio/TIDAL/1",
+    expect({"changed", "TIDAL related TIDAL/1#0 0", "TIDAL resolve mix:radio-9@", "Browser gets [TIDAL/1,TIDAL/2] 'Radio: One' of '' TIDAL/radio/TIDAL/1",
             "radio: Shown '2 left out'"}, "a radio");
     g_holds = true;
     session->navigate(radio, landing("radio"));

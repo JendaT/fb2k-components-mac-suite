@@ -156,8 +156,8 @@ void LocalSource::tagsChanged(metadb_handle_list_cref items) {
         if (!build) continue;
         LocalCorpus &corpus = static_cast<LocalCorpus &>(*build);
         const LocalBuild::Index &own = corpus.index(LocalEngine::Own);
-        if (own.ready || own.building) corpus.refold.add_items(items);
-        if (corpus.facetsKept) corpus.refacet.add_items(items);
+        if (own.ready || own.building) noteChanged(corpus.refold, corpus.refoldMark, items);
+        if (corpus.facetsKept) noteChanged(corpus.refacet, corpus.refacetMark, items);
     }
 }
 
@@ -456,11 +456,13 @@ void LocalSource::run(std::shared_ptr<LocalJob> placed) {
     if (job->engine == LocalEngine::Own) {
         job->refold = corpus.refold;
         corpus.refold.remove_all();
+        corpus.refoldMark = kChangedDedupFloor;
     }
     if (job->facets) {
         corpus.facetsKept = true;  // before its pass: an edit made during it is the next job's to read again
         job->refacet = corpus.refacet;
         corpus.refacet.remove_all();
+        corpus.refacetMark = kChangedDedupFloor;
     }
     const auto work = held(m_gate, job);
     if (!work) return;  // quitting: no completion is due
@@ -612,6 +614,7 @@ jl_source_state LocalSource::state(std::string &reason) {
         facts.libraryLoading = library_manager_v4::tryGet(library) && !library->is_initialized();
         search_index_manager::ptr index;
         facts.indexMissing = !facts.libraryLoading && engineSetting() == LocalEngine::Core && !search_index_manager::tryGet(index);
+        m_flow.noteBrowsing();  // turned off, the role playlists may fill an empty corpus
         facts.knownEmpty = m_flow.knownEmpty();
     } catch (...) {
     }

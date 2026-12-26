@@ -36,9 +36,11 @@ struct Work final : LocalCorpusWork {
     std::optional<std::string> refuse;   // buildIndex's answer
     bool facets = true;
     uint64_t lastId = 0;
+    bool browsing = true;
 
     static std::string nameOf(LocalEngine engine) { return engine == LocalEngine::Own ? "own" : "core"; }
     void listen(bool on) override { log.push_back(on ? "listen" : "deaf"); }
+    bool browsingOn() override { return browsing; }
     std::shared_ptr<LocalBuild> makeBuild() override {
         auto build = std::make_shared<FakeBuild>();
         build->id = ++lastId;
@@ -188,6 +190,33 @@ void testNeedsChanges() {
     b.expect({"listen", "take 4", "run failed on 3"}, "a rebuild that failed: the current one serves");
 }
 
+// Browsing turned on or off: the role playlists come in or go out, and nothing tells of it.
+void testBrowsing() {
+    Bench b;
+    b.flow.noteBrowsing();
+    b.ready();
+    CHECK(b.last()->rolesLeftOut, "on as it began");
+    b.flow.noteBrowsing();
+    CHECK(!b.flow.stale(), "the same");
+    b.work.browsing = false;
+    b.flow.noteBrowsing();
+    CHECK(b.flow.stale(), "turned off: the corpus is from before");
+    b.clock.advance(Millis(2000));
+    b.place("off");
+    b.expect({"listen", "take 2", "run off on 1"}, "read again");
+    b.flow.noteBrowsing();
+    CHECK(!b.last()->rolesLeftOut && b.flow.changes() == b.last()->changes, "the one being taken has it already");
+    b.taken();
+    b.flow.noteBrowsing();
+    b.built();
+    CHECK(b.flow.current()->id == 2 && !b.flow.stale(), "so has the one whose engines are built");
+    b.work.log.clear();
+    b.work.browsing = true;
+    b.clock.advance(Millis(2000));
+    b.place("on");
+    b.expect({"listen", "take 3", "run on on 2"}, "a job sees it by itself");
+}
+
 void testFailures() {
     Bench b;
     b.place("a");
@@ -295,6 +324,7 @@ int main() {
     testRebuild();
     testTakeOver();
     testNeedsChanges();
+    testBrowsing();
     testFailures();
     testCancelled();
     testEngineSetting();

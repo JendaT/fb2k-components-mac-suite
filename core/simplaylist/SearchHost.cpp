@@ -455,11 +455,14 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
     }
 
     // Each source's state and debounce, as "read before each query" asks; notReady says whether any isn't ready.
-    void readStates(int64_t now) {
+    // True when a source's state or reason reads differently than at the last read, or a source was hidden just now.
+    bool readStates(int64_t now) {
         bool waiting = false;
+        bool differs = false;
         for (size_t i = 0; i < providerOf.size(); i++) {
             Provider &p = provider(i);
             if (p.broken) {
+                differs |= !session.hidden(i);
                 hideBroken(i);
                 continue;
             }
@@ -470,29 +473,41 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
                     state = p.service->state(reason);
                     debounce = p.service->debounceMs();
                 })) {
+                differs |= !session.hidden(i);
                 hideBroken(i);
                 continue;
             }
             session.setDebounce(i, debounce);
             p.lastDebounce = debounce;
             session.setState(now, i, stateOf(state), reason);
+            differs |= states[i] != state || reasons[i] != reason;
             states[i] = state;
             reasons[i] = std::move(reason);
             if (state != jl_state_ready) waiting = true;
         }
         notReady = waiting;
         dropOldHandles();
+        return differs;
     }
 
-    // Starts what is due, cancels what expired, and sets the timer for the next of either.
-    void pump() {
-        if (over()) return;
+    // Starts what is due, cancels what expired, and sets the timer for the next of either. True when a search was started
+    // or cancelled.
+    bool pump() {
+        if (over()) return false;
         const int64_t now = host.nowMs();
-        for (size_t source : session.expire(now)) cancelTask(source);
-        for (const SearchSession::Start &start : session.due(now)) startSearch(start);
+        bool acted = false;
+        for (size_t source : session.expire(now)) {
+            cancelTask(source);
+            acted = true;
+        }
+        for (const SearchSession::Start &start : session.due(now)) {
+            startSearch(start);
+            acted = true;
+        }
         std::optional<int64_t> wake = session.nextWake(now);
         if (!typed.empty() && notReady && (!wake || *wake > now + kStatePollMs)) wake = now + kStatePollMs;
         if (wake) setTimer(*wake);
+        return acted;
     }
 
     void setTimer(int64_t at) {
@@ -506,12 +521,16 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         }));
     }
 
-    // A timer: states read again while some source isn't ready, then what is due. Lines may read differently on their
-    // own ("still searching…"), so the element hears of it.
+    // A timer: states read again while some source isn't ready, then what is due. The element hears of it when a state
+    // reads differently, a search started or ended, or a source waits or searches: its line may read differently on its own
+    // ("still searching…"). A poll that found nothing new is silent, so a source that stays not ready doesn't redraw the
+    // element every kStatePollMs.
     void onTimer() {
-        if (!typed.empty() && notReady) readStates(host.nowMs());
-        pump();
-        notifyChanged();
+        const int64_t now = host.nowMs();
+        const bool lineDue = session.nextWake(now).has_value();
+        const bool differs = !typed.empty() && notReady && readStates(now);
+        const bool acted = pump();
+        if (differs || acted || lineDue) notifyChanged();
     }
 
     // Every state read again at the main queue's next chance, though all were ready when last read: a search said its
@@ -581,7 +600,7 @@ private:
 
 }  // namespace
 
-void HostSession::Impl::resolved(jl_source_status status, const SearchTracks &tracks, const char *message, const LocalResolved &local) {
+void HostSession::Impl::resolved(jl_source_status status, const SearchTracks &given, const char *message, const LocalResolved &local) {
     std::string said = message ? message : "";
     if (status != jl_source_ok) {
         if (said.empty()) said = status == jl_source_timeout ? nameOf(showSource) + " isn't answering" : showUse.failText;
@@ -590,6 +609,12 @@ void HostSession::Impl::resolved(jl_source_status status, const SearchTracks &tr
         resolveFailed(statusOf(status), std::move(said));
         return;
     }
+    // A provider skips a track it can't resolve (jl_source_api); one that leaves an empty handle in its place gets it skipped
+    // here, as every use below reads each track. Play's start follows the tracks before it that went. Local never leaves one,
+    // so its set goes only with its list.
+    const std::shared_ptr<const SearchTracks> filtered = given.withoutGaps(showUse.start);
+    const SearchTracks &tracks = filtered ? *filtered : given;
+    const TrackSet *const set = filtered ? nullptr : local.set;
     // A settle whose moment passed, or that found more than its search counted, writes nothing (S43).
     if (showUse.mayWrite && (tracks.count() > kInstantMaxHits || !showUse.mayWrite())) {
         finishShow(ShowOutcome::Nothing, std::string());
@@ -599,11 +624,11 @@ void HostSession::Impl::resolved(jl_source_status status, const SearchTracks &tr
     if (local.corpus) showUse.key.corpus = local.corpus;
     if (showUse.navigation) {
         if (!showUse.navigation->ask.provider.empty()) showUse.navigation->message = std::move(said);
-        navigationStep(tracks, local.set ? std::optional<TrackSet>(*local.set) : std::nullopt);
+        navigationStep(tracks, set ? std::optional<TrackSet>(*set) : std::nullopt);
         return;
     }
     // Every hit (W18b, D455): the 50k cap went once a 200k Show met its 16 ms target.
-    auto [outcome, words] = act(showSource, showUse, tracks, std::move(said), local.set);
+    auto [outcome, words] = act(showSource, showUse, tracks, std::move(said), set);
     finishShow(outcome, std::move(words));
 }
 
@@ -924,7 +949,7 @@ void HostSession::navigate(HostNavigation navigation,
     size_t source = other ? 0 : impl.localSource();
     while (other && source < impl.providerOf.size() && impl.provider(source).facts.guid != nav->ask.provider) source++;
     // Its state may never have been read: a navigation can be what opens the session.
-    if (source < impl.providerOf.size()) impl.readStates(impl.host.nowMs());
+    if (source < impl.providerOf.size() && impl.readStates(impl.host.nowMs())) impl.notifyChanged();
     // The poll alone, not pump(): no search starts or ends in a navigation's pass.
     if (!impl.typed.empty() && impl.notReady) impl.setTimer(impl.host.nowMs() + kStatePollMs);
     if (other) {
@@ -1260,7 +1285,9 @@ void SearchHost::stopForQuit() {
         if (!impl || impl->closed) continue;
         impl->cancelShow();
         for (size_t i = 0; i < impl->tasks.size(); i++) impl->cancelTask(i);
+        // The element can outlive on_quit; the core's handles must not.
         impl->handles.assign(impl->handles.size(), {});
+        if (impl->showUse.navigation) impl->showUse.navigation->track.reset();
     }
     host.quitting = true;
     // Other components' services, and this host stays until exit(). The sessions go by the places in the list.

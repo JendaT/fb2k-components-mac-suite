@@ -91,6 +91,9 @@ public:
     virtual uint32_t subsong(size_t i) const = 0;
     virtual bool is(size_t i, const TrackHandle &track) const = 0;
     virtual std::shared_ptr<const SearchTracks> kept() const = 0;
+    // The tracks without the places that have none, and place moved up by those before it; null when every place has one,
+    // with place as it was.
+    virtual std::shared_ptr<const SearchTracks> withoutGaps(size_t &place) const = 0;
 };
 
 class SearchTask {
