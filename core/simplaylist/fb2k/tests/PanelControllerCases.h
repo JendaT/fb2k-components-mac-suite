@@ -288,6 +288,8 @@ TEST(configured_anew_it_stores_a_width_that_is_being_dragged) {
     window.input->configure({{"jl_slot", "2"}});
     rig.settle();
     CHECK_NEAR(window.paint().columnFills.at(0).w, group + 40, 0.01);
+    rig.wait(2000);
+    CHECK_NEAR(rig.open().paint().columnFills.at(0).w, group + 40, 0.01);
 }
 
 TEST(configured_anew_it_goes_on_where_nothing_can_be_stored) {
@@ -826,6 +828,36 @@ TEST(a_click_on_the_header_sorts_and_the_undo_takes_it_back) {
     said();
     window.input->shortcut(letter("z", ModPrimary));
     CHECK((said() == Lines{"undo"}));
+}
+
+TEST(the_undo_of_its_sort_shows_the_new_albums_at_once) {
+    reset();
+    addAlbums("A", 10);                                       // of 3, 3, 3 and 1
+    Rig rig;
+    for (int i = 0; i < 10; i++) setTitle(playlists()[0].items[(size_t)i], "%title%", std::string(1, (char)('j' - i)));
+    FakeWindow &window = rig.open();
+    const PanelPointer p = pointer({(double)columnX(window, kTitle), 8});
+    window.input->pressed(PanelPart::Header, p);
+    window.input->released(PanelPart::Header, p);
+    rig.settle();
+    CHECK_EQ(order(0), std::string("9 8 7 6 5 4 3 2 1 0"));
+    const auto between = [&](int64_t a, int64_t b) {
+        const RowPaintPlan plan = window.paint();
+        const PaintRow *first = rowOf(plan, a), *second = rowOf(plan, b);
+        return first && second ? second->box.y - first->box.bottom() : -1;
+    };
+    CHECK(between(0, 1) > 1);                                 // the album of one is first
+    const auto announce = changed();
+    changed() = [&] {
+        if (log().back() == "undo") std::reverse(playlists()[0].items.begin(), playlists()[0].items.end());
+        announce();
+    };
+    window.input->shortcut(letter("z", ModPrimary));
+    CHECK_EQ(order(0), std::string("0 1 2 3 4 5 6 7 8 9"));
+    CHECK_NEAR(between(0, 1), 0, 0.01);
+    CHECK(between(2, 3) > 1);
+    changed() = announce;
+    rig.settle();
 }
 
 TEST(a_column_can_be_moved_and_hidden_and_other_panels_hear_of_it) {
@@ -1465,7 +1497,7 @@ TEST(the_quit_lets_go_of_every_track) {
         addAlbums("A", 9);
         Rig rig;
         if (with == 2) rig.set(simplaylist_config::kDisplayStyle, kDisplayStyleGrid);
-        const metadb_handle_ptr track = playlists()[0].items[4];
+        const metadb_handle_ptr track = playlists()[0].items[with == 2 ? 3 : 4];   // an open album is known by its first
         const long before = holdersOf(track);
         FakeWindow &window = rig.open();
         const Point where = with == 2 ? Point{} : at(window, 4);
@@ -1473,6 +1505,7 @@ TEST(the_quit_lets_go_of_every_track) {
         if (with == 2) {                                      // the album is open
             const Rect tile = window.paint().tiles.at(1).cover;
             click(rig, window, {tile.x + tile.w / 2, tile.y + tile.h / 2});
+            CHECK(window.paint().block.has_value());
         }
         if (with == 3) {
             window.input->pressed(PanelPart::List, pointer(where));

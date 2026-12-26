@@ -96,7 +96,7 @@ struct PanelDrop : DropReader {
     // own formats; hasFiles: files, folders and links, and a text that isSupportedUrlText.
     virtual bool hasEntities() const = 0, hasTracks() const = 0, hasFiles() const = 0;
     virtual metadb_handle_list tracks() { return {}; }             // the host's own formats
-    virtual bool resolveFiles(std::function<void(metadb_handle_list tracks)> /*onMain*/) { return false; }   // later, in the drop's order; keeps the data by itself. False: nothing will come
+    virtual bool resolveFiles(std::function<void(metadb_handle_list tracks)> /*onMain*/) { return false; }   // later, in the drop's order, also when the panel has closed; keeps the data by itself. False: nothing will come
 
     std::optional<drag::OrderedDrop> entities() override { return std::nullopt; }
     std::optional<Payload> payload() override { return std::nullopt; }
@@ -198,7 +198,8 @@ struct PanelInput {
     // way has returned.
     virtual void closed() = 0;
     // The jl_* words; anything unknown is ignored. Both at any time: Windows configures a panel before its window is there, and
-    // asks after quitting(). Before opened() and after closed() configure() only keeps the words.
+    // asks after quitting(). Before opened() and after closed() configure() only keeps the words. In an open panel it makes the
+    // panel anew: the tag field closes and is saved, the pill and its list go and may come again, Find stays as it is.
     virtual HostParameters configuration() const = 0; virtual void configure(const HostParameters& words) = 0;
 
     // Painting: asked in paint. The answers may be worked out then, and covers asked for, but nothing is redrawn or placed inside.

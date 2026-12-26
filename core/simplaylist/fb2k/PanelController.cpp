@@ -116,19 +116,14 @@ void PanelController::configure(const HostParameters &words) {
 // What is open in the window goes, and what is typed or half done is kept, while the window can still be asked.
 void PanelController::leaveWindow() {
     runGuarded("Panel configured", [&] {
-        endLinks();
         leaveTagField();
         saveLeftTag();
     });
     runGuarded("Panel configured", [&] {
-        panelWentAway();
-        m_pill.hide();
+        m_pill.hide();   // and its list with it
         placePill();
     });
-    runGuarded("Panel configured", [&] {
-        m_header->cancel();
-        m_columns->storeGroupGestureForQuit();
-    });
+    runGuarded("Panel configured", [&] { m_header->cancel(); });   // which stores a width that is being dragged
     runGuarded("Panel configured", [&] { m_session->persistForQuit(); });
 }
 
