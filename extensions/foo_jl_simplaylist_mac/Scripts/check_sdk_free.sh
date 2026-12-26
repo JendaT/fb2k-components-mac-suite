@@ -58,7 +58,7 @@ fi
 
 # Project-relative. SimPlaylistView.mm covers SimPlaylistView.h and SimPlaylistView+Styles.h (and through it
 # core/simplaylist/GridLayout.h), and IconGlyphs.h, the jl_icon glyph table (p9s-design S2); SimPlaylistView+Rows.mm, the Rows style's category, covers SimPlaylistView+ListParts.h and
-# SimPlaylistViewDrawing.h, and with SimPlaylistView.mm SimPlaylistRowPainter.h; SimPlaylistView+Grid.mm is the Grid style's category, SimPlaylistView+Links.mm the Artist and
+# SimPlaylistViewDrawing.h, and with SimPlaylistView.mm SimPlaylistRowPainter.h and SimPlaylistPlanPainter.h; SimPlaylistView+Grid.mm is the Grid style's category, SimPlaylistView+Links.mm the Artist and
 # Album links' (K6), and SimPlaylistView+Edit.mm in-place tag editing's (S47), with SimPlaylistTagEdit.h.
 # SimPlaylistStyleMenu.mm covers
 # SimPlaylistStyleMenu.h and core/simplaylist/DisplayStyleOptions.h. SimPlaylistRoleBand.mm, the band (W7), covers its header, and

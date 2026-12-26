@@ -2182,6 +2182,7 @@ TEST(a_grid_selects_opens_and_plays_albums) {
     CHECK(plan.style == kDisplayStyleGrid);
     CHECK(plan.tiles.size() >= 4);
     if (plan.tiles.size() < 4) return;
+    CHECK(window.input->heading(1, -1, true).front().font == albumFont(1));   // the caption, in the face its height is made for
     const Rect tile = plan.tiles[1].cover;
     const Point middle{tile.x + tile.w / 2 - window.offset.x, tile.y + tile.h / 2 - window.offset.y};
     click(rig, window, middle);

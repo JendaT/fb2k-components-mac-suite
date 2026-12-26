@@ -382,7 +382,7 @@ std::vector<HeadingRun> PanelController::heading(std::int64_t group, std::int64_
         parts.badgeGlyph = glyph;
         parts.badgeRgba = decoration->badgeRGBA;
     }
-    return headingRuns(parts, caption ? smallFont(m_styled.displaySize, 600) : albumFont(m_styled.displaySize));
+    return headingRuns(parts, caption && !parts.durationBelow ? smallFont(m_styled.displaySize, 600) : albumFont(m_styled.displaySize));
 }
 
 // MARK: - Painting

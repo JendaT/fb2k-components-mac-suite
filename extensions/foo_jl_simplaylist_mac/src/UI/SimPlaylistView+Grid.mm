@@ -83,51 +83,6 @@ CGFloat captionLineHeight(NSInteger displaySize) {
     return heights[slot];
 }
 
-// Immutable, one for the process: the caption wraps at words, and the draw cuts its last line short.
-NSParagraphStyle *captionParagraphStyle() {
-    static NSParagraphStyle *style;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSMutableParagraphStyle *mutableStyle = [[NSMutableParagraphStyle alloc] init];
-        mutableStyle.lineBreakMode = NSLineBreakByWordWrapping;
-        mutableStyle.alignment = NSTextAlignmentLeft;
-        style = [mutableStyle copy];
-    });
-    return style;
-}
-
-NSBezierPath *trianglePath(const std::array<jl::Point, 3> &points) {
-    NSBezierPath *path = [NSBezierPath bezierPath];
-    [path moveToPoint:jl::cg(points[0])];
-    [path lineToPoint:jl::cg(points[1])];
-    [path lineToPoint:jl::cg(points[2])];
-    [path closePath];
-    return path;
-}
-
-void drawPlayBadge(const simplaylist::GridBadge &badge) {
-    [fb2k_ui::accentColor() setFill];
-    [[NSBezierPath bezierPathWithOvalInRect:jl::cg(badge.disc)] fill];
-    [[NSColor whiteColor] setFill];
-    [trianglePath(badge.triangle) fill];
-}
-
-// The echo's (W17, D225), in outline, over a dark wash so it reads on any cover.
-void drawEchoBadge(const simplaylist::GridBadge &badge) {
-    const CGFloat ring = simplaylist::kEchoRingWidth;
-    NSBezierPath *circle = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(jl::cg(badge.disc), ring / 2, ring / 2)];
-    [[NSColor colorWithWhite:0 alpha:simplaylist::kEchoDiscAlpha] setFill];
-    [circle fill];
-    [fb2k_ui::accentColor() setStroke];
-    circle.lineWidth = ring;
-    [circle stroke];
-    NSBezierPath *triangle = trianglePath(badge.triangle);
-    triangle.lineWidth = simplaylist::kEchoTriangleWidth;
-    triangle.lineJoinStyle = NSLineJoinStyleRound;
-    [[NSColor whiteColor] setStroke];
-    [triangle stroke];
-}
-
 NSRange groupRange(const simplaylist::GridGroupRange &groups) {
     return NSMakeRange((NSUInteger)groups.begin, (NSUInteger)groups.length());
 }
@@ -251,14 +206,14 @@ NSRange groupRange(const simplaylist::GridGroupRange &groups) {
             [drawing::pathOf(*tile.selection) stroke];
         }
         if (tile.match) drawing::ringFindMatch(jl::cg(tile.cover), tile.currentMatch);
-        if (tile.badge == GridTile::Badge::Playing) drawPlayBadge(simplaylist::gridBadge(tile.cover));
-        if (tile.badge == GridTile::Badge::Echo) drawEchoBadge(simplaylist::gridBadge(tile.cover));
+        if (tile.badge == GridTile::Badge::Playing) drawing::drawPlayBadge(simplaylist::gridBadge(tile.cover));
+        if (tile.badge == GridTile::Badge::Echo) drawing::drawEchoBadge(simplaylist::gridBadge(tile.cover));
         if (!tile.caption || tile.group >= (int64_t)headers.count) continue;
         if (!captionAttributes) {
             captionAttributes = @{
                 NSFontAttributeName: drawing::albumFont(self.displaySize),
                 NSForegroundColorAttributeName: fb2k_ui::textColor(),
-                NSParagraphStyleAttributeName: captionParagraphStyle()
+                NSParagraphStyleAttributeName: drawing::captionParagraphStyle()
             };
         }
         NSAttributedString *text = [self headerAttributedStringForGroup:(NSInteger)tile.group titleAttrs:captionAttributes];
@@ -298,7 +253,7 @@ NSRange groupRange(const simplaylist::GridGroupRange &groups) {
     }
     if (plan.block->pointer) {
         [fb2k_ui::accentColor() setFill];
-        [trianglePath(*plan.block->pointer) fill];
+        [drawing::trianglePath(*plan.block->pointer) fill];
     }
     if (plan.blockHeading) [self drawHeading:*plan.blockHeading];
 }

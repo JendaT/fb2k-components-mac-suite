@@ -86,8 +86,10 @@ struct PaintRow {
     bool struck = false;              // through every one of them, marks included
     std::optional<Outline> current;   // find's match, in MarkColour::Find
 
-    // With the diagnostics setting on, in ListGeometry::diagnosticBox.
+    // With the diagnostics setting on: a small line of text in its box.
     enum class Trouble { None, Unmapped, NoTexts } trouble = Trouble::None;
+    std::string troubleText;
+    Rect troubleBox;
 };
 
 struct PaintCover {
@@ -95,6 +97,7 @@ struct PaintCover {
     Rect box;
     bool sheen = false;    // not on a placeholder
     Rect caption;          // the album's heading under it, wrapped, centred and cut; empty for none
+    bool hovered = false;  // the caption, underlined
 };
 
 struct RowPaintPlan {

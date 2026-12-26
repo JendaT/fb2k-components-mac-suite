@@ -902,7 +902,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     }
     if (grid) [self grid_drawTilesOf:plan inRect:dirtyRect];
 
-    simplaylist::RowPainter painter(self, plan, source);
+    simplaylist::RowPainter painter(self.window, plan, source);
     for (const simplaylist::PaintRow &row : plan.rows) [self drawRow:row with:painter];
 
     if (!plan.covers.empty()) {
@@ -919,23 +919,15 @@ static void postRevealedIfShown(SimPlaylistView *view) {
 
 - (void)drawRow:(const simplaylist::PaintRow &)row with:(simplaylist::RowPainter &)painter {
     if (row.trouble == simplaylist::PaintRow::Trouble::Unmapped) {
-        [self drawDiagnostic:simplaylist::unmappedRowText(_layout.model, row.row) color:NSColor.systemRedColor inRow:row.box];
+        painter.trouble(row);
         return;
     }
     painter.fills(row);
     if (row.heading) [self drawHeading:*row.heading];
     if (row.trouble == simplaylist::PaintRow::Trouble::NoTexts) {
-        [self drawDiagnostic:simplaylist::missingValuesText(row.index) color:NSColor.systemOrangeColor inRow:row.box];
+        painter.trouble(row);
     }
     painter.texts(row);
-}
-
-- (void)drawDiagnostic:(const std::string &)text color:(NSColor *)color inRow:(const jl::Rect &)row {
-    NSDictionary *attrs = @{
-        NSFontAttributeName: [NSFont monospacedSystemFontOfSize:9 weight:NSFontWeightRegular],
-        NSForegroundColorAttributeName: color
-    };
-    [jl::ns(text) drawInRect:jl::cg([self listGeometry].diagnosticBox(row)) withAttributes:attrs];
 }
 
 - (void)drawHeading:(const simplaylist::PaintHeading &)heading {
@@ -1038,28 +1030,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
                                textColor:(NSColor *)textColor
                               dimmedColor:(NSColor *)dimmedColor
                           paragraphStyle:(NSParagraphStyle *)style {
-    NSMutableAttributedString *result = [[NSMutableAttributedString alloc] initWithString:text attributes:@{
-        NSFontAttributeName: font,
-        NSForegroundColorAttributeName: textColor,
-        NSParagraphStyleAttributeName: style
-    }];
-
-    // Copy the UTF-16 units out once: this runs per cell in the draw path, and a message per unit adds up. Cell values are
-    // short, so the common case stays on the stack: the heap buffer is only for outliers.
-    const NSUInteger length = text.length;
-    constexpr NSUInteger kStackChars = 256;
-    char16_t stackChars[kStackChars];
-    std::vector<char16_t> heapChars;
-    char16_t *chars = stackChars;
-    if (length > kStackChars) {
-        heapChars.resize(length);
-        chars = heapChars.data();
-    }
-    [text getCharacters:reinterpret_cast<unichar *>(chars) range:NSMakeRange(0, length)];
-    simplaylist::eachDimmedRun(std::u16string_view(chars, length), [&](size_t begin, size_t end) {
-        [result addAttribute:NSForegroundColorAttributeName value:dimmedColor range:NSMakeRange(begin, end - begin)];
-    });
-    return result;
+    return simplaylist::drawing::dimmedBrackets(text, font, textColor, dimmedColor, style);
 }
 
 // A track's column values, from the cache or else the data source, as its row draws them; nil while there are none.
@@ -1214,26 +1185,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
 }
 
 - (BOOL)drawsDarkAppearance {
-    NSAppearanceName name = [NSAppearance.currentDrawingAppearance
-        bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
-    return [name isEqualToString:NSAppearanceNameDarkAqua];
-}
-
-// The glow's round mask, made once.
-static CGImageRef albumGlowMask() {
-    static CGImageRef mask = [] {
-        constexpr int side = simplaylist::kGlowMaskSide;
-        std::vector<uint8_t> grey = simplaylist::glowMask();
-        CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
-        CGContextRef context = gray ? CGBitmapContextCreate(grey.data(), side, side, 8, side, gray,
-                                                            (CGBitmapInfo)kCGImageAlphaNone)
-                                    : nullptr;
-        CGImageRef image = context ? CGBitmapContextCreateImage(context) : nullptr;
-        if (context) CGContextRelease(context);
-        if (gray) CGColorSpaceRelease(gray);
-        return image;
-    }();
-    return mask;
+    return simplaylist::drawing::drawsDark();
 }
 
 - (void)fillWashOfCover:(NSImage *)cover
@@ -1241,70 +1193,11 @@ static CGImageRef albumGlowMask() {
               coverRect:(NSRect)coverRect
               dirtyRect:(NSRect)dirtyRect
                    dark:(BOOL)dark {
-    simplaylist::art::ArtWash wash;
-    if (!simplaylist::art::washOf(cover, &wash)) return;
-    const simplaylist::art::WashColor &colour = wash.forAppearance(dark);
-    const NSRect clip = NSIntersectionRect(band, dirtyRect);
-    if (NSIsEmptyRect(clip) || !(colour.topAlpha > 0)) return;
-    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
-    if (!context) return;
-    static CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextSaveGState(context);
-    CGContextSetBlendMode(context, kCGBlendModeNormal);
-    CGContextClipToRect(context, clip);
-    if (!NSIsEmptyRect(coverRect)) {
-        // Even across the band at the floor alpha.
-        const CGFloat components[4] = {colour.r, colour.g, colour.b, colour.floorAlpha};
-        CGColorRef even = CGColorCreate(srgb, components);
-        if (even) {
-            CGContextSetFillColorWithColor(context, even);
-            CGContextFillRect(context, clip);
-            CGColorRelease(even);
-        }
-        // Then the cover's colours around it: its 4 x 4 cells scaled smoothly to the square, through the round mask.
-        const CGRect glow = jl::cg(simplaylist::glowSquare(jl::rect(coverRect)));
-        if (colour.glowAlpha > 0 && CGRectIntersectsRect(glow, clip)) {
-            CGImageRef cells = simplaylist::art::glowImageOf(cover, dark);
-            CGImageRef mask = albumGlowMask();
-            if (cells && mask) {
-                // The view is flipped: turned over within the square, the cells' top row, the cover's top, is drawn at
-                // the top. The mask is round, so it reads the same either way.
-                CGContextTranslateCTM(context, 0, CGRectGetMinY(glow) + CGRectGetMaxY(glow));
-                CGContextScaleCTM(context, 1, -1);
-                CGContextClipToMask(context, glow, mask);
-                CGContextSetAlpha(context, colour.glowAlpha);
-                CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
-                CGContextDrawImage(context, glow, cells);
-            }
-        }
-    } else {
-        // No cover beside the band (Grid's open block): from topAlpha at its top to floorAlpha.
-        const CGFloat components[8] = {colour.r, colour.g, colour.b, colour.topAlpha,
-                                       colour.r, colour.g, colour.b, colour.floorAlpha};
-        const CGFloat locations[2] = {0, 1};
-        CGGradientRef gradient = CGGradientCreateWithColorComponents(srgb, components, locations, 2);
-        if (gradient) {
-            const CGFloat fade = simplaylist::washFade(NSHeight(band));
-            // y grows downward in the view, so the top is the gradient's start; past its end the floor alpha holds.
-            CGContextDrawLinearGradient(context, gradient, CGPointMake(NSMinX(band), NSMinY(band)),
-                                        CGPointMake(NSMinX(band), NSMinY(band) + fade),
-                                        kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
-            CGGradientRelease(gradient);
-        }
-    }
-    CGContextRestoreGState(context);
+    simplaylist::drawing::fillWash(cover, band, coverRect, dirtyRect, dark);
 }
 
 - (void)drawEmptyState {
-    NSString *text = jl::ns(simplaylist::kEmptyListText);
-    NSDictionary *attrs = @{
-        NSFontAttributeName: jl::font(simplaylist::emptyListFont()),
-        NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor()
-    };
-    // Center within the visible rect, not the dirty rect (partial redraws
-    // would otherwise shift the message)
-    const jl::Point at = simplaylist::centredText(jl::size([text sizeWithAttributes:attrs]), jl::rect([self visibleRect]));
-    [text drawAtPoint:jl::cg(at) withAttributes:attrs];
+    simplaylist::drawing::drawEmptyList([self visibleRect]);
 }
 
 #pragma mark - Group Column (Album Art)
