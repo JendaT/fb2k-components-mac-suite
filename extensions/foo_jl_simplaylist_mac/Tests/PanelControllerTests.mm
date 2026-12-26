@@ -9,7 +9,7 @@
 // TEST_DEPS: ../../core/simplaylist/fb2k/BrowsingVerbs.cpp ../../core/simplaylist/fb2k/ColumnProviders.cpp ../../core/simplaylist/fb2k/ColumnTexts.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/ConfigAnchorStore.cpp ../../core/simplaylist/fb2k/ConfigStore.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/FindIndex.cpp ../../core/simplaylist/fb2k/LayoutDetection.cpp ../../core/simplaylist/fb2k/OpenPanels.cpp
-// TEST_DEPS: ../../core/simplaylist/fb2k/PanelCallbacks.cpp ../../core/simplaylist/fb2k/PanelSelection.cpp ../../core/simplaylist/fb2k/PanelTrackMenu.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/PanelCallbacks.cpp ../../core/simplaylist/fb2k/PlaylistNotesService.cpp ../../core/simplaylist/fb2k/PanelSelection.cpp ../../core/simplaylist/fb2k/PanelTrackMenu.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/PanelController.cpp ../../core/simplaylist/fb2k/PanelControllerBand.cpp ../../core/simplaylist/fb2k/PanelControllerFind.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/PanelControllerLinks.cpp ../../core/simplaylist/fb2k/PanelControllerList.cpp ../../core/simplaylist/fb2k/PanelControllerMenus.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/PanelControllerStatus.cpp ../../core/simplaylist/fb2k/PanelControllerStyles.cpp ../../core/simplaylist/fb2k/PanelControllerTagEdit.cpp

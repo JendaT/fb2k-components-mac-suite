@@ -3162,4 +3162,110 @@ TEST(the_pill_has_its_whole_line_as_its_tip) {
     CHECK_EQ(window.pillTip.text, std::string("Copying"));    // made anew, it is told again
 }
 
+// --- The notes of every playlist (PlaylistNotesService.h) ---
+
+// The property, whose name and bytes are what every version finds its notes by.
+std::string storedNotes(size_t list) {
+    const auto &all = playlists().at(list).properties;
+    if (all.empty()) return "none";
+    CHECK_EQ(all.size(), 1u);
+    CHECK_EQ(all.begin()->first, "79535678-C91C-4BCA-ACB1-2C029BAA3AC2");
+    return all.begin()->second;
+}
+std::string noteBytes(size_t count, size_t at, const std::string &next, const std::string &previous) {
+    return "{\"count\":" + std::to_string(count) + ",\"notes\":[{\"at\":" + std::to_string(at) + ",\"next\":{\"p\":\"file:///m/A/" + next +
+           ".flac\",\"s\":0},\"prev\":{\"p\":\"file:///m/A/" + previous + ".flac\",\"s\":0},\"style\":\"plain\",\"text\":\"n\"}],\"v\":1}";
+}
+PlaylistRef refOf(size_t list) { return PlaylistRef::fromGuid(playlists().at(list).guid); }
+size_t placeOfNote(Rig &rig, size_t list) {
+    const std::vector<Note> notes = rig.notes.store().notesOf(refOf(list));
+    return notes.size() == 1 ? notes[0].at : SIZE_MAX;
+}
+
+TEST(a_playlists_notes_follow_it_and_are_saved_in_it) {
+    reset();
+    addAlbums("A", 6);
+    addAlbums("B", 3);
+    for (const size_t shown : {size_t{0}, size_t{1}}) {      // the same for a playlist no panel shows
+        active() = shown;
+        Rig rig;
+        auto &tracks = playlists()[0].items;
+        const std::vector<metadb_handle_ptr> all = tracks;
+        PlaylistNotesStore &store = rig.notes.store();
+        const auto turn = [&](size_t selected) { playlists()[0].selected.assign(selected, false), rig.tell(); };
+
+        turn(6);
+        CHECK_EQ(storedNotes(0), "none");
+        const uint64_t draft = store.beginDraft(refOf(0), 2);
+        CHECK(store.edit(refOf(0), draft, "n", "plain") == NoteSave::Saved);
+        CHECK_EQ(storedNotes(0), noteBytes(6, 2, "2", "1"));
+
+        tracks.erase(tracks.begin());
+        turn(5);
+        CHECK_EQ(placeOfNote(rig, 0), 1u);
+        CHECK_EQ(storedNotes(0), noteBytes(6, 2, "2", "1")); // not in the callback, nor in its turn
+        rig.wait(1100);
+        CHECK_EQ(storedNotes(0), noteBytes(5, 1, "2", "1"));
+
+        std::reverse(tracks.begin(), tracks.end());          // 5 4 3 2 1
+        turn(5);
+        CHECK_EQ(placeOfNote(rig, 0), 3u);
+        tracks.insert(tracks.begin(), all[0]);
+        turn(6);
+        CHECK_EQ(placeOfNote(rig, 0), 4u);
+        tracks[4] = playlists()[1].items[0];                 // other tracks in the same places
+        pfc::bit_array_bittable which(6);
+        which.set(4, true);
+        eachPlaylist(playlist_callback::flag_on_items_replaced, [&](playlist_callback &c) {
+            c.on_items_replaced(0, which, pfc::list_t<playlist_callback::t_on_items_replaced_entry>());
+        });
+        rig.remember();
+        rig.wait(1100);
+        CHECK_EQ(storedNotes(0), noteBytes(5, 1, "2", "1")); // of several changes, a second after the last
+        rig.wait(1100);
+        CHECK(storedNotes(0).find("file:///m/B/0.flac") != std::string::npos);
+
+        // As an undo does it.
+        tracks.clear();
+        turn(0);
+        tracks = all;
+        turn(6);
+        CHECK_EQ(placeOfNote(rig, 0), 2u);
+
+        // What the last second changed is saved at the quit, and nothing after it.
+        tracks.erase(tracks.begin());
+        turn(5);
+        rig.callbacks->quit();
+        CHECK_EQ(storedNotes(0), noteBytes(5, 1, "2", "1"));
+        rig.wait(1100);
+        CHECK_EQ(storedNotes(0), noteBytes(5, 1, "2", "1"));
+        CHECK_EQ(storedNotes(1), "none");
+        tracks = all;
+        playlists()[0].selected.assign(6, false);
+        playlists()[0].properties.clear();
+    }
+}
+
+TEST(the_browser_takes_no_note_and_a_closed_playlist_keeps_none) {
+    reset();
+    addAlbums("A", 3);
+    addAlbums("B", 3);
+    Rig rig;
+    PlaylistNotesStore &store = rig.notes.store();
+    rig.router.browser = 1;
+    CHECK(store.allowed(refOf(1)) == NotesAllowed::Yes);     // Browsing is off
+    rig.browse(true);
+    CHECK(store.allowed(refOf(1)) == NotesAllowed::NotHere);
+    CHECK_EQ(store.beginDraft(refOf(1), 0), 0u);
+    const PlaylistRef a = refOf(0);
+    const uint64_t draft = store.beginDraft(a, 1);
+    CHECK(draft != 0);
+    playlists().erase(playlists().begin());
+    active() = 0;
+    const pfc::bit_array_one first(0);
+    eachPlaylist(playlist_callback::flag_on_playlists_removed, [&](playlist_callback &c) { c.on_playlists_removed(first, 2, 1); });
+    CHECK(store.edit(a, draft, "n", "plain") == NoteSave::Gone);
+    CHECK(store.notesOf(a).empty());
+}
+
 }  // namespace world

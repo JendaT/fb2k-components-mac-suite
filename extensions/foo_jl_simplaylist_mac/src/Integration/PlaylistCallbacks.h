@@ -50,6 +50,8 @@ private:
 namespace simplaylist {
 // What the manager above goes through.
 JL_HIDDEN jl::simplaylist::PanelCallbacks &panelCallbacks();
+// Every playlist's notes, which the callbacks keep right.
+JL_HIDDEN jl::simplaylist::PlaylistNotesService &playlistNotes();
 // The panels, which the callbacks go to.
 JL_HIDDEN jl::simplaylist::OpenPanels &openPanels();
 }

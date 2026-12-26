@@ -8,7 +8,7 @@
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
 // TEST_DEPS: src/Integration/PlaylistCallbacks.mm ../../core/simplaylist/fb2k/OpenPanels.cpp src/Integration/HostServices.mm src/Integration/SdkPlaylistHost.mm
-// TEST_DEPS: ../../core/simplaylist/fb2k/PanelCallbacks.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/PanelCallbacks.cpp ../../core/simplaylist/fb2k/PlaylistNotesService.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
 // TEST_FRAMEWORKS: AppKit
 
 #import "../src/Core/AlbumArtCache.h"
@@ -31,6 +31,7 @@
 #import "TestHarness.h"
 
 #include <chrono>
+#include <cstring>
 
 using namespace simplaylist;
 
@@ -115,7 +116,9 @@ using PanelPtr = std::shared_ptr<Panel>;
 
 // --- foobar2000's part ---
 
-void fake_host::called(const char *) {}
+void fake_host::called(const char *what) {
+    if (std::strcmp(what, "playlist_set_property") == 0) note("notes written");
+}
 void fake_host::console(const std::string &line) { note("console: " + line); }
 JL_BEGIN
 namespace fb2kx {
@@ -534,6 +537,12 @@ void testQuit(const PanelPtr &one) {
     tellSelection(0);
     tellModified(0, mask(10, {0}), false);
     tellTags(tracksOf(0, 0, 1), true);
+    // A note whose playlist has just changed.
+    PlaylistNotesStore &notes = playlistNotes().store();
+    CHECK(notes.edit(refAt(2), notes.beginDraft(refAt(2), 2), "n", "plain") == NoteSave::Saved, "a note");
+    auto &shorter = fake_host::state().playlists[2].items;
+    shorter.erase(shorter.begin());
+    tellRemoved(2, mask(4, {0}), 4, 3);
     taken();
     const auto alive = fake_host::tracksAlive.load();
     auto place = std::make_unique<QuitGate::Entry>(hostQuitGate().enter());
@@ -555,13 +564,14 @@ void testQuit(const PanelPtr &one) {
     EXPECT("the parts in turn", {
         "stop router", "stop kinds", "stop sorts", "stop search", "stop welcome", "stop status", "stop art", "stop builder",
         "one: store columns", "console: [SimPlaylist] Save on shutdown failed", "one: stop",
-        "layouts", "stop playing guard with 1+2+1", "stop library sort with 1+1+1", "stop finder open with 1+1+1",
+        "layouts", "notes written", "stop playing guard with 1+2+1", "stop library sort with 1+1+1", "stop finder open with 1+1+1",
         "console: [SimPlaylist] 1 background task(s) still running at quit"});
     place.reset();
     CHECK(fake_host::callbacks<Single>.empty() && fake_host::callbacks<Every>.empty() &&
               fake_host::callbacks<metadb_io_callback_dynamic>.empty(), "no callback is left");
     CHECK(!manager().changesPending() && fake_host::tracksAlive == alive && script.expired(), "nothing is kept");
     CHECK(!manager().isWatched(refAt(1)), "nothing is watched");
+    CHECK(fake_host::state().playlists[2].properties.begin()->second.starts_with("{\"count\":3,\"notes\":[{\"at\":1,"), "the note is saved where it stands now");
     watch(one, refAt(1));
     CHECK(!manager().isWatched(refAt(1)) && fake_host::callbacks<Every>.empty(), "nor from here on");
     manager().onSelectionChanged();

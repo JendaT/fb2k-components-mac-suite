@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -63,10 +64,12 @@ struct Heard {
 };
 
 struct FakePlaylists : playlist_manager_v5 {
+    using Properties = std::map<std::string, std::string>;  // by print_guid's text
     struct List {
         GUID guid{};
         std::vector<metadb_handle_ptr> items;
         std::vector<size_t> selected;
+        Properties properties;
     };
     inline static std::vector<List> lists;
     inline static size_t active = 0;
@@ -174,10 +177,22 @@ struct FakePlaylists : playlist_manager_v5 {
     void modify_callback(playlist_callback*, unsigned) override { unasked(); }
     void modify_callback(playlist_callback_single*, unsigned) override { unasked(); }
     bool playlist_execute_default_action(t_size, t_size) override { unasked(); }
-    void playlist_set_property(t_size, const GUID&, stream_reader*, t_size, abort_callback&) override { unasked(); }
-    bool playlist_get_property(t_size, const GUID&, stream_writer*, abort_callback&) override { unasked(); }
-    bool playlist_have_property(t_size, const GUID&) override { unasked(); }
-    bool playlist_remove_property(t_size, const GUID&) override { unasked(); }
+    virtual Properties &propertiesOf(size_t list) { return lists.at(list).properties; }
+    static std::string nameOf(const GUID &property) { return pfc::print_guid(property).get_ptr(); }
+    void playlist_set_property(t_size list, const GUID &property, stream_reader *from, t_size size, abort_callback &abort) override {
+        std::string bytes(size, '\0');
+        from->read_object(bytes.data(), size, abort);
+        propertiesOf(list)[nameOf(property)] = std::move(bytes);
+    }
+    bool playlist_get_property(t_size list, const GUID &property, stream_writer *to, abort_callback &abort) override {
+        const Properties &all = propertiesOf(list);
+        const auto found = all.find(nameOf(property));
+        if (found == all.end()) return false;
+        to->write_object(found->second.data(), found->second.size(), abort);
+        return true;
+    }
+    bool playlist_have_property(t_size list, const GUID &property) override { return propertiesOf(list).count(nameOf(property)) > 0; }
+    bool playlist_remove_property(t_size list, const GUID &property) override { return propertiesOf(list).erase(nameOf(property)) > 0; }
     void playlist_set_runtime_property(t_size, const GUID&, service_ptr_t<service_base>) override { unasked(); }
     bool playlist_get_runtime_property(t_size, const GUID&, service_ptr_t<service_base>&) override { unasked(); }
     bool playlist_have_runtime_property(t_size, const GUID&) override { unasked(); }

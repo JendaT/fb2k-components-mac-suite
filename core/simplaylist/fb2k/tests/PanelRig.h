@@ -254,8 +254,9 @@ struct Rig {
     OpenPanels panels{[] { return playlistRefAt(active()); }};
     Parts callbackParts;
     PanelCallbacksTrace callbackTrace;
+    PlaylistNotesService notes{*executor, [this](const PlaylistRef &ref) { return RigPlaylists(hosts, browsing).roleOf(ref); }};
     std::unique_ptr<PanelCallbacks> callbacks =
-        std::make_unique<PanelCallbacks>(PanelCallbacks::Host{*executor, gate, panels, callbackParts, callbackTrace, layouts});
+        std::make_unique<PanelCallbacks>(PanelCallbacks::Host{*executor, gate, panels, callbackParts, callbackTrace, layouts, notes});
     SdkPlaylists::Services hosts{gate, sorts, [this] { return callbacks->events().pending(); },
                                  [](const std::vector<std::optional<std::string>> &names) {
                                      std::vector<size_t> order(names.size());

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "PlaylistNotesService.h"
 #include "ProfileLayouts.h"
 #include "simplaylist/PanelEvents.h"
 
@@ -82,6 +83,7 @@ public:
         PanelCallbackParts &parts;
         PanelCallbacksTrace &trace;
         ProfileLayouts &layouts;
+        PlaylistNotesService &notes;   // followed here, and saved after flushLayouts, while the callback of every playlist still listens
     };
     explicit PanelCallbacks(Host host);
     ~PanelCallbacks();

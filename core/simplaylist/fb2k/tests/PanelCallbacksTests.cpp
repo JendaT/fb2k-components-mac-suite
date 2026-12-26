@@ -92,7 +92,8 @@ struct Rig {
     Parts parts{closing};
     PanelCallbacksTrace trace;
     ProfileLayouts layouts{{gate, std::make_shared<MemoryFiles>(), executor, std::make_shared<ManualClock>(), [](const PlaylistRef &) {}, [] {}}};
-    PanelCallbacks callbacks{{*executor, gate, panels, parts, trace, layouts}};
+    PlaylistNotesService notes{*executor, [](const PlaylistRef &) { return PlaylistRole::None; }};
+    PanelCallbacks callbacks{{*executor, gate, panels, parts, trace, layouts, notes}};
 };
 
 // The service as foobar2000 finds it.

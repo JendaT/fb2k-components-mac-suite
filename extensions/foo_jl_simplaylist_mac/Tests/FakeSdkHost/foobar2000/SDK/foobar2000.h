@@ -164,6 +164,7 @@ public:
     void set_size(size_t count) { m_items.resize(count); }
     size_t get_size() const { return m_items.size(); }
     const T *get_ptr() const { return m_items.data(); }
+    T *get_ptr() { return m_items.data(); }
     T &operator[](size_t i) { return m_items[i]; }
 
 private:
@@ -766,6 +767,13 @@ struct playlist_manager {
     void playlist_set_property(t_size i, const GUID &which, const pfc::array_t<uint8_t> &value) {
         in("playlist_set_property");
         at(i).properties[pfc::print_guid(which).c_str()] = std::string((const char *)value.get_ptr(), value.get_size());
+    }
+    bool playlist_have_property(t_size i, const GUID &which) {
+        return in("playlist_have_property").playlists.at(i).properties.count(pfc::print_guid(which).c_str()) > 0;
+    }
+    bool playlist_remove_property(t_size i, const GUID &which) {
+        in("playlist_remove_property");
+        return at(i).properties.erase(pfc::print_guid(which).c_str()) > 0;
     }
     t_size create_playlist(const char *name, t_size, t_size) {
         auto &all = in("create_playlist").playlists;

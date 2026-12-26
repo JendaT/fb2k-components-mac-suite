@@ -155,7 +155,8 @@ PANEL_SOURCES=(
     ../../core/simplaylist/fb2k/PanelControllerList.cpp ../../core/simplaylist/fb2k/PanelControllerMenus.cpp
     ../../core/simplaylist/fb2k/PanelControllerStatus.cpp ../../core/simplaylist/fb2k/PanelControllerStyles.cpp
     ../../core/simplaylist/fb2k/PanelControllerTagEdit.cpp ../../core/simplaylist/fb2k/PanelSelection.cpp
-    ../../core/simplaylist/fb2k/PanelTrackMenu.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp
+    ../../core/simplaylist/fb2k/PanelTrackMenu.cpp ../../core/simplaylist/fb2k/PlaylistNotesService.cpp
+    ../../core/simplaylist/fb2k/ProfileLayouts.cpp
     ../../core/simplaylist/fb2k/RowDecorators.cpp ../../core/simplaylist/fb2k/RowSources.cpp
     ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkKindsHost.cpp
     ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TagRead.cpp
