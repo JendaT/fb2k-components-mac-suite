@@ -79,9 +79,6 @@ SDK_DIR="${FB2K_SDK_PATH:-$CORE_ROOT/SDK-2026-10-01}"
 echo "==> Compiling unit tests (StreamResolver)..."
 core_cxx "${OBJCXX_FLAGS[@]}" -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000" \
     "$PROJECT_DIR/Tests/StreamResolverTests.mm" \
-    "$PROJECT_DIR/src/Services/TidalStreamResolver.mm" \
-    "$PROJECT_DIR/src/Services/TidalAlbumTrackStore.mm" \
-    "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
     "$PROJECT_DIR/src/Services/TidalSharedServices.mm" \
     "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     "${LINK_FLAGS[@]}" \

@@ -7,7 +7,6 @@
 
 #import "../src/API/TidalConstants.h"
 #import "../src/API/TidalSession.h"
-#import "../src/Core/BrowserState.h"
 #import "../src/Core/TidalConvert.h"
 #import "../src/Core/TidalErrors.h"
 #include "TestHarness.h"
