@@ -10,12 +10,14 @@
 #import "PlaybackControlsItemViews.h"
 #import "TrackInfoView.h"
 #import "VolumeSliderView.h"
+#include "../../../../shared/ThemeColor.h"
 #include "Bridge.h"
 #include <algorithm>
 
 using namespace jl::playback_controls;
 
 NSNotificationName const PlaybackControlsEditingEndedNotification = @"PlaybackControlsEditingEnded";
+NSNotificationName const PlaybackControlsSliderFillNotification = @"PlaybackControlsSliderFill";
 
 namespace {
 struct Shown {
@@ -29,6 +31,15 @@ void keepKeysFrom(NSView *view) {
     if ([view isKindOfClass:NSControl.class]) ((NSControl *)view).refusesFirstResponder = YES;
     if ([view isKindOfClass:TrackInfoView.class]) ((TrackInfoView *)view).refusesFirstResponder = YES;
     for (NSView *part in view.subviews) keepKeysFrom(part);
+}
+
+NSColor *fillColor(const SliderFill &fill) {
+    switch (fill.colour) {
+        case SliderColour::Accent: return nil;
+        case SliderColour::Grey: return NSColor.secondaryLabelColor;
+        case SliderColour::Own: break;
+    }
+    return JLColorFromARGB(fill.own);
 }
 
 const NSTimeInterval kHold = 0.5;
@@ -71,6 +82,8 @@ __weak PlaybackControlsPanelView *g_edited = nil;
         hold.delaysPrimaryMouseButtonEvents = NO;
         hold.delegate = self;
         [self addGestureRecognizer:hold];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(showSliderFill)
+                                                   name:PlaybackControlsSliderFillNotification object:nil];
         [self showArrangement];
     }
     return self;
@@ -90,8 +103,19 @@ __weak PlaybackControlsPanelView *g_edited = nil;
                                                 ^(NSView *clicked) { [weakSelf click:copy from:clicked]; });
     view.translatesAutoresizingMaskIntoConstraints = YES;  // -layout sets the frames
     view.hidden = YES;
+    [self showSliderFillIn:view of:item];
     if (_overlay) keepKeysFrom(view);
     return view;
+}
+
+- (void)showSliderFillIn:(NSView *)view of:(const Item &)item {
+    if (item.type == ItemType::Volume) ((PlaybackControlsVolumeItem *)view).fillColor = fillColor(_model->sliderFill());
+    if (item.type == ItemType::Seek) ((PlaybackControlsSeekItem *)view).trackFillColor = fillColor(_model->sliderFill());
+}
+
+- (void)showSliderFill {
+    if (!_model) return;
+    for (const Shown &shown : _shown) [self showSliderFillIn:shown.view of:shown.item];
 }
 
 - (void)addItem:(NSView *)view {

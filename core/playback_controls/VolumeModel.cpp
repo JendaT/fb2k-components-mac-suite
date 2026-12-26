@@ -16,15 +16,17 @@ const char* speakerSymbol(Speaker speaker) {
     return "speaker.wave.3.fill";
 }
 
+namespace { constexpr double kCurveDb = 60; }                  // 20 dB for each tenfold of the gain, which is a cube
+
 double VolumeModel::sliderFromDb(float db) {
     if (db >= 0.0f) return 100;
-    return db > kLeastDb ? 100 * (1 - db / double{kLeastDb}) : 0;
+    return db > kSilentDb ? 100 * std::pow(10.0, db / kCurveDb) : 0;
 }
 
 float VolumeModel::dbFromSlider(double slider) {
     if (slider <= 0) return kSilentDb;
     if (slider >= 100) return 0.0f;
-    return static_cast<float>(kLeastDb * (1 - slider / 100));
+    return std::max(kSilentDb, static_cast<float>(kCurveDb * std::log10(slider / 100)));
 }
 
 float VolumeModel::stepped(float db, int direction, float step) {

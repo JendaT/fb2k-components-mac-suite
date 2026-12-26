@@ -11,6 +11,7 @@
 #import "PlaybackControlsPanelView.h"
 #import "PlaybackControlsSlider.h"
 #include "../../../../shared/PreferencesCommon.h"
+#include "../../../../shared/ThemeColor.h"
 #include "../Integration/ComponentInfo.h"
 #include "Bridge.h"
 #include "Services.h"
@@ -121,6 +122,10 @@ struct SwitchRow {
     PlaybackControlsPaletteView *_palette;       // with the editor
     std::vector<UseRow> _useRows;                // a pop-up's tag is its index
     std::vector<SwitchRow> _switches;
+    jl::SettingRow _colourRow, _ownColourRow;
+    NSTextField *_colourLabel;
+    NSPopUpButton *_colourPopup;                 // an item's tag is what is stored
+    NSColorWell *_colourWell;
 }
 
 - (instancetype)initWithShared:(const PanelShared &)shared player:(std::unique_ptr<Player>)player shellInstalled:(BOOL)shellInstalled {
@@ -288,6 +293,22 @@ struct SwitchRow {
         button.accessibilityHelp = help.stringValue;
         _switches.push_back({std::move(row), button, help});
     }
+    _colourRow = sliderColourRow();
+    _ownColourRow = sliderOwnColourRow();
+    _colourLabel = [NSTextField labelWithString:jl::ns(_colourRow.label)];
+    _colourPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    for (const auto &[value, name] : _colourRow.choices) {
+        [_colourPopup addItemWithTitle:jl::ns(name)];
+        _colourPopup.lastItem.tag = (NSInteger)value;
+    }
+    _colourPopup.target = self;
+    _colourPopup.action = @selector(colourChosen:);
+    _colourPopup.accessibilityLabel = _colourLabel.stringValue;
+    _colourWell = [[NSColorWell alloc] initWithFrame:NSZeroRect];
+    _colourWell.target = self;
+    _colourWell.action = @selector(ownColourPicked:);
+    _colourWell.accessibilityLabel = jl::ns(_ownColourRow.label);
+    for (NSView *view in @[ _colourLabel, _colourPopup, _colourWell ]) [_page addSubview:view];
 }
 
 #pragma mark - Showing
@@ -331,7 +352,15 @@ struct SwitchRow {
     for (const SwitchRow &each : _switches) {
         each.button.state = jl::settingValue(each.row, *_shared->settings) != 0 ? NSControlStateValueOn : NSControlStateValueOff;
     }
+    [self showColour];
     [self layOut];
+}
+
+- (void)showColour {
+    [_colourPopup selectItemWithTag:(NSInteger)jl::settingValue(_colourRow, *_shared->settings)];
+    _colourWell.hidden = !_ownColourRow.visible(*_shared->settings);
+    if (_colourWell.hidden) [_colourWell deactivate];
+    else if (!_colourWell.active) _colourWell.color = JLColorFromARGB(sliderFill(*_shared->settings).own);
 }
 
 - (void)makeUseRows:(const std::vector<PanelUse> &)uses {
@@ -467,7 +496,10 @@ struct SwitchRow {
         [self place:each.button x:kLeft + kTextInset y:y width:kInner - kTextInset];
         y = [self placeHint:each.help x:kLeft + kHintIndent y:y + 21 width:kInner - kHintIndent] + kRowGap;
     }
-    return y - kRowGap;
+    _colourLabel.frame = NSMakeRect(kLeft, y + 4, 150, 17);
+    const CGFloat x = [self place:_colourPopup x:kLeft + 154 y:y width:160];
+    _colourWell.frame = NSMakeRect(x + kButtonGap, y, 44, 22);
+    return y + 24;
 }
 
 #pragma mark - Editing
@@ -601,6 +633,21 @@ struct SwitchRow {
 
 - (void)switched:(NSButton *)sender {
     jl::changeSetting(_switches[(size_t)sender.tag].row, *_shared->settings, sender.state == NSControlStateValueOn);
+}
+
+- (void)colourChosen:(NSPopUpButton *)sender {
+    jl::changeSetting(_colourRow, *_shared->settings, (double)sender.selectedTag);
+    [self sliderFillChanged];
+}
+
+- (void)ownColourPicked:(NSColorWell *)sender {
+    jl::changeSetting(_ownColourRow, *_shared->settings, (double)JLARGBFromColor(sender.color));
+    [self sliderFillChanged];
+}
+
+- (void)sliderFillChanged {
+    [self showColour];
+    [NSNotificationCenter.defaultCenter postNotificationName:PlaybackControlsSliderFillNotification object:nil];
 }
 
 - (void)copyLine:(id)sender {

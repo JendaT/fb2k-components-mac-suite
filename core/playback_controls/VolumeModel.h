@@ -10,15 +10,15 @@ enum class Speaker { Muted, NoWaves, OneWave, TwoWaves, ThreeWaves };
 
 const char* speakerSymbol(Speaker speaker);                     // SF Symbols
 
-// The volume control: a slider from 0 to 100 with a mute button, or the steps of StepVolume.h. The slider goes from -60 to
-// 0 dB, the loudest, and its left end is silence, -100 dB, which is also how it mutes. What lies between -100 and -60
-// shows at the left end. Main thread.
+// The volume control: a slider from 0 to 100 with a mute button, or the steps of StepVolume.h. The slider follows how loud
+// things sound: the gain is the cube of its position, so 50 is -18 dB and 25 is -36 dB (the curve is Scannou's, pull request
+// 67). Its left end is silence, -100 dB, which is also how it mutes. Main thread.
 class VolumeModel {
 public:
     VolumeModel() = default;
     explicit VolumeModel(const VolumeDisplay& display) : display_(display) {}
 
-    static constexpr float kLeastDb = -60;
+    static constexpr float kLeastDb = -60;                     // for the wheel
 
     static double sliderFromDb(float db);
     static float dbFromSlider(double slider);

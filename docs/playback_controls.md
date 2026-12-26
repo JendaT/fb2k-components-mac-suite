@@ -26,7 +26,7 @@ A track that takes a moment to open, such as a slow stream, shows "Opening...".
 
 ### Volume
 
-The slider runs from silence at the left end through -60 dB to 0 dB, full volume, at the right end. Hold Option while dragging to move it more slowly. The mouse wheel, or two fingers on a trackpad, changes the volume while the pointer is over the control.
+The slider follows how loud things sound: the right end is 0 dB, full volume, the middle -18 dB, a quarter of the way -36 dB, and the left end is silence. Hold Option while dragging to move it more slowly. The mouse wheel, or two fingers on a trackpad, changes the volume while the pointer is over the control.
 
 Click the speaker to mute, and again to return to the last volume you could hear.
 
@@ -94,6 +94,7 @@ Put it in place of the panel's line in the layout editor.
 |---------|---------|
 | Change the volume by scrolling over it | On |
 | Hold the mouse on an empty spot to customize | On |
+| Color of the sliders: the system's accent, grey or your own | System accent |
 
 ## Layout Editor
 

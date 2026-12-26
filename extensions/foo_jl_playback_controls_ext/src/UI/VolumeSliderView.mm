@@ -216,6 +216,14 @@ namespace slider = jl::playback_controls::slider;
     [self updateVisibility];
 }
 
+- (NSColor *)fillColor {
+    return self.slider.trackFillColor;
+}
+
+- (void)setFillColor:(NSColor *)fillColor {
+    self.slider.trackFillColor = fillColor;
+}
+
 - (void)updateSlider {
     self.slider.doubleValue = _model.slider();
     NSString *volume = @(_model.tooltip().c_str());

@@ -39,6 +39,8 @@ typedef NS_ENUM(NSInteger, VolumeSliderOrientation) {
 
 @property (nonatomic, weak, nullable) id<VolumeSliderViewDelegate> delegate;
 @property (nonatomic, assign) VolumeSliderOrientation orientation;
+// Left of the knob; nil for the system's accent
+@property (nonatomic, strong, nullable) NSColor *fillColor;
 
 // Volume in dB (0 = max, -100 = mute)
 @property (nonatomic, assign, readonly) float volumeDB;

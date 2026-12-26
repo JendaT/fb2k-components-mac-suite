@@ -349,9 +349,16 @@ static const CGFloat kPopoverMargin = 12;
     return self;
 }
 
+- (void)setFillColor:(NSColor *)fillColor {
+    _fillColor = fillColor;
+    _slider.fillColor = fillColor;
+    _popoverSlider.fillColor = fillColor;
+}
+
 - (VolumeSliderView *)makeSlider {
     VolumeSliderView *slider = [[VolumeSliderView alloc] initWithOrientation:VolumeSliderOrientationHorizontal memory:*_memory];
     slider.delegate = _delegate;
+    slider.fillColor = _fillColor;
     return slider;
 }
 

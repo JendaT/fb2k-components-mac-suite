@@ -5,6 +5,14 @@
 
 JL_COMPONENT_BEGIN(playback_controls)
 
+SliderFill sliderFill(SettingsStore& settings) {
+    SliderFill fill;
+    const auto colour = settings.getInt(kSliderColour, 0);
+    if (colour == 1 || colour == 2) fill.colour = static_cast<SliderColour>(colour);
+    fill.own = static_cast<std::uint32_t>(settings.getInt(kSliderOwnColour, kFirstOwnColour)) | 0xFF000000u;
+    return fill;
+}
+
 PanelModel::PanelModel(const HostParameters& parameters, const PanelShared& shared, std::unique_ptr<Player> player, PanelDisplay& display)
     : PanelModel(PanelKey::of(parameters), {}, shared, std::move(player), display) {}
 
