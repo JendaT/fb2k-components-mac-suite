@@ -3105,6 +3105,7 @@ struct OneSource final : search::SearchSurroundings, search::SearchRouter {
     bool play(const search::SearchTracks &, size_t, const FoundShow &, bool) override { return false; }
     bool queue(const search::SearchTracks &) override { return false; }
     bool holds(ShowHold &) override { return false; }
+    std::optional<ShowHold> browserHold() override { return std::nullopt; }
     std::optional<size_t> placeInBrowser(const search::SearchTracks &, size_t) override { return std::nullopt; }
 };
 

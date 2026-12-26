@@ -336,6 +336,7 @@ bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const Trac
     return true;
 }
 bool browserHoldsShow(ShowHold &) { return g_holds; }
+std::optional<ShowHold> browserHold() { return std::nullopt; }
 bool playFound(metadb_handle_list_cref tracks, size_t start, const FoundShow &show, bool single) {
     note("Now Playing gets " + names(tracks) + " from " + std::to_string(start) + (single ? " single " : " ") + showText(show));
     return !g_routerRefuses;

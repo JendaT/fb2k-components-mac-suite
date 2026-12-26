@@ -30,6 +30,9 @@
 //    Browser holds this element's Show. The results cover again, the Browser untouched, and the focus goes to the row the
 //    Show came from, or to the field, the caret at its end: after Return or Show all, after an edit, or with the row gone.
 //    The key's repeats are swallowed until it is let go.
+//  - Back in the Browser (S52, BrowserHistory.h), in any panel: a running Show, settle or navigation is dropped, a Play or a
+//    Queue goes on. When the screen that is back is an earlier Show of this element's, Backspace, Left and Right go by
+//    where it came from.
 //  - Go to the album or artist (S43, K6): a link or a Go to item in any panel shows that album's or artist's tracks in the
 //    Browser through one element (BrowserLinks.h's pickElement), as a container row's Show
 //    over all of Local whatever the split, with the Browser's focus on the track it came from and the focus on screen in
@@ -194,6 +197,7 @@ public:
 
     void settingsChanged();
     void browserKindChanged() { showStyle(); }
+    void browserWentBack();              // S52, in any panel: Notice::Kind::BrowserBack
     void browsingApplied();              // by the router, however the switch was stored
     void shownAgain() { m_pageUnanswered = false; }   // it or what it is in was hidden
     void focusMoved();                   // the field or the rows may have got or lost it
@@ -264,6 +268,12 @@ private:
         std::string rowId;
     };
 
+    // S52: a Show of this element's, by its generation, so that Backspace works for one that Back in the Browser brings back.
+    struct PastShow {
+        uint64_t generation = 0;
+        ShowOrigin from;
+    };
+
     bool embedsBrowser() const { return m_params.browser == SearchBrowser::Embedded; }
     std::string normalizedText() { return LocalQuery::normalize(m_view.fieldText()); }
     search::HostSession &openedSession();
@@ -314,6 +324,7 @@ private:
 
     void dropNavigation();
     void forgetNavigation();
+    void noteShownFrom(ShowOrigin from);
     void navigationEnded(search::ShowOutcome outcome, std::optional<size_t> place, const std::string &message, uint64_t token);
 
     const SearchHostParams m_params;
@@ -335,6 +346,7 @@ private:
     // Back to the results (S43).
     ShowOrigin m_askedFrom;           // the Show whose outcome is awaited
     ShowOrigin m_shownFrom;           // the Show the session's hold is for
+    std::vector<PastShow> m_pastShows;  // it and those before, newest last, as many as Back can bring back (S52)
     bool m_showKeepsFocus = false;    // the Show awaited came from a Browser panel's arrow, which keeps the focus (S46)
     bool m_markFromBrowser = false;   // the mark was last moved by such an arrow, so the next goes on from it
     SourceWalk m_walk;                // Down through the sources in the field (S49)

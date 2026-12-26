@@ -165,6 +165,7 @@ public:
     virtual bool play(const SearchTracks &tracks, size_t start, const FoundShow &show, bool single) = 0;
     virtual bool queue(const SearchTracks &tracks) = 0;
     virtual bool holds(ShowHold &hold) = 0;
+    virtual std::optional<ShowHold> browserHold() = 0;   // what the Browser holds of the Show in it, whoever showed that
     virtual std::optional<size_t> placeInBrowser(const SearchTracks &tracks, size_t i) = 0;   // of that track, as things are now
 };
 
@@ -307,6 +308,16 @@ public:
     bool browserHoldsShow();
     // The hold of a session this one replaces, which has none from here on.
     void takeHold(HostSession &from);
+    // The generation of the Show the hold is for, and of the one the Browser itself holds (SearchRouter's browserHold), by
+    // which a Show of this session's that Back brought back is known (S52); 0 with none.
+    uint64_t heldGeneration() const;
+    uint64_t browserGeneration() const;
+    // Back brought a Show of this session's back (S52): the hold is the Browser's own. Asked for again, the same Show is
+    // written, as its key isn't known any more.
+    void takeBrowserHold();
+    // A running resolve that would write the Browser dropped, its done never called: a Return's, a row's Show, a settle's
+    // or a navigation's. A Play or a Queue goes on.
+    void dropShow();
     // To the next visible source, -1 or +1; whether it moved.
     bool moveMark(int delta);
     // The Enter target set directly (U3-1): chosen, a click on a source's line or header; not, focus on one of its rows.

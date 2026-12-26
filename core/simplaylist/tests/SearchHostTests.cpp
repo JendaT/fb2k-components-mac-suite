@@ -84,6 +84,8 @@ struct Around final : SearchSurroundings, SearchRouter {
     bool throwsAfter = false, stale = false;
     TrackHandle track;   // that every path has
     int turns = 0;
+    uint64_t shows = 0;                  // the generation of the last one
+    std::optional<ShowHold> inBrowser;
 
     void providers(const std::function<void(std::shared_ptr<SearchProvider>)> &each) override {
         for (const auto &source : sources) each(source);
@@ -107,7 +109,7 @@ struct Around final : SearchSurroundings, SearchRouter {
               std::optional<ShowHold> &hold) override {
         g_log.push_back("show " + std::to_string(tracks.count()) + " " + show.label + (set ? " hashed" : "") +
                         (by == ShowBy::Typing ? " as typed" : ""));
-        hold = ShowHold{1, tracks.count(), std::nullopt, 0, std::nullopt};
+        hold = inBrowser = ShowHold{++shows, tracks.count(), std::nullopt, 0, std::nullopt};
         return true;
     }
     bool play(const SearchTracks &, size_t, const FoundShow &, bool) override {
@@ -115,7 +117,8 @@ struct Around final : SearchSurroundings, SearchRouter {
         return true;
     }
     bool queue(const SearchTracks &) override { return true; }
-    bool holds(ShowHold &) override { return true; }
+    bool holds(ShowHold &hold) override { return inBrowser && hold.generation == inBrowser->generation; }
+    std::optional<ShowHold> browserHold() override { return inBrowser; }
     std::optional<size_t> placeInBrowser(const SearchTracks &, size_t) override { return std::nullopt; }
 };
 
@@ -317,6 +320,62 @@ void testSettleCeiling() {
     expect({"Local resolve x", "show 1 x", "outcome 0 "}, "one that a Return took over was asked for");
 }
 
+// Back in the Browser (S52): what would write the Browser is dropped, a Play isn't; and a Show of the session's that is back.
+void testBrowserWentBack() {
+    Rig rig;
+    const auto source = rig.add("A", "{a}");
+    const auto session = rig.open();
+    session->setText("x");
+    CHECK(session->heldGeneration() == 0 && session->browserGeneration() == 0, "nothing shown");
+    session->returnPressed(outcome());
+    source->resolved({"/a"});
+    const std::optional<ShowHold> first = rig.around.inBrowser;
+    CHECK(session->heldGeneration() == 1 && session->browserGeneration() == 1, "a Show");
+    rig.settings->setInt("foo_simplaylist_mac.search_engine", 0);
+    session->returnPressed(outcome());
+    source->resolved({"/b"});
+    CHECK(session->heldGeneration() == 2, "another");
+    rig.settings->setInt("foo_simplaylist_mac.search_engine", 1);
+    session->returnPressed(outcome());
+    g_log.clear();
+    session->dropShow();
+    expect({"A resolve cancelled"}, "a running Return");
+    CHECK(!session->showing(), "is over");
+    source->resolved({"/late"});
+    rig.wait(0);
+    expect({}, "and never heard of");
+    session->dropShow();
+    expect({}, "nothing runs");
+    rig.around.inBrowser = first;
+    CHECK(!session->browserHoldsShow() && session->browserGeneration() == 1, "the first is back, but not held");
+    session->takeBrowserHold();
+    CHECK(session->browserHoldsShow() && session->heldGeneration() == 1, "until its hold is taken");
+    session->returnPressed(outcome());
+    source->resolved({"/a"});
+    expect({"A resolve x", "show 1 x", "outcome 0 "}, "asked for again it is written");
+
+    jl_entity_view row{};
+    row.kind = jl_kind_track;
+    row.id = row.location = "/row";
+    row.title = "Row";
+    row.subtitle = row.badge = "";
+    source->sinks.back()->page(jl_kind_track, &row, 1, 1);
+    source->sinks.back()->done(jl_source_ok, "");
+    std::optional<SearchSession::LayoutItem> item;
+    for (const SearchSession::LayoutItem &each : session->layout()) {
+        if (!item && each.type == SearchSession::ItemType::Row && SearchSession::usable(each)) item = each;
+    }
+    CHECK(item.has_value(), "the row");
+    if (!item) return;
+    session->rowVerb(*item, SearchRowVerbs::Verb::Queue, outcome());
+    session->dropShow();
+    CHECK(session->showing(), "a Queue goes on");
+    g_log.clear();
+    session->rowVerb(*item, SearchRowVerbs::Verb::Show, outcome());
+    session->dropShow();
+    CHECK(!session->showing(), "the row's Show doesn't");
+}
+
 // A source's empty handles are skipped, and its set goes with them.
 void testGaps() {
     Rig rig;
@@ -422,6 +481,7 @@ int main() {
     testResolveDeadline();
     testOneShow();
     testSettleCeiling();
+    testBrowserWentBack();
     testGaps();
     testNavigation();
     testSettings();

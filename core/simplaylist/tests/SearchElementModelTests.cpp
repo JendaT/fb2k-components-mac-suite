@@ -274,6 +274,14 @@ void outcomeOf(Element &element, const char *what, const std::function<void()> &
     element.settle();
 }
 
+// Back in the Browser, from any panel: the Show of this generation is back.
+void wentBack(Element &element, uint64_t generation) {
+    act("the Browser goes back to " + (generation ? "Show " + std::to_string(generation) : "something else"));
+    bringBack(generation);
+    element.model->browserWentBack();
+    element.settle();
+}
+
 // A key on its way to its window, past what watches the app's events.
 void sendKey(Element &element, bool down, bool deleteKey, bool repeat) {
     act(std::string(down ? "a key down" : "a key up") + (repeat ? ", repeated" : ""));
@@ -919,6 +927,52 @@ void recordedCases() {
         sendKey(element, true, false, true);
         sendKey(element, true, true, true);
     });
+
+    run("Back in the Browser", World(), [](Element &element) {
+        type(element, "ab");
+        deliver(element);
+        g_world.verbAction = SearchRowVerbs::Action::ShowTracks;
+        verb(element, Verb::Show, 2);
+        finish(element, ShowOutcome::Shown);
+        type(element, "abc");
+        deliver(element);
+        pressReturn(element);
+        finish(element, ShowOutcome::Shown);
+        wentBack(element, 0);
+        CHECK(!element.model->canGoBack(), "a screen that isn't the element's");
+        wentBack(element, 2);
+        CHECK(element.model->canGoBack(), "Return's Show is back");
+        outcomeOf(element, "Back", [&] { element.model->goBack(); });
+        CHECK(element.fieldFocused(), "to the field");
+        pressReturn(element);
+        advance(element, 150);
+        wentBack(element, 1);
+        finish(element, ShowOutcome::Shown);
+        CHECK(element.model->canGoBack(), "the row's Show is back, and stays");
+        navigate(element, "An Album", false);
+        wentBack(element, 2);
+        finishNavigation(element, ShowOutcome::Shown, 0);
+        g_world.verbAction = SearchRowVerbs::Action::Queue;
+        verb(element, Verb::Queue, 1);
+        wentBack(element, 1);
+        finish(element, ShowOutcome::Queued);
+    });
+
+    run("Back in the Browser, Instant", instantWorld(), [](Element &element) {
+        type(element, "ab");
+        deliver(element);
+        advance(element, 300);
+        finish(element, ShowOutcome::Shown);
+        type(element, "abc");
+        wentBack(element, 1);
+        advance(element, 300);
+        deliver(element);
+        type(element, "abcd");
+        advance(element, 300);
+        deliver(element);
+        wentBack(element, 0);
+        finish(element, ShowOutcome::Shown);
+    });
 }
 
 // The record without the Mac's own cases.
@@ -935,6 +989,13 @@ void compare() {
         FAIL_AT("search-order.txt", (int)n + 1, "\n  recorded %s\n  now      %s", then.c_str(), now.c_str());
         return;  // every later line would be shifted
     }
+}
+
+// How many lines of the trace, from one on, have this in them.
+size_t traced(const std::string &what, size_t from = 0) {
+    size_t found = 0;
+    for (size_t i = from; i < g_trace.size(); i++) found += g_trace[i].find(what) != std::string::npos ? 1 : 0;
+    return found;
 }
 
 void testCopyLine() {
@@ -1005,6 +1066,50 @@ void testBackAfterTheSplit() {
     });
 }
 
+// Back finds the Shows of the sessions before the split changed too, without their rows and sources; as many as it can bring
+// back, and no older ones.
+void testPastShows() {
+    run("the Shows the Browser goes back to", World(), [](Element &element) {
+        type(element, "ab");
+        deliver(element);
+        g_world.verbAction = SearchRowVerbs::Action::ShowTracks;
+        verb(element, Verb::Show, 1);
+        finish(element, ShowOutcome::Shown);
+        verb(element, Verb::Show, 2);
+        finish(element, ShowOutcome::Shown);
+        wentBack(element, 1);
+        element.model->goBack();
+        element.settle();
+        CHECK(element.focused == Focus::Rows && element.selected == 1, "to its own row");
+        pressReturn(element);
+        finish(element, ShowOutcome::Shown);
+        verb(element, Verb::Show, 1);
+        finish(element, ShowOutcome::Shown);
+        wentBack(element, 3);
+        size_t from = g_trace.size();
+        element.model->showOtherSource(1, false);
+        CHECK_EQ(traced(": return, source 1", from), 1, "Right goes from the Show's source");
+        finish(element, ShowOutcome::NoMatches);
+        element.model->menuChosen(SearchStripCommand::SplitLocal);
+        element.settle();
+        deliver(element);
+        wentBack(element, 1);
+        CHECK(element.model->canGoBack(), "the new session takes the hold");
+        CHECK(!element.model->showOtherSource(1, false), "no source to go from");
+        element.model->goBack();
+        element.settle();
+        CHECK(element.model->covered() && element.fieldFocused(), "no row either");
+        for (size_t i = 0; i < kBrowserHistoryMax; i++) {
+            verb(element, Verb::Show, 1);
+            finish(element, ShowOutcome::Shown);
+        }
+        wentBack(element, 5);
+        CHECK(element.model->canGoBack(), "the oldest of those kept");
+        wentBack(element, 4);
+        CHECK(!element.model->canGoBack(), "none before them");
+    });
+}
+
 // A view that isn't there yet is asked for nothing.
 void testBeforeTheView() {
     g_world = World();
@@ -1016,17 +1121,11 @@ void testBeforeTheView() {
     early.settingsChanged();
     early.browserKindChanged();
     early.browsingApplied();
+    early.browserWentBack();
     CHECK(!early.canGoBack(), "nothing to go back to");
     early.goBack();
     element.settle();
     CHECK(g_trace.empty(), "no call");
-}
-
-// How many lines of the trace, from one on, have this in them.
-size_t traced(const std::string &what, size_t from = 0) {
-    size_t found = 0;
-    for (size_t i = from; i < g_trace.size(); i++) found += g_trace[i].find(what) != std::string::npos ? 1 : 0;
-    return found;
 }
 
 // All that the session is asked for, by either kind of link.
@@ -1245,6 +1344,7 @@ int main() {
     testDragTrack();
     testWatching();
     testBackAfterTheSplit();
+    testPastShows();
     testBeforeTheView();
     testNavigationAsked();
     testBrowserVisibleOfNavigation();

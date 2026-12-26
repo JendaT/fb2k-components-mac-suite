@@ -357,7 +357,9 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         }
         switch (use.then) {
             case ResolveUse::Then::Show:
-                if (!host.router.show(tracks, use.show, set, use.mayWrite ? ShowBy::Typing : ShowBy::Asked, hold)) return {ShowOutcome::Refused, std::string()};
+                if (!host.router.show(tracks, use.show, set, use.mayWrite ? ShowBy::Typing : ShowBy::Asked, hold)) {
+                    return {ShowOutcome::Refused, std::string()};
+                }
                 // A Show that left tracks out leaves no key, so asking again tries them again.
                 shownKey = message.empty() ? std::optional<ShowKey>(use.key) : std::nullopt;
                 return {ShowOutcome::Shown, std::move(message)};
@@ -1131,6 +1133,22 @@ bool HostSession::browserHoldsShow() { return !m_impl->over() && m_impl->holdsLa
 void HostSession::takeHold(HostSession &from) {
     m_impl->hold = std::exchange(from.m_impl->hold, std::nullopt);
     m_impl->shownKey.reset();
+}
+
+uint64_t HostSession::heldGeneration() const { return m_impl->hold ? m_impl->hold->generation : 0; }
+
+uint64_t HostSession::browserGeneration() const {
+    const std::optional<ShowHold> hold = m_impl->host.router.browserHold();
+    return hold ? hold->generation : 0;
+}
+
+void HostSession::takeBrowserHold() {
+    m_impl->hold = m_impl->host.router.browserHold();
+    m_impl->shownKey.reset();
+}
+
+void HostSession::dropShow() {
+    if (m_impl->showDone && m_impl->showUse.then == Impl::ResolveUse::Then::Show) m_impl->cancelShow();
 }
 
 bool HostSession::moveMark(int delta) { return m_impl->session.moveMark(delta); }

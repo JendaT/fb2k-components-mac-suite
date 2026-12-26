@@ -293,6 +293,7 @@ public:
     }
     bool queue(const SearchTracks &tracks) override { return queueFound(foundHandles(tracks)); }
     bool holds(ShowHold &hold) override { return browserHoldsShow(hold); }
+    std::optional<ShowHold> browserHold() override { return simplaylist::browserHold(); }
     std::optional<size_t> placeInBrowser(const SearchTracks &tracks, size_t i) override {
         const std::optional<size_t> browser = findRole(PanelRole::Browser);
         size_t at = 0;

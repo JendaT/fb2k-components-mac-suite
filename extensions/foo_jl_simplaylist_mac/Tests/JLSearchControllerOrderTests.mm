@@ -402,6 +402,14 @@ void outcomeOf(const char *what, void (^body)(void)) {
     settleMain();
 }
 
+// Back in the Browser, from any panel: the Show of this generation is back.
+void wentBack(uint64_t generation) {
+    act("the Browser goes back to " + (generation ? "Show " + std::to_string(generation) : "something else"));
+    bringBack(generation);
+    [NSNotificationCenter.defaultCenter postNotificationName:SimPlaylistBrowserWentBackNotification object:nil];
+    settleMain();
+}
+
 // A key on its way to its window, past the event monitors.
 void sendKey(const Element &element, bool down, unichar character, bool repeat) {
     act(std::string(down ? "a key down" : "a key up") + (repeat ? ", repeated" : ""));
@@ -1093,6 +1101,52 @@ int main() {
             outcomeOf("Back", ^{ element.controller.browserController.backToResults(); });
             sendKey(element, true, 'x', true);
             sendKey(element, true, NSDeleteCharacter, true);
+        });
+
+        run("Back in the Browser", World(), ^(const Element &element) {
+            type(element, "ab");
+            deliver();
+            g_world.verbAction = SearchRowVerbs::Action::ShowTracks;
+            verb(element, JLSearchResultVerbShow, 2);
+            finish(ShowOutcome::Shown);
+            type(element, "abc");
+            deliver();
+            pressReturn(element);
+            finish(ShowOutcome::Shown);
+            wentBack(0);
+            CHECK(session()->held != g_world.inBrowser, "a screen that isn't the element's");
+            wentBack(2);
+            CHECK(session()->held == g_world.inBrowser, "Return's Show is back");
+            outcomeOf("Back", ^{ element.controller.browserController.backToResults(); });
+            CHECK(element.bar().hasFocus, "to the field");
+            pressReturn(element);
+            advance(150);
+            wentBack(1);
+            finish(ShowOutcome::Shown);
+            CHECK(session()->held == g_world.inBrowser, "the row's Show is back, and stays");
+            navigate(element, "An Album", false);
+            wentBack(2);
+            finishNavigation(ShowOutcome::Shown, 0);
+            g_world.verbAction = SearchRowVerbs::Action::Queue;
+            verb(element, JLSearchResultVerbQueue, 1);
+            wentBack(1);
+            finish(ShowOutcome::Queued);
+        });
+
+        run("Back in the Browser, Instant", instantWorld(), ^(const Element &element) {
+            type(element, "ab");
+            deliver();
+            advance(300);
+            finish(ShowOutcome::Shown);
+            type(element, "abc");
+            wentBack(1);
+            advance(300);
+            deliver();
+            type(element, "abcd");
+            advance(300);
+            deliver();
+            wentBack(0);
+            finish(ShowOutcome::Shown);
         });
 
         run("A row's drag", World(), ^(const Element &element) {
