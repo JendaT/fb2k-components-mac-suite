@@ -64,6 +64,8 @@ std::vector<MenuItem> artMenu(const ArtMenuState& state) {
     menu.back().enabled = state.hasTrack && state.online;
     menu.push_back(separator());
     menu.push_back(command(What::Refresh, "Refresh"));
+    menu.push_back(separator());
+    menu.push_back(command(What::Preferences, "Album Art Preferences..."));
     return menu;
 }
 

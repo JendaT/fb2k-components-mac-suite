@@ -51,6 +51,7 @@ struct PanelView {
     virtual void removeHero() = 0;
     virtual void clearSearch() = 0;                                // another track: what was found for the last one goes
     virtual void fetchMissing() = 0;
+    virtual void openPreferences() = 0;
 
     virtual bool showable() const = 0;                             // the panel is in a window and not hidden
     virtual void setDriveMissing(bool on) = 0;                     // the placeholder says kDriveNotAvailable. Off in a newly installed view

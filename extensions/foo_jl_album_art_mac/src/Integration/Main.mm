@@ -79,6 +79,8 @@ namespace {
 
     FB2K_SERVICE_FACTORY(album_art_ext_ui_element);
 
+    constexpr GUID g_guid_preferences_page = {0x633efbcd, 0xcd2c, 0x43f6, {0x85, 0xab, 0xec, 0xbb, 0x21, 0xf8, 0x30, 0x89}};
+
     class album_art_preferences_page : public preferences_page {
     public:
         service_ptr instantiate() override {
@@ -87,9 +89,11 @@ namespace {
             }
         }
         const char* get_name() override { return JL_PREFERENCES_TITLE; }
-        GUID get_guid() override { return {0x633efbcd, 0xcd2c, 0x43f6, {0x85, 0xab, 0xec, 0xbb, 0x21, 0xf8, 0x30, 0x89}}; }
+        GUID get_guid() override { return g_guid_preferences_page; }
         GUID get_parent_guid() override { return guid_display; }
     };
 
     FB2K_SERVICE_FACTORY(album_art_preferences_page);
 }
+
+void AlbumArtOpenPreferences(void) { ui_control::get()->show_preferences(g_guid_preferences_page); }

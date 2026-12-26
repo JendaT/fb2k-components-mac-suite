@@ -14,4 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface AlbumArtPreferences : NSViewController
 @end
 
+/// Opens foobar2000's preferences at the page.
+void AlbumArtOpenPreferences(void);
+
 NS_ASSUME_NONNULL_END

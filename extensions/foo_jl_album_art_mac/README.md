@@ -116,7 +116,8 @@ Classic:
 - **Click arrows** - Cycle through available artwork types for the current track
 - In JL Shell it draws no background of its own
 
-Both: **Fetch Missing...** and **Refresh** are in the right-click menu. VoiceOver
+Both: **Fetch Missing...**, **Refresh** and **Album Art Preferences...** are in
+the right-click menu. VoiceOver
 finds the picture, by the name of its type, and the arrows.
 
 ### Preferences

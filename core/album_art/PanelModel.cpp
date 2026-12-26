@@ -361,6 +361,7 @@ void PanelModel::choose(int menuId) {
         case What::Refresh:
             if (track_) refresh();
             return;
+        case What::Preferences: return parts_.view->openPreferences();
     }
 }
 

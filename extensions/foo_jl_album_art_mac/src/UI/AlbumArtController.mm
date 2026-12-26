@@ -15,6 +15,7 @@
 //
 
 #import "AlbumArtController.h"
+#import "AlbumArtPreferences.h"
 #import "ArtworkLightboxController.h"
 #import "SaveDialogs.h"
 #include "../Core/HeroBackdropImage.h"
@@ -104,6 +105,7 @@ public:
     void removeHero() override { [_controller removeHeroView]; }
     void clearSearch() override { if (auto *search = [_controller search]) search->clear(); }
     void fetchMissing() override { [_controller fetchMissingArtwork]; }
+    void openPreferences() override { AlbumArtOpenPreferences(); }
 
     void setSlideshow(Slideshow slideshow) override {
         hero().slideshowEnabled = slideshow.on;
@@ -255,7 +257,7 @@ PanelOptions Options(NSDictionary *parameters) {
     self.artView.inShellSlot = jl::inShell(_options.slot);
     self.view = self.artView;
     _search = std::make_unique<PanelSearch>(AlbumArtNewOnlineSearch, AlbumArtPictureLoader(), self.artView.footer, std::make_shared<Thumbnails>(),
-                                            jl::album_art::makeAlbumReader(jl::makeFiles()));
+                                            jl::album_art::makeAlbumReader(jl::decomposing(jl::makeFiles())));
     _model->viewMade();
 }
 

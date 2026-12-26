@@ -41,6 +41,8 @@ struct ThumbnailHttp final : jl::HttpClient {
 static const auto http = std::make_shared<ThumbnailHttp>();
 
 bool AlbumArtOnline(void) { return fakes::online; }
+inline int preferencesOpened = 0;
+void AlbumArtOpenPreferences(void) { ++preferencesOpened; }
 std::shared_ptr<jl::album_art::PictureLoader> AlbumArtPictureLoader(void) {
     return std::make_shared<jl::album_art::PictureLoader>(http, std::shared_ptr<jl::Executor>(std::shared_ptr<void>(), &fakes::executor()), jl::makeImageCodec());
 }

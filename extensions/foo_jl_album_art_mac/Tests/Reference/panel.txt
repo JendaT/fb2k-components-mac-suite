@@ -663,6 +663,8 @@
     [ ] Fetch Missing... (off)
     ---
     [ ] Refresh
+    ---
+    [ ] Album Art Preferences...
 - the panel goes
   2 panels left
 - the panel goes
@@ -961,6 +963,8 @@
     [ ] Fetch Missing... (off)
     ---
     [ ] Refresh
+    ---
+    [ ] Album Art Preferences...
 - plays A
   search: cancelled
   footer: hidden
@@ -996,6 +1000,8 @@
     [ ] Fetch Missing... (Offline) (off)
     ---
     [ ] Refresh
+    ---
+    [ ] Album Art Preferences...
 - menu: Disc
   hero: slideshow starts again
   hero: pages [Front Cover, Back Cover, Disc] at 2
@@ -1033,6 +1039,8 @@
     [ ] Fetch Missing...
     ---
     [ ] Refresh
+    ---
+    [ ] Album Art Preferences...
 - menu: Slideshow
   hero: slideshow on
   hero: every 30.0 s
@@ -1073,6 +1081,8 @@
     [ ] Fetch Missing...
     ---
     [ ] Refresh
+    ---
+    [ ] Album Art Preferences...
 - menu: Fetch Missing...
   search: A artist, A album
 - the panel goes

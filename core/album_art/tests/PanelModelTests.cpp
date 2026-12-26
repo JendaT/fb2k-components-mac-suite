@@ -120,6 +120,7 @@ struct FakeView final : PanelView {
     void removeHero() override { world.tell("no hero"); }
     void clearSearch() override { world.tell("clear"); }
     void fetchMissing() override { world.tell("fetch missing"); }
+    void openPreferences() override { world.tell("preferences"); }
     void setSlideshow(Slideshow s) override { world.tell("slideshow " + std::to_string(s.on ? s.seconds : 0)); }
     void restartSlideshow() override {}
     void stopSlideshow() override { world.tell("stop slideshow"); }
@@ -523,7 +524,8 @@ TEST(menuCommands) {
     w.choose("30 Seconds");
     w.choose("Slideshow");
     w.choose("Fetch Missing...");
-    CHECK_EQ(w.told(), "slideshow 0; slideshow 0; slideshow 30; fetch missing; ");
+    w.choose("Album Art Preferences...");
+    CHECK_EQ(w.told(), "slideshow 0; slideshow 0; slideshow 30; fetch missing; preferences; ");
 }
 
 TEST(quit) {
