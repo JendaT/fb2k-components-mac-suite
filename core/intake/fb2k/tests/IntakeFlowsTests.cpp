@@ -20,6 +20,8 @@
 #include "intake/tests/Suite.h"
 #include "intake/tests/TagWindowFake.h"
 
+#include <SDK/metadb_info_container_impl.h>
+
 using namespace jl;
 using namespace jl::intake;
 
@@ -409,6 +411,36 @@ TEST(leftovers) {
         tagFlowFinishLeftover(run, parseDetachedOutput(kReply));
         CHECK_EQ(reader().asked.ends_with(" " + kPlaced), other.starts_with("file://Z:"), "by the drives in use");
     }
+    executor().runAll();
+}
+
+TEST(accentedFolders) {
+    g_context = "accented folders";
+    setUp();
+    playlists().all[0].tracks.clear();
+    playlists().all[1].tracks = {"file://Z:\\Library\\Else\\01.flac"};
+    const std::string decomposed = "Cafe\u0301", precomposed = "Caf\u00E9";
+    const auto file = [](const std::string &folder) { return "file://Z:\\Library\\" + folder + "\\01.flac"; };
+    // What is read again when the CLI spells the folder so.
+    const auto read = [](const std::string &folder) {
+        std::string json = kReply;
+        json.replace(json.find("One"), 3, folder);
+        reader().asked.clear();
+        tagFlowFinishLeftover(leftover("tagwrite-4"), parseDetachedOutput(json));
+        const size_t flags = reader().asked.find(' ');
+        return flags == std::string::npos ? std::string() : reader().asked.substr(flags + 1);
+    };
+    CHECK_EQ(read(decomposed), file(decomposed), "the CLI's own bytes");
+    CHECK_EQ(read(precomposed), file(precomposed), "in either form");
+    const auto disk = handleImpl(make_playable_location(file(decomposed).c_str(), 0));
+    disk->info = new service_impl_t<metadb_info_container_const_impl>();
+    CHECK_EQ(read(precomposed), file(decomposed), "the form foobar2000 knows instead");
+    CHECK_EQ(read(decomposed), file(decomposed), "once");
+    const auto twin = handleImpl(make_playable_location(file(precomposed).c_str(), 0));
+    twin->info = disk->info;
+    CHECK_EQ(read(precomposed), file(decomposed) + " " + file(precomposed), "both when it knows both");
+    disk->info.release();
+    twin->info.release();
     executor().runAll();
 }
 

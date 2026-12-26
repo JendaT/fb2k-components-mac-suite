@@ -8,6 +8,7 @@
 #include "intake/IntakeTagReread.h"
 
 #include "intake/IntakePath.h"
+#include "intake/IntakeSettingsParse.h"  // lexicalAbsolutePath
 #include "intake/IntakeSwapPlanner.h"  // aliasMountPaths, linkFormFor, otherNormalizationForm
 
 #include <algorithm>
@@ -34,7 +35,15 @@ std::string tagCleanReleaseDir(std::string_view releaseDir, path::Style style) {
     std::string clean;
     if (!path::isAbsolute(releaseDir, style)) return std::string();  // "file://" and what is no folder
     if (normalizePath(releaseDir, clean, style) != PathStatus::Ok) return std::string();
-    return pathOfKey(clean, style);
+    if (style == path::Style::Posix) return clean;
+    // The folder's own bytes, with the key's drive letter.
+    std::string dir = lexicalAbsolutePath(releaseDir, style);
+    if (dir.size() > 1 && dir[1] == ':') dir[0] = clean[0];
+    return dir;
+}
+
+std::string tagOtherSpelling(std::string_view file, path::Style style) {
+    return style == path::Style::Windows ? otherNormalizationForm(file) : std::string();
 }
 
 TagRereadTarget tagRereadTarget(std::string_view releaseDir, const std::vector<std::string> &relativePaths,

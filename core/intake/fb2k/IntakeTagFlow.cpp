@@ -155,6 +155,13 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
         }
     }
     auto db = metadb::get();
+    const auto known = [](const metadb_handle_ptr &handle) {
+        metadb_info_container::ptr info;
+        return handle.is_valid() && handle->get_async_info_ref(info);
+    };
+    const auto add = [&](const metadb_handle_ptr &handle) {
+        if (seen.insert(handle.get_ptr()).second) handles.add_item(handle);
+    };
     // A known file in no playlist, kept under a share link (the Media
     // Library): its link form, only when foobar2000 already has its tags.
     // Any other would be a new, duplicate metadb entry.
@@ -162,14 +169,23 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
     for (const std::string &mac : target.files) {
         for (const std::string &link : tagLinkPaths(mac, mapping.mounts, mapping.links, path::kNative)) {
             const metadb_handle_ptr handle = db->handle_create(link.c_str(), 0);
-            metadb_info_container::ptr info;
-            if (!handle.is_valid() || !handle->get_async_info_ref(info)) continue;
-            if (seen.insert(handle.get_ptr()).second) handles.add_item(handle);
+            if (known(handle)) add(handle);
         }
     }
     // The canonical form of each known file, on a volume form the
     // playlists already use (Swap's rule: never the plain file:// form,
     // which would add duplicate metadb entries).
+    const auto canonicalHandle = [&](const std::string &file) -> metadb_handle_ptr {
+        if (file.empty()) return {};
+        pfc::string8 canonical;
+        try {
+            filesystem::g_get_canonical_path(("file://" + file).c_str(), canonical);
+        } catch (...) {
+            return {};
+        }
+        if (canonical.is_empty() || !hasVolumeForm(forms, canonical.c_str(), path::kNative)) return {};
+        return db->handle_create(canonical.c_str(), 0);
+    };
     const auto convertStart = steadyNow();
     for (const std::string &mac : target.files) {
         if (steadyNow() - convertStart > kConvertBudget) {
@@ -177,15 +193,10 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
                     "until Reload info");
             break;
         }
-        pfc::string8 canonical;
-        try {
-            filesystem::g_get_canonical_path(("file://" + mac).c_str(), canonical);
-        } catch (...) {
-            continue;
-        }
-        if (canonical.is_empty() || !hasVolumeForm(forms, canonical.c_str(), path::kNative)) continue;
-        const metadb_handle_ptr handle = db->handle_create(canonical.c_str(), 0);
-        if (handle.is_valid() && seen.insert(handle.get_ptr()).second) handles.add_item(handle);
+        const metadb_handle_ptr own = canonicalHandle(mac), other = canonicalHandle(tagOtherSpelling(mac, path::kNative));
+        const bool otherKnown = known(other);
+        if (otherKnown) add(other);
+        if (own.is_valid() && (!otherKnown || known(own))) add(own);
     }
     if (unchecked > 0) {
         logInfo("tag-apply: " + std::to_string(unchecked) +

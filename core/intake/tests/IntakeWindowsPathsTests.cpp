@@ -517,6 +517,16 @@ TEST(linksInAPlaylist) {
     CHECK(some.usable() && some.dir == "Z:\\A" && some.files == Paths{"Z:\\A\\CD1\\1.flac"} && some.dropped == 2, "the folder and its files");
     CHECK(matches(some, "file://\\\\nas\\music\\A\\CD1\\1.flac") && matches(some, "file://C:\\Links\\nas\\A\\CD1\\1.flac") && !matches(some, "Z:\\A\\2.flac"),
           "however an entry spells them");
+    const std::string decomposed = "Z:\\Cafe\u0301", precomposed = "Z:\\Caf\u00E9";
+    for (const std::string &dir : {decomposed, precomposed}) {
+        const TagRereadTarget accented = tagRereadTarget(dir, {"1.flac"}, false, key, kWindows);
+        CHECK(accented.dir == dir && accented.files == Paths{dir + "\\1.flac"}, "the folder's own bytes");
+        CHECK(matches(accented, (decomposed + "\\1.flac").c_str()) && matches(accented, (precomposed + "\\1.flac").c_str()),
+              "and an entry in either form");
+    }
+    CHECK(tagOtherSpelling(decomposed, kWindows) == precomposed && tagOtherSpelling(precomposed, kWindows) == decomposed &&
+              tagOtherSpelling("Z:\\A", kWindows).empty() && tagOtherSpelling(decomposed, kPosix).empty(),
+          "the other form, on Windows only");
     const TagRereadTarget drive = tagRereadTarget("D:\\", {}, true, key, kWindows);
     CHECK(matches(drive, "D:\\1") && matches(drive, "D:\\a\\1.flac") && !matches(drive, "D:\\") && !matches(drive, "E:\\1.flac"), "a whole drive");
     const TagRereadTarget share = tagRereadTarget("\\\\other\\hq", {}, true, key, kWindows);

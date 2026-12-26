@@ -29,7 +29,7 @@
 //  allFiles, an entry matches when its key lies under the folder's key.
 //
 //  `files` keeps each file as the release dir spells it (before the alias
-//  table), for the forms the flow adds beside the playlist entries, so a
+//  table; NFC in the Posix style), for the forms the flow adds beside the playlist entries, so a
 //  file in no playlist is read too: the canonical form
 //  (g_get_canonical_path) when the playlists use its volume form, and each
 //  share-link form (tagLinkPaths) foobar2000 already has tags for. With
@@ -77,9 +77,15 @@ TagRereadTarget tagRereadTarget(std::string_view releaseDir, const std::vector<s
 // of the written files.
 bool tagRereadMatches(const TagRereadTarget &target, std::string_view entryKey);
 
-// The release folder, lexically clean and NFC; "" when `releaseDir` is not
-// an absolute path.
+// The release folder, lexically clean; "" when `releaseDir` is not an
+// absolute path. NFC in the Posix style. Windows opens a name only by its own
+// bytes, so there they stay.
 std::string tagCleanReleaseDir(std::string_view releaseDir, path::Style style);
+
+// `file` in the other Unicode form, "" when there is none: the CLI may not
+// spell it as the disk does. Always "" in the Posix style. As with the link
+// forms, the caller uses it only when foobar2000 knows it.
+std::string tagOtherSpelling(std::string_view file, path::Style style);
 
 // `file` as each share link spells it ("file://<link>/..."), each once,
 // in both Unicode forms. A link leads to the file when its target is above it,
