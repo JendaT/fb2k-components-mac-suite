@@ -120,7 +120,7 @@ TEST(stopsAtTheFirstProof) {
     t.b->artwork = {offer("b1", "Album (Deluxe)"), offer("b2")};
     t.b->lists = {{"b2", tracks(10)}};
     t.c->artwork = {offer("c")};
-    t.pictures = {{"full/b2", jpeg("B", 700, 690)}};
+    t.pictures = {{"full/b2", jpeg("B", 1000, 1010)}};
     CHECK_EQ(t.found(), "B of b2 | a2: Same artist and title");
     CHECK_EQ(t.asked(), "full/b2 ");
     CHECK_EQ(t.a->searches, 1);
@@ -130,6 +130,28 @@ TEST(stopsAtTheFirstProof) {
     CHECK_EQ(t.a->track.album, "Album");
     CHECK_EQ(t.a->track.releaseId.value_or(""), "tagged");
     CHECK(t.a->track.year == 1980 && t.a->track.albumTracks == 10);
+}
+
+// Below kLarge it goes on, and takes the largest
+TEST(aLargerOne) {
+    Bench t;
+    t.a->artwork = {offer("a")};
+    t.b->artwork = {offer("b1"), offer("b2")};
+    t.c->artwork = {offer("c")};
+    t.a->lists = {{"a", tracks(10)}};
+    t.b->lists = {{"b1", tracks(10)}, {"b2", tracks(10)}};
+    t.c->lists = {{"c", tracks(10)}};
+    t.pictures = {{"full/a", jpeg("A", 640, 640)}, {"full/b1", jpeg("B", 800, 800)}, {"full/b2", jpeg("small", 300, 300)}, {"full/c", jpeg("C", 700, 700)}};
+    CHECK_EQ(t.found(), "B of b1");
+    CHECK_EQ(t.asked(), "full/a full/b1 full/b2 full/c ");
+    t.pictures["full/b1"] = jpeg("B", 1400, 1400);
+    CHECK_EQ(t.found(), "B of b1");
+    CHECK_EQ(t.c->searches, 1);                                    // no need for it
+    // The release that the tags name keeps its own.
+    t.a->artwork = {offer("tagged")};
+    t.a->artwork[0].claim.byReleaseId = true;
+    t.pictures["full/tagged"] = jpeg("T", 640, 640);
+    CHECK_EQ(t.found(), "T of tagged");
 }
 
 TEST(theReleaseOfTheTags) {

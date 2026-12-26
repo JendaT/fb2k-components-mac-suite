@@ -23,7 +23,7 @@ TrialParts trialParts();                                           // each platf
 namespace trial {
 
 inline constexpr const char* kReport = "match-trial.tsv";
-inline constexpr int kSmallest = 600;                              // pixels of the shorter side, the default of the automatic covers
+inline constexpr int kSmallest = 500;                              // pixels of the shorter side, the default of the automatic covers
 
 inline const char* levelName(MatchLevel level) {
     switch (level) {
