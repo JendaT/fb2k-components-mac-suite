@@ -632,6 +632,7 @@ void LocalSource::stopForQuit() {
     for (const std::shared_ptr<LocalTask> &task : m_live) task->cancel();
     m_live.clear();
     m_flow.stopForQuit();
+    for (titleformat_object::ptr *script : {&m_titleScript, &m_artistScript, &m_albumScript, &m_groupScript}) script->release();
 }
 
 LocalSearchStats LocalSource::stats() const {

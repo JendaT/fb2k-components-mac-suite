@@ -605,6 +605,7 @@ void testRelease() {
 void testQuit() {
     demoLibrary();
     search("blue");
+    CHECK(titleformat_object::alive > 0, "compiled patterns are kept");
     g_log.clear();
     Stop stop("format_title");
     const Search running = start("train", kAll);
@@ -619,6 +620,7 @@ void testQuit() {
     startResolve("after", {ref(jl_kind_query, "blue")});
     settle(0.1);
     expect({}, "nothing is said after it");
+    CHECK(titleformat_object::alive == 0, "no compiled pattern is kept");
 }
 
 const Cases kCases = {{"own", testOwn}, {"core", testCore}, {"core missing", testCoreMissing}, {"resolve", testResolve}, {"tags", testTags},
