@@ -295,8 +295,6 @@ SetupProbes setupProbes(const std::string &rulesDir, bool cliChosen, const std::
 
 // Reads the links as the loader does (readShareLink: the mount table first,
 // nothing inside a network volume) and says what its table makes of each.
-// In the Windows style nothing is read, as readShareLink knows no such paths:
-// each usable line is flagged as not supported.
 std::vector<ShareLinkFlag> shareLinkFlags(std::string_view typed, const PrefsDisk &disk, path::Style style);
 
 JL_COMPONENT_END

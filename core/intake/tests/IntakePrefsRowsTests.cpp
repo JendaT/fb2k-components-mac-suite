@@ -20,7 +20,6 @@
 
 #include <map>
 #include <set>
-#include <type_traits>
 
 using namespace jl::intake;
 using Kind = PrefsItem::Kind;
@@ -263,24 +262,24 @@ void testShareLinks() {
     CHECK_EQ(shareLinksNote("", {}).note.runs.size(), std::size_t{1}, "no links: the hint alone");
     CHECK(shareLinksNote("/a", {{3, "/a", "x", PrefsTone::Warning}}).marks.empty(), "a line that has gone");
 
-    // readShareLink has no path style. Once it takes one, shareLinkFlags must
-    // pass its own on and read these links.
-    static_assert(std::is_same_v<decltype(readShareLink), ShareLinkRead(const std::string &, const std::vector<MountEntry> &,
-                                                                        const LinkReader &)>,
-                  "readShareLink takes a path style now: shareLinkFlags can read Windows links");
     g_context = "share links, Windows";
     tables = 0;
-    disk.readLink = [&](const std::string &, std::string &target) {
+    disk.mounts = [&] {
         tables++;
-        return target = "\\\\nas\\tunes", LinkCheck::Link;
+        return std::vector<MountEntry>{{"C:\\", "C:", "ntfs", true}, {"Z:\\", "\\\\nas\\tunes", "smbfs", false}};
     };
-    const std::string windows = "C:\\l\n/l\nc:\\n\\..\\l\nC:\\l\\";
+    disk.readLink = [](const std::string &path, std::string &target) {
+        if (path == "C:\\l") return target = "Z:\\m", LinkCheck::Link;
+        return path == "C:\\f" ? LinkCheck::NotLink : LinkCheck::Missing;
+    };
+    const std::string windows = "C:\\l\n/l\nC:\\n\\..\\f\nC:\\l\\\nZ:\\l";
     const PrefsListNote w = shareLinksNote(windows, shareLinkFlags(windows, disk, kWindows));
-    CHECK_EQ(tables, 0, "nothing is read");
-    CHECK(marked(windows, w) == Texts({"orange C:\\l", "red /l", "orange c:\\n\\..\\l", "orange C:\\l\\"}), "each marked");
-    CHECK(w.note.runs[1] == PrefsRun({"\nLine 1 (C:\\l): not supported on Windows: ignored", PrefsTone::Warning}),
-          "a usable link isn't called missing");
+    CHECK_EQ(tables, 1, "one look at the drives");
+    CHECK(marked(windows, w) == Texts({"red /l", "orange C:\\n\\..\\f", "orange C:\\l\\", "orange Z:\\l"}), "each marked");
+    CHECK(w.note.runs[1] == PrefsRun({"\nLine 1 (C:\\l): → Z:\\m (share tunes)", PrefsTone::Secondary}), "read as on the Mac");
+    CHECK(w.note.runs[3] == PrefsRun({"\nLine 3 (C:\\n\\..\\f): not a symlink", PrefsTone::Warning}), "a file");
     CHECK(w.note.runs[4] == PrefsRun({"\nLine 4 (C:\\l\\): listed twice", PrefsTone::Warning}), "the lines' own faults stay");
+    CHECK(w.note.runs[5].tone == PrefsTone::Warning, "a link on a share isn't used");
 }
 
 void testRequirements() {
