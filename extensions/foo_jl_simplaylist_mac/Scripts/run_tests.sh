@@ -11,9 +11,9 @@
 # do. Each gets a PASS <suite> or FAIL <suite> line, a suite that doesn't compile
 # counts as failed, and the script exits non-zero at the end if any failed.
 #
-# In parallel, up to SPL_TEST_JOBS jobs at once (default: the CPU count, sysctl hw.ncpu;
-# SPL_TEST_JOBS=1 runs one thing at a time). The suites compile in parallel, with the three
-# script suites below alongside; once every suite has compiled, the binaries run in parallel.
+# In parallel: the suites compile up to JL_COMPILE_JOBS at once, with the script suites below
+# alongside; once every suite has compiled, the binaries run up to SPL_TEST_JOBS at once. Both
+# default to the CPU count, sysctl hw.ncpu; with both at 1 one thing runs at a time.
 # A test file can declare
 #   // TEST_RUN: alone
 # and its binary runs after everything else has ended, by itself, one such binary at a time:
@@ -101,6 +101,8 @@ if [ "$JOBS" -lt 1 ]; then
     echo "ERROR: SPL_TEST_JOBS is a whole number of jobs, at least 1: '${SPL_TEST_JOBS:-}'" >&2
     exit 1
 fi
+# start_job's limit: the compiles' until the binaries run.
+JOB_LIMIT="$CORE_JOBS"
 
 if [ "$COVERAGE" = "1" ]; then
     INSTRUMENT_FLAGS=(-fprofile-instr-generate -fcoverage-mapping)
@@ -237,13 +239,13 @@ reap_jobs() {
     RUNNING=(${left[@]+"${left[@]}"})
 }
 
-# start_job <name> <command...>: starts run_job in the background once fewer than JOBS jobs are running, printing what
+# start_job <name> <command...>: starts run_job in the background once fewer than JOB_LIMIT jobs are running, printing what
 # has ended in the meantime.
 start_job() {
     local name="$1"
     while :; do
         reap_jobs
-        [ "${#RUNNING[@]}" -ge "$JOBS" ] || break
+        [ "${#RUNNING[@]}" -ge "$JOB_LIMIT" ] || break
         print_ready
         sleep 0.05
     done
@@ -370,6 +372,8 @@ compile_panel_source() {
 }
 
 core_suite() {
+    # One at a time: probe_report_check may run beside it, and a build slot allows two tests.
+    export CTEST_PARALLEL_LEVEL=1
     core_tests_build && core_tests_run
 }
 
@@ -390,7 +394,6 @@ fi
 # The script suites first: check_sdk_free is as long as the longest compile. They print after the binaries, as before.
 start_job script.probe_report_check python3 -I -B "$PROJECT_DIR/Tests/probe_report_check.py"
 start_job script.check_sdk_free "$SCRIPT_DIR/check_sdk_free.sh"
-start_job script.shared_versions "$SCRIPT_DIR/check_shared_versions.sh"
 start_job script.block_captures python3 -I -B "$SCRIPT_DIR/check_block_captures.py"
 
 [ "$CORE_ACTIVE" = 0 ] || start_job script.core_tests core_suite
@@ -499,6 +502,9 @@ while [ "$NEXT_PRINT" -lt "${#PRINTS[@]}" ]; do
 done
 
 echo "==> Running unit tests..."
+JOB_LIMIT="$JOBS"
+# It runs programs of its own, so it counts as a test.
+start_job script.shared_versions "$SCRIPT_DIR/check_shared_versions.sh"
 ALONE=()
 for i in $(seq 0 $((SUITE_COUNT - 1))); do
     name="${SUITE_NAME[$i]}"
