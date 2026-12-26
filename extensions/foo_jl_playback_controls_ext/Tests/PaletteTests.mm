@@ -254,6 +254,42 @@ static void checkTitleFormat() {
     CHECK(!panel.item(0).bottom, "and one again");
 }
 
+// VoiceOver selects and changes items in the panel while a field has the keys.
+static void checkSelectedWhileTyping() {
+    g_context = "selected while typing";
+    ModelSetup s;
+    Item a(ItemType::Text), b(ItemType::Text);
+    a.top = "%artist%";
+    b.top = "%album%";
+    mine(s, {a, b, Item(ItemType::Previous)});
+    Panel panel(s);
+    panel.customize();
+    const auto tops = [&] { return panel.item(0).top + "," + panel.item(1).top; };
+    panel.editor().select(1);
+    type(@"First row", @"%title%");
+    panel.editor().select(2);
+    CHECK(tops() == "%title%,%album%", tops().c_str());
+    CHECK(panel.editor().selected() == ItemId{2} && [field(@"First row").stringValue isEqual:@"%album%"], "the fields are the other one's");
+    leave();
+    CHECK(tops() == "%title%,%album%", "which keeps its text");
+
+    type(@"First row", @"%date%");
+    panel.editor().select(3);
+    CHECK(tops() == "%title%,%date%" && panel.editor().selected() == ItemId{3}, "also if that has other fields");
+    panel.editor().select(1);
+    type(@"First row", @"wrong");
+    panel.editor().select(2);
+    leave();
+    CHECK(tops() == "%title%,%date%" && [field(@"First row").stringValue isEqual:@"%date%"], "a wrong format goes nowhere");
+
+    // The next item gets the id of one that is removed.
+    panel.editor().select(1);
+    type(@"First row", @"%genre%");
+    CHECK(static_cast<bool>(panel.editor().remove(1)) && panel.editor().selected() == ItemId{1}, "removed");
+    leave();
+    CHECK(panel.item(0).top == "%date%", panel.item(0).top.c_str());
+}
+
 static void checkPalette() {
     g_context = "palette";
     for (const PaletteSection &section : palette({{kOutput, "Output"}})) {
@@ -495,6 +531,7 @@ int main() {
         });
         checkInspector();
         checkTitleFormat();
+        checkSelectedWhileTyping();
         checkPalette();
         checkUndo();
         checkNoRoom();

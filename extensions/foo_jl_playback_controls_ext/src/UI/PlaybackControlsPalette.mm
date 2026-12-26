@@ -182,6 +182,8 @@ NSStackView *column(NSArray<NSView *> *views) {
     std::vector<PaletteEntry> _entries;
     std::vector<FieldRow> _rows;
     std::optional<std::size_t> _typing;  // the row whose text isn't taken over yet
+    std::optional<ItemId> _typedFor;     // what was selected then
+    Arrangement _typedIn;
     std::vector<ItemId> _unplaced;       // in the order of their buttons
     std::string _unplacedText;
 
@@ -328,7 +330,20 @@ NSStackView *column(NSArray<NSView *> *views) {
 
 #pragma mark - What changes
 
+// Something else than this view made a change, with VoiceOver for example, which leaves the keys here.
+- (void)finishTyping {
+    if (!_typing) return;
+    const auto selected = _editor->selected();
+    if (!sameContent(_editor->now(), _typedIn)) {
+        _typing.reset();  // the item may be gone, and its id another one's
+    } else if (selected != _typedFor) {
+        [self commitTyping];  // the rows are still those of the item
+        _editor->select(selected);
+    }
+}
+
 - (void)update {
+    [self finishTyping];
     if (_editor->selected() != _pickedFor) [self closePicker];
     const Arrangement &now = _editor->now();
     _note.stringValue = jl::ns(sharedNote(now));
@@ -678,6 +693,8 @@ NSStackView *column(NSArray<NSView *> *views) {
     const std::size_t index = (size_t)((NSView *)notification.object).tag;
     if (index >= _rows.size()) return;
     _typing = index;
+    _typedFor = _editor->selected();
+    _typedIn = _editor->now();
     [self showHint:_rows[index]];
 }
 
