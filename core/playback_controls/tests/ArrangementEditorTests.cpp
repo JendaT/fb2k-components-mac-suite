@@ -337,6 +337,41 @@ TEST(selection) {
     CHECK(!(ArrangementEditor(s.store, "mine", kMain).session() == s.editor->session()));
 }
 
+TEST(addedFromThePalette) {
+    Setup s;
+    ArrangementEditor& e = *s.editor;
+    CHECK(!e.canUndo() && !e.canRevert());
+    CHECK_EQ(s.after(e.add(Item(Next))), "A[PSY,,N/(SM)N,,] N9");
+    CHECK(e.canUndo() && e.canRevert());
+    CHECK_EQ(s.after(e.add(Item(Mute))), "A[PSY,,N/(SM)NM,,] M10");
+    e.select(2);
+    CHECK_EQ(s.after(e.add(Item(Mute))), "A[PMSY,,N/(SM)NM,,] M3");
+    e.select(8);
+    CHECK_EQ(s.after(e.add(Item(Art))), "A[PMSY,,N/(SAM)NM,,] A9");
+    e.select(1);
+    CHECK_EQ(s.after(e.add(Item(Next))), "AN[PMSY,,N/(SAM)NM,,] N2");
+    while (e.undo()) {}
+    CHECK_EQ(s.shown(), kStart);
+    CHECK(!e.canUndo() && !e.canRevert());
+    CHECK(static_cast<bool>(e.addRow()));
+    e.select(std::nullopt);
+    CHECK_EQ(s.after(e.add(Item(Mute))), "A[PSY,,N/(SM),,/M,,] M9");
+}
+
+TEST(aNewOneInAGroup) {
+    Setup s;
+    ArrangementEditor& e = *s.editor;
+    CHECK_EQ(s.after(e.group(Item(Next), 3)), "A[P(SN)Y,,N/(SM),,] (SN)3");
+    CHECK(e.undo());
+    CHECK_EQ(s.after(e.group(Item(Next), 6)), "A[PSY,,N/(SMN),,] (SMN)6");
+    CHECK(e.undo());
+    CHECK_EQ(s.after(e.group(Item(Next), 7)), "A[PSY,,N/(SNM),,] (SNM)6");
+    CHECK(e.undo());
+    CHECK(kind(e.group(Item(Next), 40)) == ErrorKind::NotFound);
+    CHECK(kind(e.group(group({Item(Next)}), 3)) != ErrorKind::None);
+    CHECK_EQ(s.shown(), kStart);
+}
+
 TEST(whateverIsDone) {
     std::mt19937 random(7);
     const auto below = [&](unsigned n) { return static_cast<unsigned>(random() % n); };

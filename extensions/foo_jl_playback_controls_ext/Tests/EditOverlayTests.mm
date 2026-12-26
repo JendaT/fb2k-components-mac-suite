@@ -15,6 +15,7 @@
 #import "../src/UI/PlaybackControlsPanelView.h"
 #import "../src/UI/TrackInfoView.h"
 #include "Bridge.h"
+#include "Dragging.h"
 #include "TestHarness.h"
 #include "playback_controls/tests/ControlsFakes.h"
 
@@ -39,29 +40,6 @@ static BOOL g_buttonIsDown = NO;
 - (BOOL)buttonIsDown {
     return g_buttonIsDown;
 }
-@end
-
-@interface Dragging : NSObject <NSDraggingInfo>
-@property (nonatomic) NSPoint draggingLocation;
-@property (nonatomic, strong) NSPasteboard *draggingPasteboard;
-@property NSDraggingFormation draggingFormation;
-@property BOOL animatesToDestination;
-@property NSInteger numberOfValidItemsForDrop;
-@end
-@implementation Dragging
-- (NSWindow *)draggingDestinationWindow { return nil; }
-- (NSDragOperation)draggingSourceOperationMask { return NSDragOperationMove; }
-- (NSPoint)draggedImageLocation { return self.draggingLocation; }
-- (NSImage *)draggedImage { return nil; }
-- (id)draggingSource { return nil; }
-- (NSInteger)draggingSequenceNumber { return 1; }
-- (void)slideDraggedImageTo:(NSPoint)point {}
-- (NSArray<NSString *> *)namesOfPromisedFilesDroppedAtDestination:(NSURL *)url { return nil; }
-- (void)enumerateDraggingItemsWithOptions:(NSDraggingItemEnumerationOptions)options forView:(NSView *)view classes:(NSArray<Class> *)classes
-                            searchOptions:(NSDictionary<NSPasteboardReadingOptionKey, id> *)search
-                               usingBlock:(void (^)(NSDraggingItem *, NSInteger, BOOL *))block {}
-- (NSSpringLoadingHighlight)springLoadingHighlight { return NSSpringLoadingHighlightNone; }
-- (void)resetSpringLoading {}
 @end
 
 // What the host around the panel gets
@@ -360,17 +338,20 @@ static void checkDropLine() {
 static void checkForeignDrag() {
     g_context = "foreign drag";
     ModelSetup s;
-    Panel one(s, {}, NSMakeSize(500, 60)), two(s, fakes::kBar, NSMakeSize(320, 60));
-    const std::string before = two.shown();
+    Panel one(s, {}, NSMakeSize(500, 60));
     Dragging *info = one.drag(middle(one.frame(ItemType::Next)));
+    CHECK_EQ(one.over(info, NSMakePoint(20, 20)), NSDragOperationMove, "its own panel takes it");
+    Panel two(s, fakes::kBar, NSMakeSize(320, 60));
+    CHECK(!one.overlay() && one.ends == 1 && two.overlay(), "one panel is edited at a time");
+    const std::string before = two.shown();
     CHECK_EQ(two.over(info, NSMakePoint(50, 20)), NSDragOperationNone, "another panel refuses it");
-    two.drag(middle(two.frame(ItemType::Next)));  // also with a drag of its own under way
-    CHECK_EQ(two.over(info, NSMakePoint(50, 20)), NSDragOperationNone, "by the session");
+    Dragging *own = two.drag(middle(two.frame(ItemType::Next)));
+    CHECK_EQ(two.over(info, NSMakePoint(50, 20)), NSDragOperationNone, "also with a drag of its own under way, by the session");
     CHECK(![two.overlay() performDragOperation:info], "at the drop too");
     CHECK(two.shown() == before, "nothing changed");
-    CHECK_EQ(one.over(info, NSMakePoint(20, 20)), NSDragOperationMove, "its own takes it");
-    one.editor->select(std::nullopt);
-    CHECK_EQ(one.over(info, NSMakePoint(20, 20)), NSDragOperationNone, "not once the arrangement may be another");
+    CHECK_EQ(two.over(own, NSMakePoint(50, 20)), NSDragOperationMove, "its own drag");
+    two.editor->select(std::nullopt);
+    CHECK_EQ(two.over(own, NSMakePoint(50, 20)), NSDragOperationNone, "not once the arrangement may be another");
 }
 
 static void checkKeys() {
@@ -469,8 +450,7 @@ static void checkVoiceOver() {
 static void checkSession() {
     g_context = "session";
     ModelSetup s;
-    Panel panel(s, {}, NSMakeSize(500, 60)), other(s, {}, NSMakeSize(500, 60));
-    [other.view endEditing];
+    Panel other(s, {}, NSMakeSize(500, 60)), panel(s, {}, NSMakeSize(500, 60));
     CHECK(panel.editor->id() == kClassicId, "a built-in one");
     panel.click(middle(panel.frame(ItemType::Next)));
     panel.key(NSDeleteCharacter);

@@ -125,7 +125,7 @@ struct ModelSetup {
     std::unique_ptr<PanelModel> panel(const HostParameters& parameters, PanelDisplay& shownBy) {
         auto made = std::make_unique<FakePlayer>(calls);
         player = made.get();
-        return std::make_unique<PanelModel>(parameters, PanelShared{store, std::make_shared<Lines>(calls), updates, memory, selectors, commands},
+        return std::make_unique<PanelModel>(parameters, PanelShared{store, std::make_shared<Lines>(calls), updates, memory, selectors, commands, settings},
                                             std::move(made), shownBy);
     }
     std::string take() { return std::exchange(calls, {}); }

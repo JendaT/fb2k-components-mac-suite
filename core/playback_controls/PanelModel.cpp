@@ -7,8 +7,8 @@ JL_COMPONENT_BEGIN(playback_controls)
 
 PanelModel::PanelModel(const HostParameters& parameters, const PanelShared& shared, std::unique_ptr<Player> player, PanelDisplay& display)
     : key_(PanelKey::of(parameters)), store_(shared.store), log_(shared.log), player_(std::move(player)), updates_(shared.updates),
-      memory_(shared.memory), selectors_(shared.selectors), commands_(shared.commands), display_(display),
-      arrangement_(store_.forPanel(key_)) {
+      memory_(shared.memory), selectors_(shared.selectors), commands_(shared.commands), settings_(shared.settings),
+      display_(display), arrangement_(store_.forPanel(key_)) {
     takeArrangement();
     // Any change may be of this panel's choice, whatever its id.
     changes_ = store_.changed().add([this](const std::string&) {
@@ -300,6 +300,15 @@ void PanelModel::choose(const MenuChoice& choice) {
 }
 
 ArrangementMenu PanelModel::contextMenu() const { return arrangementMenu(key_, store_.list(), arrangement_.id); }
+
+bool PanelModel::customizesByHolding() const {
+    const HostSlot slot = key_.slot();
+    return slot != HostSlot::Bar && slot != HostSlot::Top && settings_->getBool(kHoldToCustomize, true);
+}
+
+std::string PanelModel::result(const std::string& format) {
+    return player_->text(format).value_or(kNotPlaying);
+}
 
 void PanelModel::useArrangement(const std::string& id) {
     if (const Status done = store_.choose(key_, id); !done) log_->line("The arrangement wasn't changed: " + done.error().message);

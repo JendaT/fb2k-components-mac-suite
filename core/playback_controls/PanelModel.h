@@ -29,7 +29,10 @@ struct PanelShared {
     VolumeMemory& memory;
     Selectors& selectors;
     CommandBoard& commands;
+    std::shared_ptr<SettingsStore> settings;
 };
+
+constexpr const char* kHoldToCustomize = "foo_jl_playback_controls.hold_to_customize";   // bool, on by default
 
 // An entry of a menu that the model makes. It has the item itself, as the arrangement may change while the menu is open.
 struct MenuChoice {
@@ -77,6 +80,7 @@ public:
     ItemsMenu overflowMenu(const std::vector<ItemId>& overflow);   // of the "..." button
     void choose(const MenuChoice& choice);
     ArrangementMenu contextMenu() const;
+    bool customizesByHolding() const;                          // the mouse on an empty spot
     void useArrangement(const std::string& id);
     std::string nameForNew() const;                            // to suggest for saveAsNew
     Status saveAsNew(const std::string& name);                 // a copy of what it shows, which the panel uses from then on
@@ -86,6 +90,12 @@ public:
     void stepVolume(int direction);
     void turnVolume(int direction);                            // a step of the wheel
     void toggleDeviceMute();
+
+    // For who edits the arrangement.
+    ArrangementStore& store() { return store_; }
+    std::vector<std::pair<Uuid, std::string>> selectors() { return selectors_.list(); }
+    bool checkFormat(const std::string& format) { return player_->checkFormat(format); }
+    std::string result(const std::string& format);             // of a title format, for the playing track
 
 private:
     template <class F> bool display(const char* what, F show);   // false: it threw
@@ -108,6 +118,7 @@ private:
     VolumeMemory& memory_;
     Selectors& selectors_;
     CommandBoard& commands_;
+    std::shared_ptr<SettingsStore> settings_;
     PanelDisplay& display_;
     Arrangement arrangement_;
     std::vector<std::string> formats_;                         // of its texts and times

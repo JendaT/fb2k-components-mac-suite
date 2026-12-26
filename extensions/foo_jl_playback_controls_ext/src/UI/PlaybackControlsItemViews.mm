@@ -52,7 +52,7 @@ using namespace jl::playback_controls;
 - (void)showLook:(const ItemLook &)look {
     if (_symbol != look.symbol) {
         _symbol = look.symbol;
-        self.image = [self symbolImage];
+        if (_face != Face::Text) self.image = [self symbolImage];  // even with NSNoImage it would lie under the text
     }
     if (_face != Face::Icon) self.title = jl::ns(look.value);
     self.enabled = look.enabled;

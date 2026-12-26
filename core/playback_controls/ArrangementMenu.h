@@ -4,7 +4,7 @@
 
 JL_COMPONENT_BEGIN(playback_controls)
 
-enum ArrangementCommand { MenuSaveAsNew = 1, MenuSeparate, MenuSettings, MenuFirstArrangement };   // the last one and those above it: an arrangement
+enum ArrangementCommand { MenuCustomize = 1, MenuSaveAsNew, MenuSeparate, MenuSettings, MenuFirstArrangement };   // the last one and those above it: an arrangement
 
 // A panel's context menu.
 struct ArrangementMenu {

@@ -200,14 +200,14 @@ TEST(anArrangementFromTheMenuShowsAtOnce) {
     const auto one = s.panel(), two = s.panel(), named = s.panel({{"instance_id", "controls-2"}}), bar = s.panel(kBar);
     const auto choose = [&](const char* title) {
         const ArrangementMenu menu = one->contextMenu();
-        for (const MenuItem& i : menu.items.at(0).children) {
+        for (const MenuItem& i : menu.items.at(1).children) {
             if (i.title == title) one->useArrangement(menu.arrangements.at(static_cast<std::size_t>(i.id - MenuFirstArrangement)));
         }
     };
     const auto checked = [&] {
         std::string titles;
         const ArrangementMenu menu = one->contextMenu();
-        for (const MenuItem& i : menu.items.at(0).children) if (i.checked) titles += i.title + ";";
+        for (const MenuItem& i : menu.items.at(1).children) if (i.checked) titles += i.title + ";";
         return titles;
     };
     CHECK_EQ(checked(), "Classic;");
@@ -573,4 +573,17 @@ TEST(failures) {
     s.display.fail = nullptr;
     panel->shown();
     CHECK_EQ(s.take(), "items;volume;'Output device volume: steps, 40 (0 to 100)';items;");
+}
+
+TEST(forTheEditor) {
+    ModelSetup s;
+    const auto panel = s.panel(), bar = s.panel(kBar);
+    CHECK(panel->customizesByHolding());
+    CHECK(!bar->customizesByHolding());
+    s.settings->setBool("foo_jl_playback_controls.hold_to_customize", false);
+    CHECK(!panel->customizesByHolding());
+    CHECK_EQ(bar->result("%title%"), "Not Playing");
+    s.player->texts["%title%"] = "Title";                      // the player of the newest panel
+    CHECK_EQ(bar->result("%title%"), "Title");
+    CHECK(bar->checkFormat("%title%") && !bar->checkFormat("wrong"));
 }

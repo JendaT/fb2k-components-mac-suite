@@ -21,6 +21,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 // What is dragged. It holds the session of the editor: no other panel takes the item.
 extern NSPasteboardType const PlaybackControlsItemPasteboardType;
+// Beside it for a new item from the palette, as core's textOf writes it
+extern NSPasteboardType const PlaybackControlsNewItemPasteboardType;
+
+// Cmd-Z and Shift-Cmd-Z. NO: the event is another key.
+BOOL PlaybackControlsUndoByKey(NSEvent *event, jl::playback_controls::ArrangementEditor &editor);
 
 @interface PlaybackControlsEditOverlay : NSView
 

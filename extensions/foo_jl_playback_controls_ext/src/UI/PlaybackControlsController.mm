@@ -7,6 +7,7 @@
 
 #include <foobar2000/SDK/foobar2000.h>
 #import "PlaybackControlsController.h"
+#import "PlaybackControlsCustomizePanel.h"
 #import "PlaybackControlsPanelView.h"
 #include "../Integration/PreferencesPage.h"
 #include "Bridge.h"
@@ -24,7 +25,8 @@ namespace controls = jl::playback_controls;
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         const controls::PanelShared shared{controls::arrangements(), controls::services().log, controls::playerUpdates(),
-                                           controls::volumeMemory(), controls::selectors(), controls::menuCommands()};
+                                           controls::volumeMemory(), controls::selectors(), controls::menuCommands(),
+                                           controls::services().settings};
         _model = std::make_unique<controls::PanelModel>(jl::hostParameters(params), shared, std::make_unique<controls::SdkPlayer>(), _display);
     }
     return self;
@@ -54,6 +56,7 @@ namespace controls = jl::playback_controls;
 
 - (void)viewDidDisappear {
     [super viewDidDisappear];
+    [_display.view endEditing];
     _model->hidden();
 }
 
@@ -61,6 +64,9 @@ namespace controls = jl::playback_controls;
 
 - (void)chooseMenuCommand:(int)command {
     switch (command) {
+        case controls::MenuCustomize:
+            if (_display.view) [PlaybackControlsCustomizePanel customize:_display.view model:*_model];
+            break;
         case controls::MenuSaveAsNew: [self saveAsNew]; break;
         case controls::MenuSeparate: [self offerSeparateLine]; break;
         case controls::MenuSettings: ui_control::get()->show_preferences(kPlaybackControlsPreferencesPage); break;

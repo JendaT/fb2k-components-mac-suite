@@ -28,9 +28,13 @@ void keepKeysFrom(NSView *view) {
     if ([view isKindOfClass:TrackInfoView.class]) ((TrackInfoView *)view).refusesFirstResponder = YES;
     for (NSView *part in view.subviews) keepKeysFrom(part);
 }
+
+const NSTimeInterval kHold = 0.5;
+const double kEmptyTime = 30;  // its width while it is edited
+__weak PlaybackControlsPanelView *g_edited = nil;
 }  // namespace
 
-@interface PlaybackControlsPanelView () <VolumeSliderViewDelegate>
+@interface PlaybackControlsPanelView () <VolumeSliderViewDelegate, NSGestureRecognizerDelegate>
 @end
 
 @implementation PlaybackControlsPanelView {
@@ -38,7 +42,7 @@ void keepKeysFrom(NSView *view) {
     VolumeMemory *_memory;
     std::vector<Shown> _shown;  // in the arrangement's order, a group before its items
     PlaybackControlsItemButton *_moreButton;
-    std::vector<ItemId> _overflow;
+    Solved _places;
     PlaybackControlsEditOverlay *_overlay;  // on top of all, while the arrangement is edited
 }
 
@@ -60,6 +64,11 @@ void keepKeysFrom(NSView *view) {
                 wish.active = YES;
             }
         }
+        NSPressGestureRecognizer *hold = [[NSPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)];
+        hold.minimumPressDuration = kHold;
+        hold.delaysPrimaryMouseButtonEvents = NO;
+        hold.delegate = self;
+        [self addGestureRecognizer:hold];
         [self showArrangement];
     }
     return self;
@@ -126,6 +135,7 @@ void keepKeysFrom(NSView *view) {
         [self showLookOf:shown];
         [self showPositionIn:shown];
     }
+    if (self.onShown) self.onShown();
 }
 
 - (void)showPositionIn:(const Shown &)shown {
@@ -160,7 +170,11 @@ void keepKeysFrom(NSView *view) {
     const auto textSize = [&](const Item &item) -> jl::Size {
         const auto shown = std::ranges::find(_shown, item.id, [](const Shown &s) { return s.item.id; });
         if (shown == _shown.end()) return {};
-        if (item.type == ItemType::Time) return jl::size(shown->view.intrinsicContentSize);
+        if (item.type == ItemType::Time) {
+            jl::Size size = jl::size(shown->view.intrinsicContentSize);
+            if (_overlay && ((NSTextField *)shown->view).stringValue.length == 0) size.w = kEmptyTime;  // else nobody could pick it
+            return size;
+        }
         if ([shown->view isKindOfClass:NSButton.class]) return jl::size(((NSButton *)shown->view).attributedTitle.size);
         return {};
     };
@@ -190,8 +204,9 @@ void keepKeysFrom(NSView *view) {
     }
     _moreButton.hidden = !solved.overflowButton;
     if (solved.overflowButton) _moreButton.frame = [_moreButton frameForAlignmentRect:jl::cg(*solved.overflowButton)];
-    [_overlay showPlaces:solved];
-    _overflow = std::move(solved.overflow);
+    _places = std::move(solved);
+    [_overlay showPlaces:_places];
+    if (self.onShown) self.onShown();
 }
 
 - (void)setFrameSize:(NSSize)size {
@@ -212,8 +227,9 @@ void keepKeysFrom(NSView *view) {
 #pragma mark - Editing
 
 - (void)beginEditing:(std::shared_ptr<ArrangementEditor>)editor {
-    [self endEditing];
+    [g_edited endEditing];
     if (!_model) return;
+    g_edited = self;
     __weak PlaybackControlsPanelView *weakSelf = self;
     _overlay = [[PlaybackControlsEditOverlay alloc] initWithEditor:std::move(editor) onEnd:^{ [weakSelf endEditing]; }];
     _overlay.frame = self.bounds;
@@ -227,8 +243,22 @@ void keepKeysFrom(NSView *view) {
     if (!_overlay) return;
     [_overlay removeFromSuperview];
     _overlay = nil;
+    if (g_edited == self) g_edited = nil;
     [self showArrangement];
     if (self.onEditingEnded) self.onEditingEnded();
+}
+
+- (const Solved &)places {
+    return _places;
+}
+
+- (BOOL)gestureRecognizer:(NSGestureRecognizer *)recognizer shouldAttemptToRecognizeWithEvent:(NSEvent *)event {
+    if (!_model || _overlay || !_model->customizesByHolding()) return NO;
+    return [self hitTest:[self.superview convertPoint:event.locationInWindow fromView:nil]] == self;
+}
+
+- (void)held:(NSGestureRecognizer *)recognizer {
+    if (recognizer.state == NSGestureRecognizerStateBegan && self.onMenuCommand) self.onMenuCommand(MenuCustomize);
 }
 
 - (NSArray *)accessibilityChildren {
@@ -264,7 +294,7 @@ void keepKeysFrom(NSView *view) {
 }
 
 - (NSMenu *)moreMenu {
-    return [self menuFrom:_model->overflowMenu(_overflow)];
+    return [self menuFrom:_model->overflowMenu(_places.overflow)];
 }
 
 - (void)openMoreMenu {

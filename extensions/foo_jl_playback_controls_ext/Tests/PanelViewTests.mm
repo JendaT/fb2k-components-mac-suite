@@ -239,7 +239,8 @@ static void checkLabels() {
         CHECK(view.toolTip.length > 0, view.className.UTF8String);
         if (![view isKindOfClass:PlaybackControlsItemButton.class]) continue;
         buttons++;
-        CHECK(((NSButton *)view).image != nil, view.accessibilityLabel.UTF8String);
+        // A symbol, or as a selector has it at first, only the text
+        CHECK((((NSButton *)view).image != nil) != (((NSButton *)view).title.length > 0), view.accessibilityLabel.UTF8String);
     }
     CHECK_EQ(silent, 2, "a divider and a group's background");
     CHECK_EQ(seeks, 1, "a position");
@@ -389,6 +390,8 @@ static void checkContextMenu() {
     CHECK_EQ(command, MenuSeparate, "separate");
     choose(entry(menu, @"Playback Controls Settings..."));
     CHECK_EQ(command, MenuSettings, "settings");
+    choose(entry(menu, @"Customize Controls..."));
+    CHECK_EQ(command, MenuCustomize, "customize");
 
     // JL Shell shows its own menu there, and moves the window from empty space.
     HostView *host = [[HostView alloc] initWithFrame:NSMakeRect(0, 0, 320, 60)];

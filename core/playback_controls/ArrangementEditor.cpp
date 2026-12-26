@@ -8,6 +8,7 @@ namespace {
 using Items = std::vector<Item>;
 
 constexpr ItemId kNew = std::numeric_limits<ItemId>::max();    // until it is stored
+constexpr ItemId kNewItem = kNew - 1;                          // the same, beside a new group
 
 Error noSuch() { return {.kind = ErrorKind::NotFound, .message = "no such item or place"}; }
 Error nested() { return {.kind = ErrorKind::Denied, .message = "a group can't be in a group"}; }
@@ -75,6 +76,28 @@ Status put(Arrangement& a, Item item, const DropPlace& place) {
     return std::monostate{};
 }
 
+// For one more in a group with that item, which is made if it is in none.
+std::optional<DropPlace> placeInGroup(Arrangement& a, ItemId onto) {
+    auto place = placeOf(a, onto);
+    if (!place) return std::nullopt;
+    if (place->group) {
+        place->index++;                                        // right after it
+        return place;
+    }
+    if (itemAt(a, *place).type == ItemType::Group) {
+        place->index = itemAt(a, *place).children.size();
+        place->group = onto;
+        return place;
+    }
+    Item made(ItemType::Group);
+    made.id = kNew;
+    made.children.push_back(take(a, *place));
+    put(a, std::move(made), *place);
+    place->group = kNew;
+    place->index = 1;
+    return place;
+}
+
 Status moveIn(Arrangement& a, ItemId id, DropPlace to) {
     const auto from = placeOf(a, id);
     if (!from) return noSuch();
@@ -104,6 +127,13 @@ Status ArrangementEditor::insert(Item item, const DropPlace& place) {
     return finish(a, kNew);
 }
 
+Status ArrangementEditor::add(Item item) {
+    std::optional<DropPlace> place = selected_ ? placeOf(now_, *selected_) : std::nullopt;
+    if (place) place->index++;
+    else place = DropPlace{.row = now_.rows.size() - 1, .index = now_.rows.back().zones[0].size()};
+    return insert(std::move(item), *place);
+}
+
 Status ArrangementEditor::move(ItemId item, const DropPlace& place) {
     Arrangement a = now_;
     if (const Status done = moveIn(a, item, place); !done) return done;
@@ -124,23 +154,20 @@ Status ArrangementEditor::remove(ItemId item) {
 Status ArrangementEditor::group(ItemId item, ItemId onto) {
     Arrangement a = now_;
     const auto from = placeOf(a, item);
-    auto place = placeOf(a, onto);
-    if (!from || !place || item == onto) return noSuch();
+    if (!from || item == onto) return noSuch();
     if (itemAt(a, *from).type == ItemType::Group) return nested();
-    if (!place->group && itemAt(a, *place).type != ItemType::Group) {
-        Item made(ItemType::Group);
-        made.id = kNew;
-        made.children.push_back(take(a, *place));
-        if (const Status done = put(a, std::move(made), *place); !done) return done;
-        place->group = kNew;
-        place->index = 1;
-    } else if (place->group) {
-        place->index++;                                        // right after it
-    } else {
-        place->group = onto;
-        place->index = listAt(a, *place)->size();
-    }
+    const auto place = placeInGroup(a, onto);
+    if (!place) return noSuch();
     if (const Status done = moveIn(a, item, *place); !done) return done;
+    return finish(a, place->group);
+}
+
+Status ArrangementEditor::group(Item item, ItemId onto) {
+    Arrangement a = now_;
+    const auto place = placeInGroup(a, onto);
+    if (!place) return noSuch();
+    item.id = kNewItem;
+    if (const Status done = put(a, std::move(item), *place); !done) return done;
     return finish(a, place->group);
 }
 
@@ -216,6 +243,7 @@ Status ArrangementEditor::step(ItemId item, int direction) {
 
 bool ArrangementEditor::undo() { return go(undo_, redo_); }
 bool ArrangementEditor::redo() { return go(redo_, undo_); }
+bool ArrangementEditor::canRevert() const { return !sameContent(now_, start_); }
 void ArrangementEditor::revert() { finish(start_, std::nullopt); }
 
 bool ArrangementEditor::go(std::vector<State>& from, std::vector<State>& to) {

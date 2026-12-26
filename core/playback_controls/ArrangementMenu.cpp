@@ -6,6 +6,7 @@ JL_COMPONENT_BEGIN(playback_controls)
 ArrangementMenu arrangementMenu(const PanelKey& panel, const std::vector<ArrangementInfo>& all, const std::string& shown) {
     ArrangementMenu menu;
     if (panel.slot() == HostSlot::Bar || panel.slot() == HostSlot::Top) return menu;
+    menu.items.push_back({.id = MenuCustomize, .title = "Customize Controls..."});
     const MenuItem separator{.kind = MenuItem::Kind::Separator};
     MenuItem arrangements{.kind = MenuItem::Kind::Submenu, .title = "Arrangement"};
     bool builtIn = true;                                       // these come first

@@ -7,6 +7,7 @@
 
 #import "PlaybackControlsEditOverlay.h"
 #include "Bridge.h"
+#include "playback_controls/Customize.h"
 #include "playback_controls/ItemLook.h"
 #include <algorithm>
 #include <cmath>
@@ -15,6 +16,7 @@
 using namespace jl::playback_controls;
 
 NSPasteboardType const PlaybackControlsItemPasteboardType = @"com.foobar2000.playbackcontrols.item";
+NSPasteboardType const PlaybackControlsNewItemPasteboardType = @"com.foobar2000.playbackcontrols.newitem";
 
 static const double kDragDistance = 3;   // of the mouse, before an item comes along
 static const double kOutside = 20;       // so far from the panel an item that is let go of is removed
@@ -26,6 +28,15 @@ static const double kRadius = 4;
 - (BOOL)step:(ItemId)item by:(int)direction;
 - (BOOL)remove:(ItemId)item;
 @end
+
+BOOL PlaybackControlsUndoByKey(NSEvent *event, ArrangementEditor &editor) {
+    const auto key = jl::key(event);
+    const bool isZ = key && [event.charactersIgnoringModifiers caseInsensitiveCompare:@"z"] == NSOrderedSame;
+    if (!isZ || (key->modifiers & ~jl::ModShift) != jl::ModPrimary) return NO;
+    if (key->modifiers & jl::ModShift) editor.redo();
+    else editor.undo();
+    return YES;
+}
 
 #pragma mark - An item for VoiceOver
 
@@ -91,6 +102,7 @@ struct Target {
     NSPoint _pressed;
     std::optional<ItemId> _picked;   // by a press that may become a drag
     std::optional<ItemId> _dragged;
+    BOOL _newOne;                    // from the palette, over the panel
     Target _target;
 }
 
@@ -287,29 +299,47 @@ struct Target {
 
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)info {
     _target = [self targetOf:info];
+    _newOne = !_dragged && (_target.onto || _target.place);
     self.needsDisplay = YES;
-    return _target.onto || _target.place ? NSDragOperationMove : NSDragOperationNone;
+    if (!_target.onto && !_target.place) return NSDragOperationNone;
+    return _newOne ? NSDragOperationCopy : NSDragOperationMove;
 }
 
 - (void)draggingExited:(id<NSDraggingInfo>)info {
     _target = {};
+    _newOne = NO;
     self.needsDisplay = YES;
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)info {
     const Target target = [self targetOf:info];
     const auto dragged = _dragged;
+    _target = {};
+    _newOne = NO;
+    self.needsDisplay = YES;
+    if (!dragged) {
+        const auto item = [self newItemOf:info];
+        if (!item) return NO;
+        if (target.onto) return static_cast<bool>(_editor->group(*item, *target.onto));
+        return target.place && _editor->insert(*item, *target.place);
+    }
     if (target.onto) return static_cast<bool>(_editor->group(*dragged, *target.onto));
     return target.place && _editor->move(*dragged, *target.place);
+}
+
+- (std::optional<Item>)newItemOf:(id<NSDraggingInfo>)info {
+    NSString *text = [info.draggingPasteboard stringForType:PlaybackControlsNewItemPasteboardType];
+    return text ? itemOf(jl::str(text)) : std::nullopt;
 }
 
 // Nothing for what comes from elsewhere
 - (Target)targetOf:(id<NSDraggingInfo>)info {
     NSString *session = [info.draggingPasteboard stringForType:PlaybackControlsItemPasteboardType];
-    if (!_dragged || !session || jl::str(session) != _editor->session().text(false)) return {};
+    if (!session || jl::str(session) != _editor->session().text(false)) return {};
+    if (!_dragged && ![self newItemOf:info]) return {};
     const jl::Point point = jl::point([self convertPoint:info.draggingLocation fromView:nil]);
     bool isGroup = false;
-    eachItem(_editor->now(), [&](const Item &item) { isGroup = isGroup || (item.id == *_dragged && item.type == ItemType::Group); });
+    eachItem(_editor->now(), [&](const Item &item) { isGroup = isGroup || (item.id == _dragged && item.type == ItemType::Group); });
     if (const auto onto = groupAt(_editor->now(), _places, point); onto && onto != _dragged && !isGroup) return {.onto = onto};
     return {.place = dropAt(_editor->now(), _places, point, !isGroup)};
 }
@@ -354,13 +384,8 @@ struct Target {
 
 // Before foobar2000's Edit menu, whose Undo is that of the playlists
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
-    const auto key = jl::key(event);
-    const bool isZ = key && [event.charactersIgnoringModifiers caseInsensitiveCompare:@"z"] == NSOrderedSame;
-    const unsigned others = key ? key->modifiers & ~jl::ModShift : 0;
-    if (!isZ || others != jl::ModPrimary || self.window.firstResponder != self) return [super performKeyEquivalent:event];
-    if (key->modifiers & jl::ModShift) _editor->redo();
-    else _editor->undo();
-    return YES;
+    if (self.window.firstResponder == self && PlaybackControlsUndoByKey(event, *_editor)) return YES;
+    return [super performKeyEquivalent:event];
 }
 
 - (BOOL)becomeFirstResponder {
@@ -425,6 +450,7 @@ static NSBezierPath *roundedPath(const jl::Rect &rect, double inset, bool dashed
 
 - (void)drawRect:(NSRect)dirtyRect {
     NSColor *accent = NSColor.controlAccentColor;
+    const bool dragging = _dragged || _newOne;
     [NSColor.tertiaryLabelColor setStroke];
     for (const auto &row : _places.zones) {
         for (const jl::Rect &zone : row) {
@@ -433,8 +459,8 @@ static NSBezierPath *roundedPath(const jl::Rect &rect, double inset, bool dashed
     }
     for (const jl::Rect &block : {_places.lead, _places.trail}) {
         const bool strip = block.w <= kBlockTargetWidth;  // an empty one, there only for a drop
-        if (block.empty() || (strip && !_dragged)) continue;
-        if (_dragged) {
+        if (block.empty() || (strip && !dragging)) continue;
+        if (dragging) {
             [[accent colorWithAlphaComponent:0.25] setFill];
             [roundedPath(block, 0, false) fill];
         }

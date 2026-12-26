@@ -24,9 +24,11 @@ public:
     // The places are those of dropAt for the arrangement as it is before the change. What was inserted, moved or changed is
     // selected then. A group that loses its last item goes too.
     Status insert(Item item, const DropPlace& place);
+    Status add(Item item);                                     // after the selected one, else at the end of the left zone below
     Status move(ItemId item, const DropPlace& place);
     Status remove(ItemId item);                                // the one beside it is selected then
     Status group(ItemId item, ItemId onto);                    // in one group, which is selected. Groups don't nest
+    Status group(Item item, ItemId onto);                      // the same with a new one
     Status ungroup(ItemId group);
     Status change(ItemId item, const std::function<void(Item&)>& how);
     Status change(const std::function<void(Arrangement&)>& how);   // the spacing and the margins
@@ -38,6 +40,8 @@ public:
 
     bool undo();                                               // false: nothing to undo, or it wasn't stored
     bool redo();
+    bool canUndo() const { return !undo_.empty(); }
+    bool canRevert() const;                                    // it isn't as at the start
     void revert();                                             // to the start of the session. It can be undone. A copy stays
 
     // The arrangement or the selection is another one. The panels have the arrangement by then.
