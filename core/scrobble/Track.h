@@ -34,6 +34,7 @@ struct Track {
 
     std::int64_t duration = 0;                      // seconds
     std::int64_t timestamp = 0;                     // Unix time when playback started
+    std::int64_t queuedTime = 0;                    // Unix time when it entered the queue; 0 in files from before 1.5.0
 
     std::string submissionId;                       // copies of a track share it
     Status status = Status::Queued;

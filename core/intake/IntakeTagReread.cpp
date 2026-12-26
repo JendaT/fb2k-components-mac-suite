@@ -33,7 +33,7 @@ bool tagRelativePathUsable(std::string_view path, path::Style style) {
 std::string tagMacReleaseDir(std::string_view releaseDir) {
     std::string clean;
     if (releaseDir.empty() || releaseDir.front() != '/') return std::string();
-    if (normalizePath(releaseDir, clean) != PathStatus::Ok) return std::string();
+    if (normalizePath(releaseDir, clean, path::Style::Posix) != PathStatus::Ok) return std::string();
     return clean;
 }
 

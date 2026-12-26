@@ -134,6 +134,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <chrono>
 #include <cstddef>
@@ -151,7 +152,7 @@
 JL_COMPONENT_BEGIN(intake)
 
 // FSEventStreamEventFlags bits the filter reads, copied from FSEvents.h so
-// this module needs no CoreServices (IntakeWatcher.mm checks them).
+// this module needs no CoreServices (IntakeWatchStreams.mm checks them).
 namespace fsevent {
 inline constexpr uint32_t kMustScanSubDirs = 0x00000001;
 inline constexpr uint32_t kUserDropped = 0x00000002;
@@ -181,7 +182,8 @@ struct AutoScanIncome {
 // the first of two with the same name kept. fsPath/fsKey come from the
 // WatchSet entry built from that path (matched by its lexically clean
 // spelling); an income the set does not hold keeps that clean spelling.
-std::vector<AutoScanIncome> autoScanIncomes(const std::vector<IncomeFolder> &folders, const WatchSet &set);
+std::vector<AutoScanIncome> autoScanIncomes(const std::vector<IncomeFolder> &folders, const WatchSet &set,
+                                            path::Style style = path::Style::Posix);
 
 // One FSEvents event. `path` is valid for the call only (the callback's).
 struct AutoScanEvent {

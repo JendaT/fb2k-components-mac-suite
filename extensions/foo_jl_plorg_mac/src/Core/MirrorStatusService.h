@@ -60,4 +60,8 @@ std::shared_ptr<const plorg_mirror::MirrorSnapshot> PlorgMirrorCurrentSnapshot()
 // network mounts are skipped before anything queries them.
 JL_HIDDEN std::vector<jl::plorg::MirrorVolume> localVolumes();
 
+// Where the link points; "" = it is none, or lies on the network, where asking
+// could hang.
+JL_HIDDEN std::string linkTargetOfFolder(const std::string &folder);
+
 JL_HIDDEN std::string homeDirectory();

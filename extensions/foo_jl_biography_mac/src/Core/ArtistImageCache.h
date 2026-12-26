@@ -16,19 +16,31 @@ typedef NS_ENUM(NSInteger, ArtistImageCacheSize) {
     ArtistImageCacheSizeFull                                       // for the lightbox
 };
 
+typedef NS_ENUM(NSInteger, ArtistImageOutcome) {
+    ArtistImageOutcomeThere,
+    ArtistImageOutcomeNoPicture,                                   // there is none at this address
+    ArtistImageOutcomeFailed                                       // another time there may be
+};
+
 @interface ArtistImageCache : NSObject
 
 + (instancetype)shared;
 
-/// In memory, or from the disk now.
+/// In memory only.
 - (nullable NSImage *)cachedImageForURL:(NSURL *)url size:(ArtistImageCacheSize)size;
 
-/// The same, or from the network. completion is called on the main thread, after this returns, with nil if there is none.
+/// From memory, the disk or the network. completion is called on the main thread, after this returns, with nil unless it is There.
 - (void)loadImageFromURL:(NSURL *)url
                     size:(ArtistImageCacheSize)size
-              completion:(void (^)(NSImage * _Nullable image))completion;
+              completion:(void (^)(NSImage * _Nullable image, ArtistImageOutcome outcome))completion;
 
 - (void)prefetchImages:(NSArray<NSURL *> *)urls size:(ArtistImageCacheSize)size;
+
+/// What is in memory goes at once, the files soon.
+- (void)clear;
+
+/// Waits for the disk, also until all is cleared: not on the main thread.
+- (unsigned long long)bytesOnDisk;
 
 @end
 

@@ -129,7 +129,7 @@ IntakeStatus intakeStatusFromString(const std::string &text) {
     return IntakeStatus::Unknown;
 }
 
-StatusParseResult parseStatusRows(const Json &data) {
+StatusParseResult parseStatusRows(const Json &data, path::Style style) {
     StatusParseResult result;
     const Json::Array *rows = data.asArray();
     if (!rows) {
@@ -160,7 +160,7 @@ StatusParseResult parseStatusRows(const Json &data) {
             drops.drop(i, r.id, "no root_path");
             continue;
         }
-        const PathStatus pathStatus = normalizePath(r.rootPath, r.rootKey);
+        const PathStatus pathStatus = normalizePath(r.rootPath, r.rootKey, style);
         if (pathStatus != PathStatus::Ok) {
             drops.drop(i, r.id, (std::string("root_path is ") + pathStatusName(pathStatus)).c_str());
             continue;

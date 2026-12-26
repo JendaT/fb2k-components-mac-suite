@@ -21,6 +21,14 @@
 
 #include <vector>
 
+JL_COMPONENT_BEGIN(simplaylist)
+struct PaintHeading;
+struct PaintRow;
+struct PaintState;
+struct PaintWash;
+JL_COMPONENT_END
+namespace simplaylist { class RowPainter; }
+
 @class PlaylistLayoutModel;
 @class PlaylistSelectionModel;
 
@@ -28,18 +36,17 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface SimPlaylistView (ListParts)
 
-// Drawing. Each draws from the group column's right edge, which the styles have at 0 (D173), so from x 0.
-- (void)drawTrackBackground:(NSRect)rect row:(NSInteger)row index:(NSInteger)index selected:(BOOL)selected echo:(BOOL)echo;
-- (void)drawSparseRow:(NSInteger)row inRect:(NSRect)rect;
-- (void)drawDropIndicatorAtRow:(NSInteger)row;
-- (void)drawFocusRingForRect:(NSRect)rect;
+// Drawing.
+// The view as it is now.
+- (simplaylist::PaintState)paintState;
+// A row of the plan. painter: the draw's.
+- (void)drawRow:(const simplaylist::PaintRow &)row with:(simplaylist::RowPainter &)painter;
+- (void)drawWash:(const simplaylist::PaintWash &)wash cover:(nullable NSImage *)cover inRect:(NSRect)dirtyRect;
+- (void)drawHeading:(const simplaylist::PaintHeading &)heading;
 - (void)drawAlbumArtPlaceholderInRect:(NSRect)rect;
 // The group's header text, then its duration if shown and its decoration badge, in titleAttrs' font and paragraph
 // style.
 - (NSAttributedString *)headerAttributedStringForGroup:(NSInteger)groupIndex titleAttrs:(NSDictionary *)titleAttrs;
-- (void)appendGroupBadgeForGroup:(NSInteger)groupIndex
-                              to:(NSMutableAttributedString *)header
-                      titleAttrs:(NSDictionary *)titleAttrs;
 // The text with what's inside () and [] in dimmedColor. Only for dimParentheses, which is when List passes a colour.
 - (NSAttributedString *)attributedString:(NSString *)text
                                     font:(NSFont *)font
@@ -47,8 +54,13 @@ NS_ASSUME_NONNULL_BEGIN
                              dimmedColor:(NSColor *)dimmedColor
                           paragraphStyle:(NSParagraphStyle *)style;
 
+// The hovered part of a text (S48), in what its column holds.
+- (NSRange)hoveredRange;
+// A track's texts as its row draws them, from the cache or else the data source; nil while there are none.
+- (nullable NSArray<NSString *> *)columnValuesForIndex:(NSInteger)playlistIndex;
+
 // A List cell and its text's place (S47), its playing mark included, and what the column holds; the same place alone; where
-// a List group's heading is, in any header style; and the column at an x, -1 for none (K6). Empty rects for no text.
+// a group's heading is, in any header style. Empty rects for no text.
 - (simplaylist::TextCell)cellForIndex:(NSInteger)playlistIndex
                               column:(NSInteger)column
                                 text:(NSString *_Nullable *_Nullable)value;
@@ -59,15 +71,14 @@ NS_ASSUME_NONNULL_BEGIN
                                       column:(NSInteger)column
                                       ranges:(const std::vector<NSRange> &)ranges;
 - (NSRect)headingTextRectForGroup:(NSInteger)groupIndex;
-- (NSInteger)columnAtX:(CGFloat)x;
+// A heading's text as drawn, on one line, or under a cover in that room.
+- (NSSize)headingSizeForGroup:(NSInteger)groupIndex inRoom:(NSSize)room;
 
 // Art.
-// Where a cover of that side goes at that point: on whole device pixels, a whole number of them on a side.
-- (NSRect)artRectAtX:(CGFloat)x y:(CGFloat)y points:(CGFloat)points;
 // Device pixels per point for a cover: the window's backing scale, 1 with no window.
 - (CGFloat)artScale;
-// The groups from one height to another; out of the rows on either side means up to that end.
-- (NSRange)groupRangeFromY:(CGFloat)top toY:(CGFloat)bottom;
+// What is outside the view and covers may be drawn in: marked, so that it draws when it comes back.
+- (void)markOutsideView:(const simplaylist::art::ArtColumnOutside &)outside;
 
 // Selection.
 - (void)notifySelectionChanged;

@@ -5,6 +5,7 @@
 
 #include "intake/IntakeCommandArgs.h"
 
+#include "common/Text.h"
 #include "intake/IntakeSemver.h"
 
 #include <algorithm>
@@ -22,48 +23,56 @@ bool hasNul(const std::string &s) {
     return s.find('\0') != std::string::npos;
 }
 
-// Removes every NAME=... entry, then appends NAME=value.
-void setEnv(std::vector<std::string> &env, std::string_view name, const std::string &value) {
+// Removes every NAME=... entry, then appends NAME=value, in the spelling of
+// the first one removed.
+void setEnv(std::vector<std::string> &env, std::string_view name, const std::string &value, path::Style style) {
     std::vector<std::string> kept;
     kept.reserve(env.size() + 1);
+    std::string spelling;
     for (std::string &entry : env) {
-        bool match = entry.size() > name.size() && entry.compare(0, name.size(), name) == 0 &&
-                     entry[name.size()] == '=';
-        if (!match) kept.push_back(std::move(entry));
+        if (!isEnvironmentEntryOf(entry, name, style)) {
+            kept.push_back(std::move(entry));
+        } else if (spelling.empty()) {
+            spelling = entry.substr(0, name.size());
+        }
     }
-    kept.push_back(std::string(name) + "=" + value);
+    kept.push_back((spelling.empty() ? std::string(name) : spelling) + "=" + value);
     env = std::move(kept);
 }
 
-std::string dirName(const std::string &path) {
+std::string dirName(const std::string &path, path::Style style) {
+    if (style == path::Style::Windows) return path::parent(path, style);
     size_t slash = path.rfind('/');
     if (slash == std::string::npos) return ".";
     if (slash == 0) return "/";
     return path.substr(0, slash);
 }
 
-std::string buildPath(const std::string &bunDir, const std::optional<std::string> &inherited) {
+std::string buildPath(const std::string &bunDir, const std::optional<std::string> &inherited, path::Style style) {
+    const bool windows = style == path::Style::Windows;
+    const char separator = windows ? ';' : ':';
     std::vector<std::string> parts;
     std::unordered_set<std::string> seen;
     auto add = [&](const std::string &dir) {
-        if (dir.empty() || seen.count(dir)) return;
-        seen.insert(dir);
+        if (dir.empty() || !seen.insert(windows ? text::lowerAscii(dir) : dir).second) return;
         parts.push_back(dir);
     };
     if (!bunDir.empty()) add(bunDir);
-    for (const char *dir : kStandardPath) add(dir);
+    if (!windows) {
+        for (const char *dir : kStandardPath) add(dir);
+    }
     if (inherited) {
         size_t start = 0;
         while (start <= inherited->size()) {
-            size_t colon = inherited->find(':', start);
-            if (colon == std::string::npos) colon = inherited->size();
-            add(inherited->substr(start, colon - start));
-            start = colon + 1;
+            size_t end = inherited->find(separator, start);
+            if (end == std::string::npos) end = inherited->size();
+            add(inherited->substr(start, end - start));
+            start = end + 1;
         }
     }
     std::string path;
     for (const std::string &dir : parts) {
-        if (!path.empty()) path += ':';
+        if (!path.empty()) path += separator;
         path += dir;
     }
     return path;
@@ -87,7 +96,7 @@ bool hasTagOptions(const CliRequest &r) {
 }
 
 // Tags and TagApply (see the header): one release, its rules, one form.
-std::string checkTagRequest(const CliRequest &request) {
+std::string checkTagRequest(const CliRequest &request, path::Style style) {
     const CliCommand cmd = request.command;
     const std::string name = cliCommandName(cmd);
     if (!request.income.empty() || !request.incomePath.empty()) return name + " takes no income";
@@ -106,13 +115,13 @@ std::string checkTagRequest(const CliRequest &request) {
     if (byDir) {
         const std::string &dir = request.releaseDir;
         if (hasNul(dir)) return name + ": the release dir contains a NUL byte";
-        if (!isLexicallyCleanAbsolute(dir)) return name + ": the release dir must be a clean absolute path: " + dir;
-        if (dir == "/") return name + ": the root folder is not a release";
+        if (!isLexicallyCleanAbsolute(dir, style)) return name + ": the release dir must be a clean absolute path: " + dir;
+        if (isRootFolder(dir, style)) return name + ": the root folder is not a release";
         for (const std::string &income : request.incomeFolders) {
-            if (income.empty() || hasNul(income) || !isLexicallyCleanAbsolute(income)) {
+            if (income.empty() || hasNul(income) || !isLexicallyCleanAbsolute(income, style)) {
                 return name + ": not a clean absolute income folder: " + income;
             }
-            if (pathAtOrUnder(dir, income)) return name + ": the release dir is in an income folder: " + dir;
+            if (pathAtOrUnder(dir, income, style)) return name + ": the release dir is in an income folder: " + dir;
         }
     } else if (!request.incomeFolders.empty()) {
         return name + ": income folders go with a release dir only";
@@ -147,7 +156,7 @@ std::string checkTagRequest(const CliRequest &request) {
     switch (form) {
         case TagApplyForm::Choices:
             if (request.choicesFile.empty()) return "tag-apply: the choices form needs a choices file";
-            if (hasNul(request.choicesFile) || request.choicesFile[0] != '/') {
+            if (hasNul(request.choicesFile) || !path::isAbsolute(request.choicesFile, style)) {
                 return "tag-apply: the choices file must be an absolute path: " + request.choicesFile;
             }
             break;
@@ -176,16 +185,17 @@ bool isSetupWriteCommand(CliCommand cmd) {
 
 // A folder init or bootstrap writes into, or a bootstrap tree: clean,
 // absolute, not "/", no NUL byte. Empty when it is, else why not.
-std::string setupFolderProblem(const std::string &dir, const char *what) {
+std::string setupFolderProblem(const std::string &dir, const char *what, path::Style style) {
     if (hasNul(dir)) return std::string(what) + " contains a NUL byte";
-    if (!isLexicallyCleanAbsolute(dir) || dir == "/") {
-        return std::string(what) + " must be a clean absolute path other than /: " + dir;
+    if (!isLexicallyCleanAbsolute(dir, style) || isRootFolder(dir, style)) {
+        return std::string(what) + " must be a clean absolute path" +
+               (style == path::Style::Windows ? ": " : " other than /: ") + dir;
     }
     return std::string();
 }
 
 // Init and Bootstrap (see the header): no ids, their own options only.
-std::string checkSetupRequest(const CliRequest &request) {
+std::string checkSetupRequest(const CliRequest &request, path::Style style) {
     const CliCommand cmd = request.command;
     const std::string name = cliCommandName(cmd);
     const std::string refuse = "refusing " + name + ": ";
@@ -196,22 +206,21 @@ std::string checkSetupRequest(const CliRequest &request) {
     if (!request.filters.empty()) return name + " takes no filters";
     if (!request.ids.empty()) return refuse + "it takes no ids";
 
-    std::string problem = setupFolderProblem(request.targetRulesDir, cmd == CliCommand::Init ? "--rules-dir" : "--out");
+    std::string problem =
+        setupFolderProblem(request.targetRulesDir, cmd == CliCommand::Init ? "--rules-dir" : "--out", style);
     if (!problem.empty()) return refuse + problem;
 
     if (cmd == CliCommand::Init) {
         if (!request.trees.empty() || !request.libraryRoots.empty()) return refuse + "it takes no trees";
         if (request.specDirectory.empty()) return refuse + "no spec directory";
         const std::string &spec = request.specFile;
-        if (hasNul(spec) || !isLexicallyCleanAbsolute(spec) || spec == "/") {
+        if (hasNul(spec) || !isLexicallyCleanAbsolute(spec, style) || isRootFolder(spec, style)) {
             return refuse + "the spec file must be a clean absolute path: " + spec;
         }
-        const size_t slash = spec.rfind('/');
-        if (!isSetupSpecFileName(std::string_view(spec).substr(slash + 1))) {
+        if (!isSetupSpecFileName(path::fileName(spec, style))) {
             return refuse + "not a setup spec file name: " + spec;
         }
-        const std::string folder = slash == 0 ? std::string("/") : spec.substr(0, slash);
-        if (folder != request.specDirectory) return refuse + "the spec file is not in the spec directory: " + spec;
+        if (path::parent(spec, style) != request.specDirectory) return refuse + "the spec file is not in the spec directory: " + spec;
         return std::string();
     }
 
@@ -220,14 +229,15 @@ std::string checkSetupRequest(const CliRequest &request) {
     if (!request.specFile.empty() || !request.specDirectory.empty()) return refuse + "it takes no spec file";
     if (request.trees.empty() || request.trees.size() > 2) return refuse + "it needs one or two trees";
     for (const std::string &tree : request.trees) {
-        problem = setupFolderProblem(tree, "--tree");
+        problem = setupFolderProblem(tree, "--tree", style);
         if (!problem.empty()) return refuse + problem;
         if (std::find(request.libraryRoots.begin(), request.libraryRoots.end(), tree) == request.libraryRoots.end()) {
             return refuse + "--tree is not a library folder: " + tree;
         }
     }
     if (request.trees.size() == 2 &&
-        (pathAtOrUnder(request.trees[0], request.trees[1]) || pathAtOrUnder(request.trees[1], request.trees[0]))) {
+        (pathAtOrUnder(request.trees[0], request.trees[1], style) ||
+         pathAtOrUnder(request.trees[1], request.trees[0], style))) {
         return refuse + "the trees are the same folder, or one is inside the other: " + request.trees[0] + ", " +
                request.trees[1];
     }
@@ -235,14 +245,14 @@ std::string checkSetupRequest(const CliRequest &request) {
 }
 
 // The request on its own: everything a caller could get wrong.
-std::string checkRequest(const CliRequest &request) {
+std::string checkRequest(const CliRequest &request, path::Style style) {
     const CliCommand cmd = request.command;
     const std::string name = cliCommandName(cmd);
     const bool mutating = isMutatingCommand(cmd);
 
     if (!isSetupWriteCommand(cmd) && hasSetupOptions(request)) return name + " takes no setup options";
-    if (isSetupWriteCommand(cmd)) return checkSetupRequest(request);
-    if (isTagCommand(cmd)) return checkTagRequest(request);
+    if (isSetupWriteCommand(cmd)) return checkSetupRequest(request, style);
+    if (isTagCommand(cmd)) return checkTagRequest(request, style);
     if (hasTagOptions(request)) return name + " takes no tag options";
 
     // scan names one income folder instead of ids (see the invariant).
@@ -251,7 +261,7 @@ std::string checkRequest(const CliRequest &request) {
         if (request.dryRun) return "scan: no dry run is built";
         if (request.income.empty()) return "refusing scan with no income: the CLI would need --all";
         if (hasNul(request.income)) return "scan: income name contains a NUL byte";
-        if (!request.incomePath.empty() && (request.incomePath[0] != '/' || hasNul(request.incomePath))) {
+        if (!request.incomePath.empty() && (!path::isAbsolute(request.incomePath, style) || hasNul(request.incomePath))) {
             return "scan: the income path must be absolute: " + request.incomePath;
         }
         if (request.income[0] == '-' && request.incomePath.empty()) {
@@ -348,8 +358,9 @@ bool isUndoId(std::string_view text) {
     return true;
 }
 
-bool pathAtOrUnder(std::string_view dir, std::string_view folder) {
+bool pathAtOrUnder(std::string_view dir, std::string_view folder, path::Style style) {
     if (folder.empty() || dir.empty()) return false;
+    if (style == path::Style::Windows) return path::isWithin(dir, folder, style);
     if (folder == "/") return dir[0] == '/';
     if (dir.size() < folder.size() || dir.compare(0, folder.size(), folder) != 0) return false;
     return dir.size() == folder.size() || dir[folder.size()] == '/';
@@ -375,7 +386,11 @@ bool isSetupSpecFileName(std::string_view name) {
     return positive(middle.substr(0, dash)) && positive(middle.substr(dash + 1));
 }
 
-bool isLexicallyCleanAbsolute(std::string_view path) {
+bool isLexicallyCleanAbsolute(std::string_view path, path::Style style) {
+    if (style == path::Style::Windows) {
+        return !path.empty() && (path == lexicalAbsolutePath(path, style) || path == path::normalize(path, style)) &&
+               path::isAbsolute(path, style);
+    }
     if (path.empty() || path[0] != '/') return false;
     if (path == "/") return true;
     if (path.back() == '/') return false;
@@ -390,15 +405,16 @@ bool isLexicallyCleanAbsolute(std::string_view path) {
     return true;
 }
 
-std::string findBun(const std::vector<std::string> &searchDirs, const CliFiles &files) {
-    for (const std::string &candidate : bunCandidates(searchDirs)) {
+std::string findBun(const std::vector<std::string> &searchDirs, const CliFiles &files, path::Style style) {
+    for (const std::string &candidate : bunCandidates(searchDirs, style)) {
         if (files.isExecutable(candidate)) return candidate;
     }
     return std::string();
 }
 
-CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request, const CliFiles &files) {
-    std::string problem = checkRequest(request);
+CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request, const CliFiles &files,
+                              path::Style style) {
+    std::string problem = checkRequest(request, style);
     if (!problem.empty()) return refused(problem);
     if (request.command == CliCommand::Resume && !config.cliListsCommands &&
         !cliSupportsPerRootResume(config.cliVersion)) {
@@ -418,7 +434,7 @@ CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request
 
     const std::string &cli = config.cliPath;
     if (cli.empty()) return noCli(noCliText(config.noCliReason));
-    if (hasNul(cli) || cli[0] != '/') return noCli("the intake CLI path must be absolute: " + cli);
+    if (hasNul(cli) || !path::isAbsolute(cli, style)) return noCli("the intake CLI path must be absolute: " + cli);
     if (hasNul(config.rulesDir)) return noCli("the rules folder path contains a NUL byte");
     if (hasNul(config.bunPath)) return noCli("the bun path contains a NUL byte");
     if (!config.baseEnvironment) return noCli("no environment snapshot was given");
@@ -441,7 +457,7 @@ CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request
     std::string bun;
     bool probe = config.bunPath.empty();
     if (!probe) {
-        if (config.bunPath[0] == '/' && files.isExecutable(config.bunPath)) {
+        if (path::isAbsolute(config.bunPath, style) && files.isExecutable(config.bunPath)) {
             bun = config.bunPath;
         } else if (script) {
             return noCli("bun is not an executable file: " + config.bunPath);
@@ -449,7 +465,10 @@ CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request
             probe = true;
         }
     }
-    if (probe) bun = findBun(config.bunSearchDirs.empty() ? defaultBunSearchDirs(env) : config.bunSearchDirs, files);
+    if (probe) {
+        bun = findBun(config.bunSearchDirs.empty() ? defaultBunSearchDirs(env, style) : config.bunSearchDirs, files,
+                      style);
+    }
 
     if (script) {
         if (bun.empty()) return noCli("bun was not found; it is needed to run " + cli);
@@ -537,8 +556,10 @@ CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request
     if (request.dryRun) args.push_back("--dry-run");
     args.push_back("--json");
 
-    setEnv(env, "PATH", buildPath(bun.empty() ? std::string() : dirName(bun), environmentValue(env, "PATH")));
-    if (!config.rulesDir.empty()) setEnv(env, "INTAKE_RULES_DIR", config.rulesDir);
+    setEnv(env, "PATH",
+           buildPath(bun.empty() ? std::string() : dirName(bun, style), environmentValue(env, "PATH", style), style),
+           style);
+    if (!config.rulesDir.empty()) setEnv(env, "INTAKE_RULES_DIR", config.rulesDir, style);
     inv.environment = std::move(env);
     inv.status = BuildStatus::Ok;
     return inv;

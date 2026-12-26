@@ -15,6 +15,13 @@
 
 JL_COMPONENT_BEGIN(plorg)
 
+// Without gaps between the rows. The name takes the width that the count leaves.
+namespace tree_view {
+inline constexpr double kIndent = 13, kRowHeight = 15, kCountWidth = 35;
+inline constexpr double kIconSize = 13, kIconGap = 4;    // before the name, if icons are shown
+inline constexpr double kBadgeSize = 13, kBadgeGap = 4;  // behind it
+} // namespace tree_view
+
 enum class RowIcon { Folder, Playlist, Playing };
 
 struct TreeRow {

@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "Services.h"
+#include "common/Observers.h"
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 
@@ -97,4 +99,24 @@ static void answerAllSessions() {
         prepare(configuration);
         return plainOriginal(self, plain, configuration);
     }));
+}
+
+#pragma mark - Whether there is a network
+
+/// What takes the place of the Mac's watcher. Main thread.
+struct FakeReachability final : jl::Reachability {
+    bool on = true;
+    jl::ObserverList<> observers;
+    bool online() const override { return on; }
+    jl::TimerToken onChange(jl::Task told) override {
+        auto token = std::make_shared<jl::ObserverList<>::Token>(observers.add(std::move(told)));
+        return jl::TimerToken([token] { token->reset(); });
+    }
+};
+[[maybe_unused]] static const std::shared_ptr<FakeReachability> g_network = std::make_shared<FakeReachability>();
+std::shared_ptr<jl::Reachability> jl::makeReachability(std::shared_ptr<jl::Executor>, jl::NetworkWatch) { return g_network; }
+
+[[maybe_unused]] static void setOnline(BOOL online) {
+    g_network->on = online;
+    g_network->observers.notify();
 }

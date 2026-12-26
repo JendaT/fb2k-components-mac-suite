@@ -50,6 +50,9 @@ public:
         bool resizing = false;
     };
     void draw(Canvas &canvas, const Frame &frame, const WaveformLook &look);
+    // Only the columns of the whole track, one per pixel, for a hover readout
+    // where something else draws the waveform. `points`: the width
+    void gather(const WaveformData &data, std::size_t pixelWidth, double points);
 
     // Another theme or style of the same family
     void recolour() { _painter.dropPicture(); _coloured = false; }

@@ -15,9 +15,9 @@ JL_COMPONENT_BEGIN(intake)
 namespace {
 
 // The IntakePath key of `path` (lexical, NFC, file:// stripped), or "".
-std::string keyOf(std::string_view path) {
+std::string keyOf(std::string_view path, path::Style style) {
     std::string out;
-    return normalizePath(path, out) == PathStatus::Ok ? out : std::string();
+    return normalizePath(path, out, style) == PathStatus::Ok ? out : std::string();
 }
 
 // `path` is `mountPoint` or lies under it, the mount point part ignoring
@@ -44,16 +44,17 @@ std::string withoutMountSuffix(std::string_view mountPoint) {
 }
 
 // Step 2: a share link the key lies under (the longest), as its target.
-std::string throughLinks(const std::string &key, const std::vector<MountAliases::LinkEntry> &links) {
+std::string throughLinks(const std::string &key, const std::vector<MountAliases::LinkEntry> &links, path::Style style) {
     const MountAliases::LinkEntry *best = nullptr;
     for (const MountAliases::LinkEntry &link : links) {
-        if (link.linkKey.empty() || !pathAtOrUnder(key, link.linkKey)) continue;
+        if (link.linkKey.empty() || !pathAtOrUnder(key, link.linkKey, style)) continue;
         if (!best || link.linkKey.size() > best->linkKey.size()) best = &link;
     }
     if (!best) return key;
-    std::string target = keyOf(best->rawTarget);
+    std::string target = keyOf(best->rawTarget, style);
     if (target.empty()) return key;
-    return keyOf(target + key.substr(best->linkKey.size()));
+    // The key of a whole drive or share ends in "/" already.
+    return keyOf(target + (best->linkKey.back() == '/' ? "/" : "") + key.substr(best->linkKey.size()), style);
 }
 
 // Step 3: a second mount of an SMB share moves to the share's first mount
@@ -62,7 +63,7 @@ std::string toFirstMount(const std::string &key, const std::vector<MountEntry> &
     const MountEntry *owner = nullptr;
     std::string ownerKey;
     for (const MountEntry &m : mounts) {
-        std::string mp = keyOf(m.mountPoint);
+        std::string mp = keyOf(m.mountPoint, path::Style::Posix);
         if (mp.empty() || !underFold(key, mp)) continue;
         if (!owner || mp.size() >= ownerKey.size()) {
             owner = &m;
@@ -79,7 +80,7 @@ std::string toFirstMount(const std::string &key, const std::vector<MountEntry> &
     const std::string_view shareLast = std::string_view(share).substr(share.rfind('/') + 1);
     if (text::equalsAsciiCase(mountName, shareFirst) || text::equalsAsciiCase(mountName, shareLast)) return key;
     for (const MountEntry &m : mounts) {
-        if (!text::equalsAsciiCase(keyOf(m.mountPoint), first)) continue;
+        if (!text::equalsAsciiCase(keyOf(m.mountPoint, path::Style::Posix), first)) continue;
         // Mounted: only the same share counts as the first mount.
         if (m.fsType != "smbfs" || share.empty() || smbShareKey(m.source) != share) return key;
         break;
@@ -88,8 +89,9 @@ std::string toFirstMount(const std::string &key, const std::vector<MountEntry> &
 }
 
 // Steps 2 and 3 for a key (step 1 done).
-std::string mapKey(const std::string &key, const CliPathMapping &mapping) {
-    return toFirstMount(throughLinks(key, mapping.links), mapping.mounts);
+std::string mapKey(const std::string &key, const CliPathMapping &mapping, path::Style style) {
+    if (style == path::Style::Windows) return throughLinks(key, mapping.links, style);
+    return toFirstMount(throughLinks(key, mapping.links, style), mapping.mounts);
 }
 
 } // anonymous namespace
@@ -118,54 +120,56 @@ double tagReportSeconds(const CliRequest &request, bool idListedByStatus) {
     return kTagReportSeconds;
 }
 
-std::vector<std::string> incomeGuardFolders(const std::vector<std::string> &folders, const CliPathMapping &mapping) {
+std::vector<std::string> incomeGuardFolders(const std::vector<std::string> &folders, const CliPathMapping &mapping,
+                                            path::Style style) {
     std::vector<std::string> out;
-    auto add = [&out](const std::string &key) {
-        if (key.empty() || key[0] != '/') return;
-        if (std::find(out.begin(), out.end(), key) == out.end()) out.push_back(key);
+    auto add = [&out, style](const std::string &key) {
+        if (key.empty()) return;
+        std::string folder = pathOfKey(key, style);
+        if (std::find(out.begin(), out.end(), folder) == out.end()) out.push_back(std::move(folder));
     };
     for (const std::string &folder : folders) {
-        const std::string key = keyOf(folder);
+        const std::string key = keyOf(folder, style);
         if (key.empty()) continue;
         add(key);
-        add(mapKey(key, mapping));
+        add(mapKey(key, mapping, style));
     }
     return out;
 }
 
 ReleaseDirResult releaseDirForCli(std::string_view localDir, const CliPathMapping &mapping,
-                                  const std::vector<std::string> &incomeFolders) {
+                                  const std::vector<std::string> &incomeFolders, path::Style style) {
     ReleaseDirResult result;
     std::string buffer;
     std::string_view normalized;
-    const PathStatus status = normalizePath(localDir, buffer, normalized);
+    const PathStatus status = normalizePath(localDir, buffer, normalized, style);
     if (status != PathStatus::Ok) {
         result.why = std::string("not a usable folder path (") + pathStatusName(status) + ")";
         return result;
     }
     const std::string key(normalized);
-    const std::string dir = mapKey(key, mapping);
-    if (dir.empty() || dir == "/") {
+    const std::string dir = mapKey(key, mapping, style);
+    if (dir.empty() || isRootFolder(dir, style)) {
         result.why = "the root folder is not a release";
         return result;
     }
     for (const std::string &income : incomeFolders) {
         if (income.empty()) continue;
-        if (pathAtOrUnder(dir, income) || pathAtOrUnder(key, income)) {
+        if (pathAtOrUnder(dir, income, style) || pathAtOrUnder(key, income, style)) {
             result.status = ReleaseDirStatus::InIncome;
             result.why = "the folder is in the income folder " + income;
             return result;
         }
     }
     result.status = ReleaseDirStatus::Ok;
-    result.dir = dir;
+    result.dir = pathOfKey(dir, style);
     return result;
 }
 
 bool findRecordOffered(std::string_view folder, const std::vector<std::string> &incomeFolders,
-                       const MountAliases *aliases) {
-    auto matchKey = [aliases](std::string_view path) {
-        std::string key = keyOf(path);
+                       const MountAliases *aliases, path::Style style) {
+    auto matchKey = [aliases, style](std::string_view path) {
+        std::string key = keyOf(path, style);
         if (key.empty() || !aliases) return key;
         return aliases->rewritten(key);
     };
@@ -173,7 +177,7 @@ bool findRecordOffered(std::string_view folder, const std::vector<std::string> &
     if (key.empty()) return false;
     for (const std::string &income : incomeFolders) {
         const std::string incomeKey = matchKey(income);
-        if (!incomeKey.empty() && pathAtOrUnder(key, incomeKey)) return false;
+        if (!incomeKey.empty() && pathAtOrUnder(key, incomeKey, style)) return false;
     }
     return true;
 }
@@ -206,17 +210,16 @@ bool isDiscFolderName(std::string_view name) {
 
 } // namespace
 
-std::string tagAlbumFolder(const std::vector<std::string> &files) {
+std::string tagAlbumFolder(const std::vector<std::string> &files, path::Style style) {
     std::string album;
     for (const std::string &file : files) {
-        const std::string path = keyOf(file);
-        if (path.empty() || path[0] != '/') return std::string();
-        const size_t slash = path.rfind('/');
-        if (slash == 0) return std::string();  // a file at the root
-        std::string folder = path.substr(0, slash);
-        const size_t up = folder.rfind('/');
-        if (up != std::string::npos && up > 0 && isDiscFolderName(std::string_view(folder).substr(up + 1))) {
-            folder.resize(up);
+        const std::string path = keyOf(file, style);
+        if (path.empty()) return std::string();
+        std::string folder = path::parent(path, style);
+        if (isRootFolder(folder, style)) return std::string();  // a file at the root
+        const std::string above = path::parent(folder, style);
+        if (!isRootFolder(above, style) && above != folder && isDiscFolderName(path::fileName(folder, style))) {
+            folder = above;
         }
         if (album.empty()) {
             album = folder;

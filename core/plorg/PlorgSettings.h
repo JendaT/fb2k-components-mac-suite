@@ -7,8 +7,10 @@
 
 #pragma once
 
+#include "common/Log.h"
 #include "common/Settings.h"
 
+#include <memory>
 #include <string>
 
 JL_COMPONENT_BEGIN(plorg)
@@ -83,5 +85,11 @@ std::string textSetting(SettingsStore &store, const std::string &key, const std:
 // as on when an SSD is saved; the service's start writes that value once,
 // so later picking "None" in the SSD popup does not untick it.
 bool mirrorEnabled(SettingsStore &store);
+
+// In the console, when the marks of linked playlists (common/PlaylistKinds.h)
+// can't be read or written.
+inline constexpr const char *kMarksNotWritten = "Can't write the linked playlist marks";
+// For the store, before anything else has it: says so when a write is lost.
+void logLostMarks(SettingsStore &store, std::shared_ptr<Log> log);
 
 JL_COMPONENT_END

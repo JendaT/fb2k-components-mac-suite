@@ -3,10 +3,10 @@
 //  foo_simplaylist_mac
 //
 //  Row decorations from providers of the test's own, asked on the coordinator's queue: what is asked once, whose answer wins,
-//  which answers are too late, and a quit in the middle of one.
+//  which answers are too late, what its commands are run with, and a quit in the middle of one.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/Integration/DecorationCoordinator.mm src/Core/DecorationStore.mm ../../core/simplaylist/fb2k/SDKGuard.cpp
+// TEST_DEPS: src/Integration/DecorationCoordinator.mm src/Core/DecorationStore.mm src/Integration/HostServices.mm ../../core/simplaylist/fb2k/RowDecorators.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp
 // TEST_FRAMEWORKS: AppKit
 //
 
@@ -37,6 +37,8 @@ void fake_host::called(const char *) {}
 void fake_host::console(const std::string &line) { say(line); }
 JL_BEGIN
 namespace fb2kx {
+std::shared_ptr<SettingsStore> makeSettingsStore() { return nullptr; }
+void setForeignCatch(ForeignCatch) {}
 bool guarded(const char *where, const std::function<void()> &f) noexcept {
     try {
         f();
@@ -61,6 +63,11 @@ struct Provider final : jl_row_decorator_provider {
     int drop = 0;  // answers it leaves out
     bool throws = false;
     std::atomic<int> batches{0}, groups{0}, tracks{0}, members{0};
+    std::vector<std::string> headers;  // the groups' it was asked about
+    std::vector<jl_context_action> offers;
+    std::vector<std::string> ran;
+    enum class Throws { Nothing, Reason, Something } menu = Throws::Nothing;
+    int registers = 0, unregisters = 0;
     jl_decoration_invalidate_callback *callback = nullptr;
     std::mutex mutex;
     std::condition_variable changed;
@@ -87,25 +94,33 @@ struct Provider final : jl_row_decorator_provider {
         }
     }
     bool decorate_group(const jl_group_key &key, metadb_handle_list_cref items, jl_group_decoration &out) override {
-        groups++;
+        headers.push_back(key.header_text.c_str());
         members = (int)items.get_count();
+        groups++;
         waitWhileHeld();
         if (throws) throw std::runtime_error("group");
         if (!group || key.first_member != items[0]) return false;
         out = *group;
         return true;
     }
-    void context_actions(metadb_handle_list_cref, pfc::list_t<jl_context_action> &out) override {
-        jl_context_action nameless, off;
-        off.title = "Off";
-        off.action_id = 7;
-        off.enabled = false;
-        out.add_item(nameless);
-        out.add_item(off);
+    void fail() const {
+        if (menu == Throws::Reason) throw std::runtime_error("why");
+        if (menu == Throws::Something) throw 5;
     }
-    void execute_context_action(uint32_t, metadb_handle_list_cref) override {}
-    void register_invalidate_callback(jl_decoration_invalidate_callback *cb) override { callback = cb; }
-    void unregister_invalidate_callback(jl_decoration_invalidate_callback *) override { callback = nullptr; }
+    void context_actions(metadb_handle_list_cref, pfc::list_t<jl_context_action> &out) override {
+        for (const jl_context_action &offer : offers) out.add_item(offer);
+        fail();
+    }
+    void execute_context_action(uint32_t id, metadb_handle_list_cref items) override {
+        std::string line = std::to_string(id) + " on";
+        for (size_t i = 0; i < items.get_count(); i++) line += std::string(" ") + items[i]->get_path();
+        ran.push_back(line);
+        fail();
+    }
+    void register_invalidate_callback(jl_decoration_invalidate_callback *cb) override { registers++, callback = cb; }
+    void unregister_invalidate_callback(jl_decoration_invalidate_callback *cb) override {
+        if (cb == callback) unregisters++;
+    }
 };
 
 jl_row_decoration tint(uint32_t colour, bool pending = false) {
@@ -113,6 +128,20 @@ jl_row_decoration tint(uint32_t colour, bool pending = false) {
     row.bg_tint = colour;
     row.pending = pending;
     return row;
+}
+
+jl_context_action command(const char *title, uint32_t id, bool enabled = true) {
+    jl_context_action action;
+    action.title = title;
+    action.action_id = id;
+    action.enabled = enabled;
+    return action;
+}
+void choose(NSMenuItem *item) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    [item.target performSelector:item.action withObject:item];
+#pragma clang diagnostic pop
 }
 
 bool waitFor(const std::function<bool()> &done, std::chrono::duration<double> limit = kLong) {
@@ -158,6 +187,8 @@ struct Panel {
         uintptr_t key = 0;
         return [coordinator.store getHandleKey:&key forIndex:row] && [coordinator.store hasEntryForHandleKey:key];
     }
+    // How many hold this track besides the playlist.
+    long holders(size_t place) { return fake_host::state().playlists[0].items[place].use_count() - 1; }
     metadb_handle_list tracks(std::vector<size_t> places) {
         metadb_handle_list list;
         for (size_t place : places) list.add_item(fake_host::state().playlists[0].items[place]);
@@ -267,6 +298,27 @@ int main() {
             panel.drawGroup(5, NSMakeRange(200, 5));
             settle();
             CHECK(panel.first->groups == 3 && ![panel.coordinator.store isGroupResolved:5], "a group past the end isn't asked about");
+            CHECK((panel.first->headers == Lines{"H", "H", "H"}), "the header goes along");
+
+            const std::vector<std::pair<const char *, std::function<void()>>> changes{
+                {"everything changed", [&] { panel.first->callback->on_decorations_invalidated(metadb_handle_list()); }},
+                {"a track changed", [&] { panel.first->callback->on_decorations_invalidated(panel.tracks({150})); }},
+                {"tags changed", [&] { [panel.coordinator handleMetadbChanged:panel.tracks({150})]; }}};
+            for (const auto &[what, change] : changes) {
+                g_context = what;
+                panel.drawGroup(4, NSMakeRange(0, 5));
+                CHECK(waitFor([&] { return [panel.coordinator.store isGroupResolved:4]; }), "answered");
+                change();
+                CHECK(waitFor([&] { return ![panel.coordinator.store isGroupResolved:4]; }), "every group is asked about again");
+            }
+        }
+        {
+            g_context = "tracks held";
+            Panel panel;
+            panel.draw(0, 2);
+            CHECK(waitFor([&] { return panel.answered(0) && panel.holders(0) == 1; }), "as long as their answers");
+            [panel.coordinator noteIndexMappingChanged];
+            CHECK_EQ(panel.holders(0), 0, "and no longer");
         }
         {
             g_context = "a huge playlist";
@@ -278,15 +330,91 @@ int main() {
             panel.draw(20001, 2);
             CHECK(panel.redraws == before + 1 && !panel.answered(0), "past that it starts over, and says so");
             CHECK(waitFor([&] { return panel.tintAt(20002) == 2; }), "with what is asked now");
+            CHECK(waitFor([&] { return panel.holders(0) == 0; }) && panel.holders(20002) >= 1, "the others' tracks go");
         }
         {
             g_context = "a menu";
             Panel panel;
+            panel.first->offers = panel.second->offers = {command("", 0), command("Off", 7, false)};
             NSMenu *menu = [[NSMenu alloc] init];
             CHECK(![panel.coordinator appendContextActionsToMenu:menu forHandles:metadb_handle_list()], "nothing for no tracks");
             CHECK([panel.coordinator appendContextActionsToMenu:menu forHandles:panel.tracks({0})], "added");
             CHECK(menu.numberOfItems == 3 && menu.itemArray[0].isSeparatorItem && [menu.itemArray[1].title isEqual:@"Off"] &&
                       !menu.itemArray[1].enabled, "after a separator, those with a title");
+        }
+        {
+            g_context = "titles";
+            Panel panel;
+            panel.first->offers = {command("bad\xFF", 1), command("\xEF\xBB\xBF", 2), command("\xED\xA0\x80", 3), command("\xC5\x98", 4)};
+            NSMenu *menu = [[NSMenu alloc] init];
+            CHECK([panel.coordinator appendContextActionsToMenu:menu forHandles:panel.tracks({0})] && menu.numberOfItems == 2 &&
+                      [menu.itemArray[1].title isEqual:@"\u0158"], "one that isn't UTF-8, or has nothing to read, is left out");
+            panel.first->offers.pop_back();
+            CHECK(![panel.coordinator appendContextActionsToMenu:menu forHandles:panel.tracks({0})] && menu.numberOfItems == 2,
+                  "with none left there is no separator");
+        }
+        {
+            g_context = "a command";
+            Panel panel;
+            using Throws = Provider::Throws;
+            panel.first->offers = {command("One", 1)};
+            panel.second->offers = {command("Two", 4000000000u), command("Three", 3)};
+            const auto open = [&](std::vector<size_t> places) {
+                NSMenu *menu = [[NSMenu alloc] init];
+                [panel.coordinator appendContextActionsToMenu:menu forHandles:panel.tracks(places)];
+                return menu;
+            };
+            NSMenu *menu = open({0, 2});
+            CHECK(menu.numberOfItems == 4 && menu.itemArray[1].enabled, "each provider's");
+            CHECK_EQ(panel.holders(2), 1, "the tracks are kept for it");
+            choose(menu.itemArray[2]);
+            CHECK(panel.first->ran.empty() && panel.second->ran == Lines{"4000000000 on t0 t2"}, "its own provider, id and tracks");
+            CHECK_EQ(panel.holders(2), 0, "and let go");
+            choose(menu.itemArray[1]);
+            CHECK(panel.first->ran == Lines{"1 on"}, "one command a menu");
+            open({1});
+            CHECK_EQ(panel.holders(1), 1, "a menu nobody chose from keeps them");
+            open({3});
+            CHECK(panel.holders(1) == 0 && panel.holders(3) == 1, "until the next");
+            open({});
+            CHECK_EQ(panel.holders(3), 0, "one for no tracks too");
+            CHECK(said().empty(), "nothing to say");
+
+            menu = open({0});
+            panel.second->menu = Throws::Reason;
+            choose(menu.itemArray[2]);
+            CHECK_EQ(panel.holders(0), 0, "let go though it threw");
+            panel.second->menu = Throws::Something;
+            choose(menu.itemArray[2]);
+            CHECK((said() == Lines{"[SimPlaylist] decorator provider threw in execute_context_action(): why",
+                                   "[SimPlaylist] decorator provider threw in execute_context_action()"}), "said");
+            CHECK_EQ(open({0}).numberOfItems, 2, "without what one offered before it threw");
+            panel.second->menu = Throws::Reason;
+            CHECK_EQ(open({0}).numberOfItems, 2, "either way");
+            CHECK((said() == Lines{"[SimPlaylist] decorator provider threw in context_actions()",
+                                   "[SimPlaylist] decorator provider 1 threw in context_actions(): why"}), "said, with its number if it has a reason");
+            menu = open({0});
+            [panel.coordinator shutdown];
+            choose(menu.itemArray[1]);
+            CHECK_EQ(panel.first->ran.size(), 1, "none after the shutdown");
+        }
+        {
+            g_context = "a shutdown";
+            Panel panel;
+            panel.first->rows = {{"t0", tint(1)}};
+            panel.draw(0, 1);
+            CHECK(waitFor([&] { return panel.answered(0); }), "answered");
+            CHECK(panel.first->registers == 1 && panel.second->registers == 1 && panel.first->unregisters == 0, "each registered once");
+            const int before = panel.redraws, asked = panel.first->batches;
+            panel.first->callback->on_decorations_invalidated(metadb_handle_list());
+            [panel.coordinator shutdown];
+            CHECK(panel.first->registers == 1 && panel.first->unregisters == 1 && panel.second->unregisters == 1, "and gone");
+            // Unregistering doesn't wait for a call that is on its way.
+            panel.first->callback->on_decorations_invalidated(metadb_handle_list());
+            panel.draw(1, 1);
+            settle();
+            CHECK(panel.redraws == before && panel.first->batches == asked, "nobody is asked or told any more");
+            CHECK_EQ(panel.tintAt(0), 1, "and the answers stay, whatever was said last");
         }
         {
             g_context = "a quit";

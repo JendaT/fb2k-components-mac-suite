@@ -5,7 +5,8 @@
 //  SimPlaylist's play router (p7-design 3.7, D210, D230): the component's one jl_router::Instance
 //  (shared/JLPlayRouter.h), started a main-queue hop after on_init and stopped first in on_quit. Its config goes through
 //  simplaylist_config's shared keys (ConfigHelper.h), so the probe's overlay and pin reach it. In mode 0 the router
-//  registers one configStore notify and reads the mode, and does nothing else (3.12). W15's Play and Q in the role
+//  registers one configStore notify and reads the mode, and does nothing else (3.12). The verbs below are
+//  core/simplaylist/fb2k/BrowsingVerbs.h's, which also has SimPlaylist's own Plays, Shows and saves. W15's Play and Q in the role
 //  playlists and W16's Show in Browser go through the verbs below, as do W17's echo and the band's [Save].
 //
 //  D250 (p9-design P9-1) hid Browsing in 2.0: browsingModeRead answered a probe's value or 0. Since U2-2 it is offered
@@ -20,9 +21,8 @@
 #pragma once
 
 #include "../../../../shared/JLPlayRouterCore.h"
-#include "simplaylist/PlaylistEditHost.h"
-#include "simplaylist/RolePanelPlan.h"
-#include "simplaylist/ShowHold.h"
+#include "simplaylist/FoundShow.h"
+#include "simplaylist/fb2k/BrowsingVerbs.h"
 #include "../Core/CoreNames.h"
 
 #include <cstddef>
@@ -36,6 +36,9 @@
 #endif
 
 namespace simplaylist {
+
+// What the calls below ask, for the reader of the playlists' kinds. Never destroyed. Main thread.
+JL_HIDDEN BrowsingVerbs &browsingVerbs();
 
 // From SimPlaylistCallbackManager::initCallbacks, main: the router's work is one hop later (D230).
 void startPlayRouter();
@@ -99,19 +102,6 @@ bool queueTracksAt(size_t playlist, const std::vector<size_t> &positions);
 // (a Browser locked against adds or removes). Main.
 bool showTracksAt(size_t playlist, const std::vector<size_t> &positions);
 
-// The jl_search element's Show (unified-search design 3.2, 5.5, U1-3; U3 adds the row verbs). The origin's text comes
-// in SimPlaylist's own type (D218, as below) and becomes the router's through Core/SearchOrigin.h's searchOrigin:
-// source the component's file name, kind "search", the query left out when the origin would pass 4 KiB.
-struct FoundShow {
-    std::string label;   // the text as typed, trimmed and collapsed; a container row's title for its Show (U3-1 P4)
-    std::string query;   // the query the source ran
-    std::string entity;  // the provider's GUID text
-    // A container row's Show or queue (U3-1 P4): its kind's name ("album", "artist") and id, which the origin's entity
-    // appends as "<guid>/<kind>/<id>"; empty for none.
-    std::string containerKind;
-    std::string containerId;
-};
-
 // Enter's Show, and a result row's (U3-1 P4): the tracks, in order, into the router's Browser after one undo point there,
 // as showTracksAt does. All of them: the 50k cap is gone since W18b (D455). False in mode 0, with no track, or when the
 // router refuses. Main.
@@ -122,26 +112,12 @@ struct FoundShow {
 bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set,
                std::optional<ShowHold> &hold);
 
-// The tracks' count and order-free hash (core/simplaylist/ShowHold.h), by the router's trackKey. Any thread.
-TrackSet trackSetOf(metadb_handle_list_cref tracks);
-// What showFound hashes on main at most: 10,000 tracks take about 1.4 ms (estimated from D545's order hash).
-inline constexpr size_t kInlineSetTracks = 10000;
-
 // Whether the Browser still holds that Show (core/simplaylist/ShowHold.h's holdsShow, which takes the mark it was answered for): two
 // property reads' worth, and after a set change that left the count equal a hash over the Browser, once. False in mode 0
 // with nothing read. Main.
 bool browserHoldsShow(ShowHold &hold);
 
-// Tells whether anything was shown, added or removed in the Browser between two reads (S50): its origin's generation and
-// its set mark (LayoutCache.h). Neither for no Browser, nor for one just made and empty, so its making is no change.
-struct BrowserContent {
-    std::optional<uint64_t> generation;
-    uint64_t setMark = 0;
-
-    bool operator==(const BrowserContent &other) const {
-        return generation == other.generation && setMark == other.setMark;
-    }
-};
+// What the Browser holds now, whatever the mode.
 BrowserContent browserContent();
 
 // A track row's Return (U3-1 P4, design 3.3): the tracks, in order, into Now Playing, played from start, through the
@@ -175,18 +151,18 @@ bool roleOwnerRecorded(PanelRole role);
 // The label a role panel's band shows for the playlist: its origin's, while the playlist still holds the list that origin
 // was written with (K18, jl_router::holdsList: its count, then, only when that matches, its order hash over every track);
 // empty with no origin, one that records no list, or another list held. Empty in mode 0, with nothing read. Main. The rule
-// is Core/RoleReads.h's heldLabel, from W17, with tests. From W18b the order hash is skipped while the playlist is known to
+// is core/simplaylist/RoleReads.h's heldLabel, from W17, with tests. From W18b the order hash is skipped while the playlist is known to
 // hold that list (core/simplaylist/RoleListMemo.h): SimPlaylist's router has just written it, or a hash found it held, and no item
 // event has marked the playlist since. Another component's router's Show isn't heard, so its first check hashes.
 std::string heldOriginLabel(size_t playlist);
 
-// Whether the Browser playlist holds a source's radio (S50, Core/RoleReads.h's heldRadio): its origin's entity, then as
+// Whether the Browser playlist holds a source's radio (S50, core/simplaylist/RoleReads.h's heldRadio): its origin's entity, then as
 // heldOriginLabel checks the list, or that check passed before and no track was added or removed since: a sort alone keeps it.
 // The Browser by its owner key and the origin by its property, not through the router, so a panel opened before the
 // router's start hop has the answer too. The caller has found Browsing on. Main.
 bool browserHoldsRadio();
 
-// W17's. The Browser row a panel showing this playlist marks while Now Playing plays (the echo, D225, Core/RoleReads.h):
+// W17's. The Browser row a panel showing this playlist marks while Now Playing plays (the echo, D225, core/simplaylist/RoleReads.h):
 // Now Playing's playing item, while Now Playing came from the Browser's current Show and holds the same track there. None
 // in mode 0 with nothing read but the mode, and with nothing playing nothing more read than where. Main.
 std::optional<size_t> browserEchoAt(size_t playlist);

@@ -90,7 +90,7 @@ IntakeRecord placedRecord(const std::string &id, const std::string &rootPath, co
     IntakeRecord r;
     r.id = id;
     r.rootPath = rootPath;
-    normalizePath(rootPath, r.rootKey);
+    normalizePath(rootPath, r.rootKey, kPosix);
     r.status = IntakeStatus::Placed;
     r.hasPlaced = true;
     r.placedVerified = true;
@@ -110,7 +110,7 @@ PlacedRootFiles root(const std::string &rootKey, const std::string &target, std:
 
 std::string key(const std::string &path) {
     std::string out;
-    normalizePath(path, out);
+    normalizePath(path, out, kPosix);
     return out;
 }
 
@@ -539,7 +539,7 @@ static void testLinkForm() {
     CHECK(f.path == "file://" + kLink + "/library/" + kNfd + "/01.wav", "the NFD bytes kept as stat'ed");
 
     g_context = "link-trailing-slash";
-    const ShareLinkList configured = parseShareLinks(kLink + "/\n");
+    const ShareLinkList configured = parseShareLinks(kLink + "/\n", kPosix);
     CHECK(configured.links == std::vector<std::string>({kLink}), "the configured line is cleaned");
     // The read as the loader makes it: the link's folders are local, the
     // target is a network mount, never read past.

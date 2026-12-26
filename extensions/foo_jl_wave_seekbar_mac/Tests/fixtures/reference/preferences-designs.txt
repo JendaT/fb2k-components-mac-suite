@@ -1,0 +1,655 @@
+== two columns
+page 660 x 1117
+  NSBox 20 975 620 122 
+  NSBox 338 52 302 907 
+  NSBox 20 852 302 101 
+  NSBox 20 52 302 784 
+  text 20 20 400 20 "Waveform Seekbar" size 15
+  NSButtonoff  size 13 tip "Component details"
+  text 34 66 70 14 "APPEARANCE" size 13
+  text 34 90 274 17 "Category" size 13
+  NSPopUpButton 32 111 278 26 "Cosmos" [Classic] [Light] [Signal] [Matter] [Structure] [Arcade] [Craft] [Cosmos] size 13
+  text 34 141 274 28 "Animated designs drawn by the GPU. They show the whole track; zoom is Classic's." size 11 second
+  text 34 181 274 17 "Design" size 13
+  NSPopUpButton 32 202 278 26 "Hollow Moon" [Hollow Moon] [Dawn] size 13
+  text 34 232 274 28 "A moon with its core removed, lit from inside by what plays now." size 11 second
+  text 34 272 274 17 "Quality" size 13
+  NSPopUpButton 32 293 278 26 "Normal" [High] [Normal] size 13
+  text 34 323 274 28 "Normal draws fewer frames at a slightly lower resolution, to save energy." size 11 second
+  text 34 363 222 15 "Tilt of the whole orbit against the listener" size 11 tip "Tilt of the whole orbit against the listener"
+  text 258 363 50 15 "-46" size 11 second right
+  NSSlider 34 379 274 20 -45.5 of -90 to 90 small
+  text 34 404 222 15 "Glow" size 11 tip "Glow"
+  text 258 404 50 15 "1.00" size 11 second right
+  NSSlider 34 420 274 20 1 of 0 to 1 small
+  text 34 445 222 15 "Grain" size 11 tip "Grain"
+  text 258 445 50 15 "0.0625" size 11 second right
+  NSSlider 34 461 274 20 0.0625 of 0 to 0.125 small
+  NSButton 34 486 139 32 off Reset to Defaults size 11
+  text 34 534 274 17 "Colours" size 13
+  NSPopUpButton 32 555 278 26 "P4 white" [Custom] [P31 green] [P3 amber] [P4 white] [P7 blue] [Default (Blue)] [Classic (Green)] [Nord] [Dracula] [Gruvbox] [Solarized] [Tokyo Night] [Catppuccin] [Monokai] [Sunset] size 13
+  text 34 589 70 15 "Light mode" size 11
+  NSColorWell 106 585 36 22 FF3C434B
+  text 146 589 70 15 "Wave" size 11
+  NSColorWell 188 585 36 22 FFF4F5F6
+  text 228 589 70 15 "Background" size 11
+  text 34 617 70 15 "Dark mode" size 11
+  NSColorWell 106 613 36 22 FFE6EDF2
+  text 146 617 70 15 "Wave" size 11
+  NSColorWell 188 613 36 22 FF0F1113
+  text 228 617 70 15 "Background" size 11
+  text 34 641 274 28 "This design uses both colours, with some of its own." size 11 second
+  text 34 680 70 15 "Use" size 11
+  NSPopUpButton 104 675 206 26 "System" [System] [Light mode] [Dark mode] size 13
+  text 34 705 274 42 "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." size 11 second
+  NSButton 34 759 274 18 on Locked size follows the screen size 13
+  text 54 780 254 42 "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." size 11 second
+  text 34 866 42 14 "SCALES" size 13
+  NSButton 34 890 274 18 off Time ruler below the waveform size 13
+  text 54 911 254 28 "Ticks and m:ss labels; off gives the waveform full height." size 11 second
+  text 352 66 56 14 "OVERLAYS" size 13
+  text 352 90 274 17 "Text size" size 13
+  NSPopUpButton 350 111 278 26 "Large (14 pt)" [Small (10 pt)] [Medium (12 pt)] [Large (14 pt)] [Extra large (16 pt)] size 13
+  text 352 141 274 28 "Readout, summary, cursor time and the scales' labels." size 11 second
+  text 352 181 274 17 "Controls on hover" size 13
+  NSPopUpButton 350 202 278 26 "No controls" [No controls] [Mixer: beat jumps and loops] [Analytics: loudness and readout] size 13
+  text 352 232 274 42 "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." size 11 second
+  text 372 286 170 15 "Output buffer with the mixer" size 11
+  NSPopUpButton 542 282 84 24 "100 ms" [Unchanged] [50 ms] [100 ms] [150 ms] [200 ms] size 11
+  text 372 310 254 56 "foobar2000's output buffer delays every loop and jump change. While the mixer is on it is set to this; yours comes back after (playback restarts once)." size 11 second
+  NSButton 352 378 274 18 on Readout on hover size 13
+  text 372 399 254 28 "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." size 11 second
+  NSPopUpButton 370 431 258 26 "Follows the mouse" [Follows the mouse] [Top right] [Bottom right, above the summary] size 13
+  NSButton 352 469 274 18 off Elapsed time on the cursor size 13
+  text 372 490 254 14 "m:ss chip beside the playback cursor." size 11 second
+  text 352 516 274 17 "Loudness summary" size 13
+  NSPopUpButton 350 537 278 26 "On hover" [Off] [On hover] [Always] size 13
+  text 352 567 274 28 "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." size 11 second
+  NSButton 352 607 274 18 on Clip markers size 13
+  text 372 628 254 42 "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." size 11 second
+  text 372 677 70 15 "Brightness" size 11
+  text 586 677 40 15 "67%" size 11 second right
+  NSSlider 444 674 136 20 67 of 20 to 100 small
+  NSButton 352 710 274 18 off Phrase markers size 13
+  text 372 731 254 56 "A line every 16 or 32 beats, coloured by how well the music stays on one beat grid: amber drifting, red broken, dashed without a beat. Grids come from BPM Analyzer." size 11 second
+  NSPopUpButton 370 791 258 26 "Every 32 beats" grey [Every 32 beats] [Every 16 beats] size 13
+  NSButton 372 821 254 18 on grey Colour grid breaks size 13
+  text 392 842 234 14 "Off draws every marker in the guide colour." size 11 second
+  NSButton 372 868 254 18 on Follow tempo changes size 13
+  text 392 889 234 56 "Where a new grid begins (a tempo change, an edit), the markers move to it and count phrases from there. Off keeps them on the track's main grid." size 11 second
+  text 34 989 35 14 "CACHE" size 13
+  text 34 1017 52 15 "Max size" size 11
+  text 88 1013 64 22 "2048" size 13 number 1 to 10000 with parts
+  text 156 1017 24 15 "MB" size 11
+  text 194 1017 52 15 "Keep for" size 11
+  text 248 1013 54 22 "180" size 13 number 1 to 3650 with parts
+  text 306 1017 34 15 "days" size 11
+  NSButton 529 1010 97 32 off Clear Cache size 13
+  NSButton 368 1010 153 32 off Clear Missing Files size 13
+  text 34 1041 592 14 "Cache: 0 KB, 0 tracks" size 11 second
+  text 34 1055 592 28 "Analysis results per track; cleared tracks are analysed again when played. Clear Missing Files removes only tracks whose files were deleted or moved." size 11 second
+== three columns
+page 978 x 1103
+  NSBox 20 975 938 108 
+  NSBox 656 52 302 101 
+  NSBox 338 52 302 907 
+  NSBox 20 52 302 784 
+  text 20 20 400 20 "Waveform Seekbar" size 15
+  NSButtonoff  size 13 tip "Component details"
+  text 34 66 70 14 "APPEARANCE" size 13
+  text 34 90 274 17 "Category" size 13
+  NSPopUpButton 32 111 278 26 "Cosmos" [Classic] [Light] [Signal] [Matter] [Structure] [Arcade] [Craft] [Cosmos] size 13
+  text 34 141 274 28 "Animated designs drawn by the GPU. They show the whole track; zoom is Classic's." size 11 second
+  text 34 181 274 17 "Design" size 13
+  NSPopUpButton 32 202 278 26 "Hollow Moon" [Hollow Moon] [Dawn] size 13
+  text 34 232 274 28 "A moon with its core removed, lit from inside by what plays now." size 11 second
+  text 34 272 274 17 "Quality" size 13
+  NSPopUpButton 32 293 278 26 "Normal" [High] [Normal] size 13
+  text 34 323 274 28 "Normal draws fewer frames at a slightly lower resolution, to save energy." size 11 second
+  text 34 363 222 15 "Tilt of the whole orbit against the listener" size 11 tip "Tilt of the whole orbit against the listener"
+  text 258 363 50 15 "-46" size 11 second right
+  NSSlider 34 379 274 20 -45.5 of -90 to 90 small
+  text 34 404 222 15 "Glow" size 11 tip "Glow"
+  text 258 404 50 15 "1.00" size 11 second right
+  NSSlider 34 420 274 20 1 of 0 to 1 small
+  text 34 445 222 15 "Grain" size 11 tip "Grain"
+  text 258 445 50 15 "0.0625" size 11 second right
+  NSSlider 34 461 274 20 0.0625 of 0 to 0.125 small
+  NSButton 34 486 139 32 off Reset to Defaults size 11
+  text 34 534 274 17 "Colours" size 13
+  NSPopUpButton 32 555 278 26 "P4 white" [Custom] [P31 green] [P3 amber] [P4 white] [P7 blue] [Default (Blue)] [Classic (Green)] [Nord] [Dracula] [Gruvbox] [Solarized] [Tokyo Night] [Catppuccin] [Monokai] [Sunset] size 13
+  text 34 589 70 15 "Light mode" size 11
+  NSColorWell 106 585 36 22 FF3C434B
+  text 146 589 70 15 "Wave" size 11
+  NSColorWell 188 585 36 22 FFF4F5F6
+  text 228 589 70 15 "Background" size 11
+  text 34 617 70 15 "Dark mode" size 11
+  NSColorWell 106 613 36 22 FFE6EDF2
+  text 146 617 70 15 "Wave" size 11
+  NSColorWell 188 613 36 22 FF0F1113
+  text 228 617 70 15 "Background" size 11
+  text 34 641 274 28 "This design uses both colours, with some of its own." size 11 second
+  text 34 680 70 15 "Use" size 11
+  NSPopUpButton 104 675 206 26 "System" [System] [Light mode] [Dark mode] size 13
+  text 34 705 274 42 "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." size 11 second
+  NSButton 34 759 274 18 on Locked size follows the screen size 13
+  text 54 780 254 42 "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." size 11 second
+  text 352 66 56 14 "OVERLAYS" size 13
+  text 352 90 274 17 "Text size" size 13
+  NSPopUpButton 350 111 278 26 "Large (14 pt)" [Small (10 pt)] [Medium (12 pt)] [Large (14 pt)] [Extra large (16 pt)] size 13
+  text 352 141 274 28 "Readout, summary, cursor time and the scales' labels." size 11 second
+  text 352 181 274 17 "Controls on hover" size 13
+  NSPopUpButton 350 202 278 26 "No controls" [No controls] [Mixer: beat jumps and loops] [Analytics: loudness and readout] size 13
+  text 352 232 274 42 "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." size 11 second
+  text 372 286 170 15 "Output buffer with the mixer" size 11
+  NSPopUpButton 542 282 84 24 "100 ms" [Unchanged] [50 ms] [100 ms] [150 ms] [200 ms] size 11
+  text 372 310 254 56 "foobar2000's output buffer delays every loop and jump change. While the mixer is on it is set to this; yours comes back after (playback restarts once)." size 11 second
+  NSButton 352 378 274 18 on Readout on hover size 13
+  text 372 399 254 28 "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." size 11 second
+  NSPopUpButton 370 431 258 26 "Follows the mouse" [Follows the mouse] [Top right] [Bottom right, above the summary] size 13
+  NSButton 352 469 274 18 off Elapsed time on the cursor size 13
+  text 372 490 254 14 "m:ss chip beside the playback cursor." size 11 second
+  text 352 516 274 17 "Loudness summary" size 13
+  NSPopUpButton 350 537 278 26 "On hover" [Off] [On hover] [Always] size 13
+  text 352 567 274 28 "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." size 11 second
+  NSButton 352 607 274 18 on Clip markers size 13
+  text 372 628 254 42 "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." size 11 second
+  text 372 677 70 15 "Brightness" size 11
+  text 586 677 40 15 "67%" size 11 second right
+  NSSlider 444 674 136 20 67 of 20 to 100 small
+  NSButton 352 710 274 18 off Phrase markers size 13
+  text 372 731 254 56 "A line every 16 or 32 beats, coloured by how well the music stays on one beat grid: amber drifting, red broken, dashed without a beat. Grids come from BPM Analyzer." size 11 second
+  NSPopUpButton 370 791 258 26 "Every 32 beats" grey [Every 32 beats] [Every 16 beats] size 13
+  NSButton 372 821 254 18 on grey Colour grid breaks size 13
+  text 392 842 234 14 "Off draws every marker in the guide colour." size 11 second
+  NSButton 372 868 254 18 on Follow tempo changes size 13
+  text 392 889 234 56 "Where a new grid begins (a tempo change, an edit), the markers move to it and count phrases from there. Off keeps them on the track's main grid." size 11 second
+  text 670 66 42 14 "SCALES" size 13
+  NSButton 670 90 274 18 off Time ruler below the waveform size 13
+  text 690 111 254 28 "Ticks and m:ss labels; off gives the waveform full height." size 11 second
+  text 34 989 35 14 "CACHE" size 13
+  text 34 1017 52 15 "Max size" size 11
+  text 88 1013 64 22 "2048" size 13 number 1 to 10000 with parts
+  text 156 1017 24 15 "MB" size 11
+  text 194 1017 52 15 "Keep for" size 11
+  text 248 1013 54 22 "180" size 13 number 1 to 3650 with parts
+  text 306 1017 34 15 "days" size 11
+  NSButton 847 1010 97 32 off Clear Cache size 13
+  NSButton 686 1010 153 32 off Clear Missing Files size 13
+  text 34 1041 910 14 "Cache: 0 KB, 0 tracks" size 11 second
+  text 34 1055 910 14 "Analysis results per track; cleared tracks are analysed again when played. Clear Missing Files removes only tracks whose files were deleted or moved." size 11 second
+== changes
+  slider 0 at 0: render_param.moon.tilt=-90000000 shown #17 "-90" told the design 1 told 0
+  slider 0 at 0.123456: render_param.moon.tilt=-67777924 shown #17 "-68" told the design 1 told 0
+  slider 0 at 0.5: render_param.moon.tilt=0 shown #17 "0" told the design 1 told 0
+  slider 0 at 0.98765: render_param.moon.tilt=87777000 shown #17 "88" told the design 1 told 0
+  slider 0 at 1: render_param.moon.tilt=90000000 shown #17 "90" told the design 1 told 0
+  slider 1 at 0: render_param.moon.glow=0 shown #20 "0.00" told the design 1 told 0
+  slider 1 at 0.123456: render_param.moon.glow=123456 shown #20 "0.12" told the design 1 told 0
+  slider 1 at 0.5: render_param.moon.glow=500000 shown #20 "0.50" told the design 1 told 0
+  slider 1 at 0.98765: render_param.moon.glow=987650 shown #20 "0.99" told the design 1 told 0
+  slider 1 at 1: render_param.moon.glow=1000000 shown #20 "1.00" told the design 1 told 0
+  slider 2 at 0: render_param.moon.grain=0 shown #23 "0.0000" told the design 1 told 0
+  slider 2 at 0.123456: render_param.moon.grain=15432 shown #23 "0.0154" told the design 1 told 0
+  slider 2 at 0.5: render_param.moon.grain=62500 shown #23 "0.0625" told the design 1 told 0
+  slider 2 at 0.98765: render_param.moon.grain=123456 shown #23 "0.1235" told the design 1 told 0
+  slider 2 at 1: render_param.moon.grain=125000 shown #23 "0.1250" told the design 1 told 0
+  slider 3 at 0: clip_marker_opacity=20 shown #65 "20%" told 1
+  slider 3 at 0.123456: clip_marker_opacity=29 shown #65 "29%" told 1
+  slider 3 at 0.5: clip_marker_opacity=60 shown #65 "60%" told 1
+  slider 3 at 0.98765: clip_marker_opacity=99 shown #65 "99%" told 1
+  slider 3 at 1: clip_marker_opacity=100 shown #65 "100%" told 1
+  reset: render_param.moon.glow=100000 render_param.moon.grain=62500 render_param.moon.tilt=12500000 shown #17 "12" #18 12.5 #20 "0.10" #21 0.1 #23 "0.0625" #24 0.0625 told the design 1 told 0
+  High: render_quality=0 shown told 1
+  Normal: render_quality=1 shown told 1
+  choose Dawn: render_design_Cosmos=24 shown told 1
+then
+page 978 x 1103
+  NSBox 20 975 938 108 
+  NSBox 656 52 302 101 
+  NSBox 338 52 302 907 
+  NSBox 20 52 302 661 
+  text 20 20 400 20 "Waveform Seekbar" size 15
+  NSButtonoff  size 13 tip "Component details"
+  text 34 66 70 14 "APPEARANCE" size 13
+  text 34 90 274 17 "Category" size 13
+  NSPopUpButton 32 111 278 26 "Cosmos" [Classic] [Light] [Signal] [Matter] [Structure] [Arcade] [Craft] [Cosmos] size 13
+  text 34 141 274 28 "Animated designs drawn by the GPU. They show the whole track; zoom is Classic's." size 11 second
+  text 34 181 274 17 "Design" size 13
+  NSPopUpButton 32 202 278 26 "Dawn" [Hollow Moon] [Dawn] size 13
+  text 34 232 274 28 "A horizon." size 11 second
+  text 34 272 274 17 "Quality" size 13
+  NSPopUpButton 32 293 278 26 "Normal" [High] [Normal] size 13
+  text 34 323 274 28 "Normal draws fewer frames at a slightly lower resolution, to save energy." size 11 second
+  NSButton 34 363 139 32 off Reset to Defaults size 11
+  text 34 411 274 17 "Colours" size 13
+  NSPopUpButton 32 432 278 26 "P4 white" [Custom] [P31 green] [P3 amber] [P4 white] [P7 blue] [Default (Blue)] [Classic (Green)] [Nord] [Dracula] [Gruvbox] [Solarized] [Tokyo Night] [Catppuccin] [Monokai] [Sunset] size 13
+  text 34 466 70 15 "Light mode" size 11
+  NSColorWell 106 462 36 22 FF3C434B
+  text 146 466 70 15 "Wave" size 11
+  NSColorWell 188 462 36 22 FFF4F5F6
+  text 228 466 70 15 "Background" size 11
+  text 34 494 70 15 "Dark mode" size 11
+  NSColorWell 106 490 36 22 FFE6EDF2
+  text 146 494 70 15 "Wave" size 11
+  NSColorWell 188 490 36 22 FF0F1113
+  text 228 494 70 15 "Background" size 11
+  text 34 518 274 28 "This design has its own colours; a light or dark background picks which." size 11 second
+  text 34 557 70 15 "Use" size 11
+  NSPopUpButton 104 552 206 26 "System" [System] [Light mode] [Dark mode] size 13
+  text 34 582 274 42 "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." size 11 second
+  NSButton 34 636 274 18 on Locked size follows the screen size 13
+  text 54 657 254 42 "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." size 11 second
+  text 352 66 56 14 "OVERLAYS" size 13
+  text 352 90 274 17 "Text size" size 13
+  NSPopUpButton 350 111 278 26 "Large (14 pt)" [Small (10 pt)] [Medium (12 pt)] [Large (14 pt)] [Extra large (16 pt)] size 13
+  text 352 141 274 28 "Readout, summary, cursor time and the scales' labels." size 11 second
+  text 352 181 274 17 "Controls on hover" size 13
+  NSPopUpButton 350 202 278 26 "No controls" [No controls] [Mixer: beat jumps and loops] [Analytics: loudness and readout] size 13
+  text 352 232 274 42 "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." size 11 second
+  text 372 286 170 15 "Output buffer with the mixer" size 11
+  NSPopUpButton 542 282 84 24 "100 ms" [Unchanged] [50 ms] [100 ms] [150 ms] [200 ms] size 11
+  text 372 310 254 56 "foobar2000's output buffer delays every loop and jump change. While the mixer is on it is set to this; yours comes back after (playback restarts once)." size 11 second
+  NSButton 352 378 274 18 on Readout on hover size 13
+  text 372 399 254 28 "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." size 11 second
+  NSPopUpButton 370 431 258 26 "Follows the mouse" [Follows the mouse] [Top right] [Bottom right, above the summary] size 13
+  NSButton 352 469 274 18 off Elapsed time on the cursor size 13
+  text 372 490 254 14 "m:ss chip beside the playback cursor." size 11 second
+  text 352 516 274 17 "Loudness summary" size 13
+  NSPopUpButton 350 537 278 26 "On hover" [Off] [On hover] [Always] size 13
+  text 352 567 274 28 "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." size 11 second
+  NSButton 352 607 274 18 on Clip markers size 13
+  text 372 628 254 42 "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." size 11 second
+  text 372 677 70 15 "Brightness" size 11
+  text 586 677 40 15 "100%" size 11 second right
+  NSSlider 444 674 136 20 100 of 20 to 100 small
+  NSButton 352 710 274 18 off Phrase markers size 13
+  text 372 731 254 56 "A line every 16 or 32 beats, coloured by how well the music stays on one beat grid: amber drifting, red broken, dashed without a beat. Grids come from BPM Analyzer." size 11 second
+  NSPopUpButton 370 791 258 26 "Every 32 beats" grey [Every 32 beats] [Every 16 beats] size 13
+  NSButton 372 821 254 18 on grey Colour grid breaks size 13
+  text 392 842 234 14 "Off draws every marker in the guide colour." size 11 second
+  NSButton 372 868 254 18 on Follow tempo changes size 13
+  text 392 889 234 56 "Where a new grid begins (a tempo change, an edit), the markers move to it and count phrases from there. Off keeps them on the track's main grid." size 11 second
+  text 670 66 42 14 "SCALES" size 13
+  NSButton 670 90 274 18 off Time ruler below the waveform size 13
+  text 690 111 254 28 "Ticks and m:ss labels; off gives the waveform full height." size 11 second
+  text 34 989 35 14 "CACHE" size 13
+  text 34 1017 52 15 "Max size" size 11
+  text 88 1013 64 22 "2048" size 13 number 1 to 10000 with parts
+  text 156 1017 24 15 "MB" size 11
+  text 194 1017 52 15 "Keep for" size 11
+  text 248 1013 54 22 "180" size 13 number 1 to 3650 with parts
+  text 306 1017 34 15 "days" size 11
+  NSButton 847 1010 97 32 off Clear Cache size 13
+  NSButton 686 1010 153 32 off Clear Missing Files size 13
+  text 34 1041 910 14 "Cache: 0 KB, 0 tracks" size 11 second
+  text 34 1055 910 14 "Analysis results per track; cleared tracks are analysed again when played. Clear Missing Files removes only tracks whose files were deleted or moved." size 11 second
+  choose Light: render_category=1 shown told 1
+then
+page 978 x 1103
+  NSBox 20 975 938 108 
+  NSBox 656 52 302 101 
+  NSBox 338 52 302 907 
+  NSBox 20 52 302 702 
+  text 20 20 400 20 "Waveform Seekbar" size 15
+  NSButtonoff  size 13 tip "Component details"
+  text 34 66 70 14 "APPEARANCE" size 13
+  text 34 90 274 17 "Category" size 13
+  NSPopUpButton 32 111 278 26 "Light" [Classic] [Light] [Signal] [Matter] [Structure] [Arcade] [Craft] [Cosmos] size 13
+  text 34 141 274 28 "Animated designs drawn by the GPU. They show the whole track; zoom is Classic's." size 11 second
+  text 34 181 274 17 "Design" size 13
+  NSPopUpButton 32 202 278 26 "Ripple" [Ripple] size 13
+  text 34 232 274 28 "Rings on dark water." size 11 second
+  text 34 272 274 17 "Quality" size 13
+  NSPopUpButton 32 293 278 26 "Normal" [High] [Normal] size 13
+  text 34 323 274 28 "Normal draws fewer frames at a slightly lower resolution, to save energy." size 11 second
+  text 34 363 222 15 "Depth" size 11 tip "Depth"
+  text 258 363 50 15 "1.0" size 11 second right
+  NSSlider 34 379 274 20 1 of 0 to 5 small
+  NSButton 34 404 139 32 off Reset to Defaults size 11
+  text 34 452 274 17 "Colours" size 13
+  NSPopUpButton 32 473 278 26 "P4 white" [Custom] [P31 green] [P3 amber] [P4 white] [P7 blue] [Default (Blue)] [Classic (Green)] [Nord] [Dracula] [Gruvbox] [Solarized] [Tokyo Night] [Catppuccin] [Monokai] [Sunset] size 13
+  text 34 507 70 15 "Light mode" size 11
+  NSColorWell 106 503 36 22 FF3C434B
+  text 146 507 70 15 "Wave" size 11
+  NSColorWell 188 503 36 22 FFF4F5F6
+  text 228 507 70 15 "Background" size 11
+  text 34 535 70 15 "Dark mode" size 11
+  NSColorWell 106 531 36 22 FFE6EDF2
+  text 146 535 70 15 "Wave" size 11
+  NSColorWell 188 531 36 22 FF0F1113
+  text 228 535 70 15 "Background" size 11
+  text 34 559 274 28 "This design has its own colours over the background colour." size 11 second
+  text 34 598 70 15 "Use" size 11
+  NSPopUpButton 104 593 206 26 "System" [System] [Light mode] [Dark mode] size 13
+  text 34 623 274 42 "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." size 11 second
+  NSButton 34 677 274 18 on Locked size follows the screen size 13
+  text 54 698 254 42 "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." size 11 second
+  text 352 66 56 14 "OVERLAYS" size 13
+  text 352 90 274 17 "Text size" size 13
+  NSPopUpButton 350 111 278 26 "Large (14 pt)" [Small (10 pt)] [Medium (12 pt)] [Large (14 pt)] [Extra large (16 pt)] size 13
+  text 352 141 274 28 "Readout, summary, cursor time and the scales' labels." size 11 second
+  text 352 181 274 17 "Controls on hover" size 13
+  NSPopUpButton 350 202 278 26 "No controls" [No controls] [Mixer: beat jumps and loops] [Analytics: loudness and readout] size 13
+  text 352 232 274 42 "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." size 11 second
+  text 372 286 170 15 "Output buffer with the mixer" size 11
+  NSPopUpButton 542 282 84 24 "100 ms" [Unchanged] [50 ms] [100 ms] [150 ms] [200 ms] size 11
+  text 372 310 254 56 "foobar2000's output buffer delays every loop and jump change. While the mixer is on it is set to this; yours comes back after (playback restarts once)." size 11 second
+  NSButton 352 378 274 18 on Readout on hover size 13
+  text 372 399 254 28 "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." size 11 second
+  NSPopUpButton 370 431 258 26 "Follows the mouse" [Follows the mouse] [Top right] [Bottom right, above the summary] size 13
+  NSButton 352 469 274 18 off Elapsed time on the cursor size 13
+  text 372 490 254 14 "m:ss chip beside the playback cursor." size 11 second
+  text 352 516 274 17 "Loudness summary" size 13
+  NSPopUpButton 350 537 278 26 "On hover" [Off] [On hover] [Always] size 13
+  text 352 567 274 28 "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." size 11 second
+  NSButton 352 607 274 18 on Clip markers size 13
+  text 372 628 254 42 "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." size 11 second
+  text 372 677 70 15 "Brightness" size 11
+  text 586 677 40 15 "100%" size 11 second right
+  NSSlider 444 674 136 20 100 of 20 to 100 small
+  NSButton 352 710 274 18 off Phrase markers size 13
+  text 372 731 254 56 "A line every 16 or 32 beats, coloured by how well the music stays on one beat grid: amber drifting, red broken, dashed without a beat. Grids come from BPM Analyzer." size 11 second
+  NSPopUpButton 370 791 258 26 "Every 32 beats" grey [Every 32 beats] [Every 16 beats] size 13
+  NSButton 372 821 254 18 on grey Colour grid breaks size 13
+  text 392 842 234 14 "Off draws every marker in the guide colour." size 11 second
+  NSButton 372 868 254 18 on Follow tempo changes size 13
+  text 392 889 234 56 "Where a new grid begins (a tempo change, an edit), the markers move to it and count phrases from there. Off keeps them on the track's main grid." size 11 second
+  text 670 66 42 14 "SCALES" size 13
+  NSButton 670 90 274 18 off Time ruler below the waveform size 13
+  text 690 111 254 28 "Ticks and m:ss labels; off gives the waveform full height." size 11 second
+  text 34 989 35 14 "CACHE" size 13
+  text 34 1017 52 15 "Max size" size 11
+  text 88 1013 64 22 "2048" size 13 number 1 to 10000 with parts
+  text 156 1017 24 15 "MB" size 11
+  text 194 1017 52 15 "Keep for" size 11
+  text 248 1013 54 22 "180" size 13 number 1 to 3650 with parts
+  text 306 1017 34 15 "days" size 11
+  NSButton 847 1010 97 32 off Clear Cache size 13
+  NSButton 686 1010 153 32 off Clear Missing Files size 13
+  text 34 1041 910 14 "Cache: 0 KB, 0 tracks" size 11 second
+  text 34 1055 910 14 "Analysis results per track; cleared tracks are analysed again when played. Clear Missing Files removes only tracks whose files were deleted or moved." size 11 second
+  choose Signal: render_category=2 shown told 1
+then
+page 978 x 1103
+  NSBox 20 975 938 108 
+  NSBox 656 52 302 101 
+  NSBox 338 52 302 907 
+  NSBox 20 52 302 775 
+  text 20 20 400 20 "Waveform Seekbar" size 15
+  NSButtonoff  size 13 tip "Component details"
+  text 34 66 70 14 "APPEARANCE" size 13
+  text 34 90 274 17 "Category" size 13
+  NSPopUpButton 32 111 278 26 "Signal" [Classic] [Light] [Signal] [Matter] [Structure] [Arcade] [Craft] [Cosmos] size 13
+  text 34 141 274 28 "Animated designs drawn by the GPU. They show the whole track; zoom is Classic's." size 11 second
+  text 34 181 274 17 "Style" size 13
+  NSPopUpButton 32 202 278 26 "Simple — Two-tone" [Layered — peak + loudness (dBFS)] [Simple — Two-tone] [Simple — Glow] [Simple — Heat] [Classic — Solid] [Classic — Heat map] [Classic — Rainbow] size 13
+  text 34 232 274 28 "Split L/R lanes, linear peak at 50 % with an RMS core." size 11 second
+  text 34 272 274 17 "Body tint" size 13
+  NSPopUpButton 32 293 278 26 "Off" grey [Off] [Subtle] [Strong] size 13
+  text 34 323 274 28 "Layered: the body darker where bass dominates, lighter where highs do." size 11 second
+  text 34 363 274 17 "Gradient bands" size 13
+  NSPopUpButton 32 384 278 26 "8" grey [None (flat)] [2] [4] [8] [12] [16] [24] [32] size 13
+  text 34 414 274 28 "Classic Solid: steps from the centre out; more steps fade more smoothly." size 11 second
+  text 34 454 274 17 "Channels" size 13
+  NSPopUpButton 32 475 278 26 "Stereo (L / R)" [Stereo (L / R)] [Mono (mixed)] [Split (L up, R down)] size 13
+  text 34 505 274 42 "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." size 11 second
+  text 34 559 274 17 "Colours" size 13
+  NSPopUpButton 32 580 278 26 "P4 white" [Custom] [P31 green] [P3 amber] [P4 white] [P7 blue] [Default (Blue)] [Classic (Green)] [Nord] [Dracula] [Gruvbox] [Solarized] [Tokyo Night] [Catppuccin] [Monokai] [Sunset] size 13
+  text 34 614 70 15 "Light mode" size 11
+  NSColorWell 106 610 36 22 FF3C434B
+  text 146 614 70 15 "Wave" size 11
+  NSColorWell 188 610 36 22 FFF4F5F6
+  text 228 614 70 15 "Background" size 11
+  text 34 642 70 15 "Dark mode" size 11
+  NSColorWell 106 638 36 22 FFE6EDF2
+  text 146 642 70 15 "Wave" size 11
+  NSColorWell 188 638 36 22 FF0F1113
+  text 228 642 70 15 "Background" size 11
+  text 34 671 70 15 "Use" size 11
+  NSPopUpButton 104 666 206 26 "System" [System] [Light mode] [Dark mode] size 13
+  text 34 696 274 42 "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." size 11 second
+  NSButton 34 750 274 18 on Locked size follows the screen size 13
+  text 54 771 254 42 "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." size 11 second
+  text 352 66 56 14 "OVERLAYS" size 13
+  text 352 90 274 17 "Text size" size 13
+  NSPopUpButton 350 111 278 26 "Large (14 pt)" [Small (10 pt)] [Medium (12 pt)] [Large (14 pt)] [Extra large (16 pt)] size 13
+  text 352 141 274 28 "Readout, summary, cursor time and the scales' labels." size 11 second
+  text 352 181 274 17 "Controls on hover" size 13
+  NSPopUpButton 350 202 278 26 "No controls" [No controls] [Mixer: beat jumps and loops] [Analytics: loudness and readout] size 13
+  text 352 232 274 42 "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." size 11 second
+  text 372 286 170 15 "Output buffer with the mixer" size 11
+  NSPopUpButton 542 282 84 24 "100 ms" [Unchanged] [50 ms] [100 ms] [150 ms] [200 ms] size 11
+  text 372 310 254 56 "foobar2000's output buffer delays every loop and jump change. While the mixer is on it is set to this; yours comes back after (playback restarts once)." size 11 second
+  NSButton 352 378 274 18 on Readout on hover size 13
+  text 372 399 254 28 "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." size 11 second
+  NSPopUpButton 370 431 258 26 "Follows the mouse" [Follows the mouse] [Top right] [Bottom right, above the summary] size 13
+  NSButton 352 469 274 18 off Elapsed time on the cursor size 13
+  text 372 490 254 14 "m:ss chip beside the playback cursor." size 11 second
+  text 352 516 274 17 "Loudness summary" size 13
+  NSPopUpButton 350 537 278 26 "On hover" [Off] [On hover] [Always] size 13
+  text 352 567 274 28 "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." size 11 second
+  NSButton 352 607 274 18 on Clip markers size 13
+  text 372 628 254 42 "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." size 11 second
+  text 372 677 70 15 "Brightness" size 11
+  text 586 677 40 15 "100%" size 11 second right
+  NSSlider 444 674 136 20 100 of 20 to 100 small
+  NSButton 352 710 274 18 off Phrase markers size 13
+  text 372 731 254 56 "A line every 16 or 32 beats, coloured by how well the music stays on one beat grid: amber drifting, red broken, dashed without a beat. Grids come from BPM Analyzer." size 11 second
+  NSPopUpButton 370 791 258 26 "Every 32 beats" grey [Every 32 beats] [Every 16 beats] size 13
+  NSButton 372 821 254 18 on grey Colour grid breaks size 13
+  text 392 842 234 14 "Off draws every marker in the guide colour." size 11 second
+  NSButton 372 868 254 18 on Follow tempo changes size 13
+  text 392 889 234 56 "Where a new grid begins (a tempo change, an edit), the markers move to it and count phrases from there. Off keeps them on the track's main grid." size 11 second
+  text 670 66 42 14 "SCALES" size 13
+  NSButton 670 90 274 18 off Time ruler below the waveform size 13
+  text 690 111 254 28 "Ticks and m:ss labels; off gives the waveform full height." size 11 second
+  text 34 989 35 14 "CACHE" size 13
+  text 34 1017 52 15 "Max size" size 11
+  text 88 1013 64 22 "2048" size 13 number 1 to 10000 with parts
+  text 156 1017 24 15 "MB" size 11
+  text 194 1017 52 15 "Keep for" size 11
+  text 248 1013 54 22 "180" size 13 number 1 to 3650 with parts
+  text 306 1017 34 15 "days" size 11
+  NSButton 847 1010 97 32 off Clear Cache size 13
+  NSButton 686 1010 153 32 off Clear Missing Files size 13
+  text 34 1041 910 14 "Cache: 0 KB, 0 tracks" size 11 second
+  text 34 1055 910 14 "Analysis results per track; cleared tracks are analysed again when played. Clear Missing Files removes only tracks whose files were deleted or moved." size 11 second
+  choose Classic: render_category=0 shown told 1
+then
+page 978 x 1103
+  NSBox 20 975 938 108 
+  NSBox 656 572 302 316 
+  NSBox 656 394 302 162 
+  NSBox 656 52 302 326 
+  NSBox 338 52 302 907 
+  NSBox 20 52 302 836 
+  text 20 20 400 20 "Waveform Seekbar" size 15
+  NSButtonoff  size 13 tip "Component details"
+  text 34 66 70 14 "APPEARANCE" size 13
+  text 34 90 274 17 "Category" size 13
+  NSPopUpButton 32 111 278 26 "Classic" [Classic] [Light] [Signal] [Matter] [Structure] [Arcade] [Craft] [Cosmos] size 13
+  text 34 141 274 28 "The seekbar's own styles. The other categories are animated designs drawn by the GPU." size 11 second
+  text 34 181 274 17 "Style" size 13
+  NSPopUpButton 32 202 278 26 "Simple — Two-tone" [Layered — peak + loudness (dBFS)] [Simple — Two-tone] [Simple — Glow] [Simple — Heat] [Classic — Solid] [Classic — Heat map] [Classic — Rainbow] size 13
+  text 34 232 274 28 "Split L/R lanes, linear peak at 50 % with an RMS core." size 11 second
+  text 34 272 274 17 "Body tint" size 13
+  NSPopUpButton 32 293 278 26 "Off" grey [Off] [Subtle] [Strong] size 13
+  text 34 323 274 28 "Layered: the body darker where bass dominates, lighter where highs do." size 11 second
+  text 34 363 274 17 "Gradient bands" size 13
+  NSPopUpButton 32 384 278 26 "8" grey [None (flat)] [2] [4] [8] [12] [16] [24] [32] size 13
+  text 34 414 274 28 "Classic Solid: steps from the centre out; more steps fade more smoothly." size 11 second
+  text 34 454 274 17 "Channels" size 13
+  NSPopUpButton 32 475 278 26 "Stereo (L / R)" [Stereo (L / R)] [Mono (mixed)] [Split (L up, R down)] size 13
+  text 34 505 274 42 "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." size 11 second
+  text 34 559 274 17 "Colours" size 13
+  NSPopUpButton 32 580 278 26 "P4 white" [Custom] [P31 green] [P3 amber] [P4 white] [P7 blue] [Default (Blue)] [Classic (Green)] [Nord] [Dracula] [Gruvbox] [Solarized] [Tokyo Night] [Catppuccin] [Monokai] [Sunset] size 13
+  text 34 614 70 15 "Light mode" size 11
+  NSColorWell 106 610 36 22 FF3C434B
+  text 146 614 70 15 "Wave" size 11
+  NSColorWell 188 610 36 22 FFF4F5F6
+  text 228 614 70 15 "Background" size 11
+  text 34 642 70 15 "Dark mode" size 11
+  NSColorWell 106 638 36 22 FFE6EDF2
+  text 146 642 70 15 "Wave" size 11
+  NSColorWell 188 638 36 22 FF0F1113
+  text 228 642 70 15 "Background" size 11
+  text 34 671 70 15 "Use" size 11
+  NSPopUpButton 104 666 206 26 "System" [System] [Light mode] [Dark mode] size 13
+  text 34 696 274 42 "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." size 11 second
+  NSButton 34 750 274 18 off Glass background size 13
+  text 54 771 254 28 "Translucent blur behind the waveform instead of the background colour." size 11 second
+  NSButton 34 811 274 18 on Locked size follows the screen size 13
+  text 54 832 254 42 "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." size 11 second
+  text 352 66 56 14 "OVERLAYS" size 13
+  text 352 90 274 17 "Text size" size 13
+  NSPopUpButton 350 111 278 26 "Large (14 pt)" [Small (10 pt)] [Medium (12 pt)] [Large (14 pt)] [Extra large (16 pt)] size 13
+  text 352 141 274 28 "Readout, summary, cursor time and the scales' labels." size 11 second
+  text 352 181 274 17 "Controls on hover" size 13
+  NSPopUpButton 350 202 278 26 "No controls" [No controls] [Mixer: beat jumps and loops] [Analytics: loudness and readout] size 13
+  text 352 232 274 42 "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." size 11 second
+  text 372 286 170 15 "Output buffer with the mixer" size 11
+  NSPopUpButton 542 282 84 24 "100 ms" [Unchanged] [50 ms] [100 ms] [150 ms] [200 ms] size 11
+  text 372 310 254 56 "foobar2000's output buffer delays every loop and jump change. While the mixer is on it is set to this; yours comes back after (playback restarts once)." size 11 second
+  NSButton 352 378 274 18 on Readout on hover size 13
+  text 372 399 254 28 "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." size 11 second
+  NSPopUpButton 370 431 258 26 "Follows the mouse" [Follows the mouse] [Top right] [Bottom right, above the summary] size 13
+  NSButton 352 469 274 18 off Elapsed time on the cursor size 13
+  text 372 490 254 14 "m:ss chip beside the playback cursor." size 11 second
+  text 352 516 274 17 "Loudness summary" size 13
+  NSPopUpButton 350 537 278 26 "On hover" [Off] [On hover] [Always] size 13
+  text 352 567 274 28 "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." size 11 second
+  NSButton 352 607 274 18 on Clip markers size 13
+  text 372 628 254 42 "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." size 11 second
+  text 372 677 70 15 "Brightness" size 11
+  text 586 677 40 15 "100%" size 11 second right
+  NSSlider 444 674 136 20 100 of 20 to 100 small
+  NSButton 352 710 274 18 off Phrase markers size 13
+  text 372 731 254 56 "A line every 16 or 32 beats, coloured by how well the music stays on one beat grid: amber drifting, red broken, dashed without a beat. Grids come from BPM Analyzer." size 11 second
+  NSPopUpButton 370 791 258 26 "Every 32 beats" grey [Every 32 beats] [Every 16 beats] size 13
+  NSButton 372 821 254 18 on grey Colour grid breaks size 13
+  text 392 842 234 14 "Off draws every marker in the guide colour." size 11 second
+  NSButton 372 868 254 18 on Follow tempo changes size 13
+  text 392 889 234 56 "Where a new grid begins (a tempo change, an edit), the markers move to it and count phrases from there. Off keeps them on the track's main grid." size 11 second
+  text 670 66 77 14 "PLAYED PART" size 13
+  NSButton 670 90 274 18 on Shade played portion size 13
+  text 690 111 254 28 "Dim the part already played with the background colour." size 11 second
+  text 670 151 274 17 "Dimming" size 13
+  text 884 151 60 17 "25%" size 13 second right
+  NSSlider 670 172 274 22 25 of 0 to 100
+  text 670 210 274 17 "Cursor effect" size 13
+  NSPopUpButton 668 231 278 26 "None" [None] [Gradient] [Glow] [Scanline] [Pulse] [Shimmer] [Particles (experimental)] [Firewall (experimental)] [Earthcrusher (experimental)] size 13
+  text 670 261 274 28 "How the dimming meets the cursor; all but None and Gradient animate." size 11 second
+  NSButton 670 301 274 18 off grey Sync animations to track BPM size 13
+  text 690 322 254 42 "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." size 11 second
+  text 670 408 42 14 "SCALES" size 13
+  NSButton 670 432 274 18 off Time ruler below the waveform size 13
+  text 690 453 254 28 "Ticks and m:ss labels; off gives the waveform full height." size 11 second
+  NSButton 670 493 274 18 on Level scale on the right size 13
+  text 690 514 254 28 "dB labels in a gutter; off gives the waveform full width." size 11 second
+  text 670 586 28 14 "ZOOM" size 13
+  NSButton 670 610 274 18 on Zoom with pinch and scroll size 13
+  text 690 631 254 28 "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." size 11 second
+  NSButton 690 671 254 18 off Fine detail for deep zoom size 13
+  text 710 692 234 84 "Keeps 7-8x finer detail per track (more for long mixes), so zoom goes that much deeper. About 1 MB of cache per track, up to 5 MB for long mixes; tracks analysed before are analysed again when played (streams download once more)." size 11 second
+  NSPopUpButton 688 788 258 26 "Don't follow the cursor" [Don't follow the cursor] [Follow the cursor] [Keep the cursor centred] size 13
+  text 690 818 254 56 "Zoomed in. Follow: once the cursor is in view the waveform moves under it, and panning sets where it stays. Centred: the cursor stays in the middle, with space beyond the track's ends." size 11 second
+  text 34 989 35 14 "CACHE" size 13
+  text 34 1017 52 15 "Max size" size 11
+  text 88 1013 64 22 "2048" size 13 number 1 to 10000 with parts
+  text 156 1017 24 15 "MB" size 11
+  text 194 1017 52 15 "Keep for" size 11
+  text 248 1013 54 22 "180" size 13 number 1 to 3650 with parts
+  text 306 1017 34 15 "days" size 11
+  NSButton 847 1010 97 32 off Clear Cache size 13
+  NSButton 686 1010 153 32 off Clear Missing Files size 13
+  text 34 1041 910 14 "Cache: 0 KB, 0 tracks" size 11 second
+  text 34 1055 910 14 "Analysis results per track; cleared tracks are analysed again when played. Clear Missing Files removes only tracks whose files were deleted or moved." size 11 second
+  choose Cosmos: render_category=7 shown told 1
+then
+page 978 x 1103
+  NSBox 20 975 938 108 
+  NSBox 656 52 302 101 
+  NSBox 338 52 302 907 
+  NSBox 20 52 302 661 
+  text 20 20 400 20 "Waveform Seekbar" size 15
+  NSButtonoff  size 13 tip "Component details"
+  text 34 66 70 14 "APPEARANCE" size 13
+  text 34 90 274 17 "Category" size 13
+  NSPopUpButton 32 111 278 26 "Cosmos" [Classic] [Light] [Signal] [Matter] [Structure] [Arcade] [Craft] [Cosmos] size 13
+  text 34 141 274 28 "Animated designs drawn by the GPU. They show the whole track; zoom is Classic's." size 11 second
+  text 34 181 274 17 "Design" size 13
+  NSPopUpButton 32 202 278 26 "Dawn" [Hollow Moon] [Dawn] size 13
+  text 34 232 274 28 "A horizon." size 11 second
+  text 34 272 274 17 "Quality" size 13
+  NSPopUpButton 32 293 278 26 "Normal" [High] [Normal] size 13
+  text 34 323 274 28 "Normal draws fewer frames at a slightly lower resolution, to save energy." size 11 second
+  NSButton 34 363 139 32 off Reset to Defaults size 11
+  text 34 411 274 17 "Colours" size 13
+  NSPopUpButton 32 432 278 26 "P4 white" [Custom] [P31 green] [P3 amber] [P4 white] [P7 blue] [Default (Blue)] [Classic (Green)] [Nord] [Dracula] [Gruvbox] [Solarized] [Tokyo Night] [Catppuccin] [Monokai] [Sunset] size 13
+  text 34 466 70 15 "Light mode" size 11
+  NSColorWell 106 462 36 22 FF3C434B
+  text 146 466 70 15 "Wave" size 11
+  NSColorWell 188 462 36 22 FFF4F5F6
+  text 228 466 70 15 "Background" size 11
+  text 34 494 70 15 "Dark mode" size 11
+  NSColorWell 106 490 36 22 FFE6EDF2
+  text 146 494 70 15 "Wave" size 11
+  NSColorWell 188 490 36 22 FF0F1113
+  text 228 494 70 15 "Background" size 11
+  text 34 518 274 28 "This design has its own colours; a light or dark background picks which." size 11 second
+  text 34 557 70 15 "Use" size 11
+  NSPopUpButton 104 552 206 26 "System" [System] [Light mode] [Dark mode] size 13
+  text 34 582 274 42 "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." size 11 second
+  NSButton 34 636 274 18 on Locked size follows the screen size 13
+  text 54 657 254 42 "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." size 11 second
+  text 352 66 56 14 "OVERLAYS" size 13
+  text 352 90 274 17 "Text size" size 13
+  NSPopUpButton 350 111 278 26 "Large (14 pt)" [Small (10 pt)] [Medium (12 pt)] [Large (14 pt)] [Extra large (16 pt)] size 13
+  text 352 141 274 28 "Readout, summary, cursor time and the scales' labels." size 11 second
+  text 352 181 274 17 "Controls on hover" size 13
+  NSPopUpButton 350 202 278 26 "No controls" [No controls] [Mixer: beat jumps and loops] [Analytics: loudness and readout] size 13
+  text 352 232 274 42 "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." size 11 second
+  text 372 286 170 15 "Output buffer with the mixer" size 11
+  NSPopUpButton 542 282 84 24 "100 ms" [Unchanged] [50 ms] [100 ms] [150 ms] [200 ms] size 11
+  text 372 310 254 56 "foobar2000's output buffer delays every loop and jump change. While the mixer is on it is set to this; yours comes back after (playback restarts once)." size 11 second
+  NSButton 352 378 274 18 on Readout on hover size 13
+  text 372 399 254 28 "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." size 11 second
+  NSPopUpButton 370 431 258 26 "Follows the mouse" [Follows the mouse] [Top right] [Bottom right, above the summary] size 13
+  NSButton 352 469 274 18 off Elapsed time on the cursor size 13
+  text 372 490 254 14 "m:ss chip beside the playback cursor." size 11 second
+  text 352 516 274 17 "Loudness summary" size 13
+  NSPopUpButton 350 537 278 26 "On hover" [Off] [On hover] [Always] size 13
+  text 352 567 274 28 "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." size 11 second
+  NSButton 352 607 274 18 on Clip markers size 13
+  text 372 628 254 42 "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." size 11 second
+  text 372 677 70 15 "Brightness" size 11
+  text 586 677 40 15 "100%" size 11 second right
+  NSSlider 444 674 136 20 100 of 20 to 100 small
+  NSButton 352 710 274 18 off Phrase markers size 13
+  text 372 731 254 56 "A line every 16 or 32 beats, coloured by how well the music stays on one beat grid: amber drifting, red broken, dashed without a beat. Grids come from BPM Analyzer." size 11 second
+  NSPopUpButton 370 791 258 26 "Every 32 beats" grey [Every 32 beats] [Every 16 beats] size 13
+  NSButton 372 821 254 18 on grey Colour grid breaks size 13
+  text 392 842 234 14 "Off draws every marker in the guide colour." size 11 second
+  NSButton 372 868 254 18 on Follow tempo changes size 13
+  text 392 889 234 56 "Where a new grid begins (a tempo change, an edit), the markers move to it and count phrases from there. Off keeps them on the track's main grid." size 11 second
+  text 670 66 42 14 "SCALES" size 13
+  NSButton 670 90 274 18 off Time ruler below the waveform size 13
+  text 690 111 254 28 "Ticks and m:ss labels; off gives the waveform full height." size 11 second
+  text 34 989 35 14 "CACHE" size 13
+  text 34 1017 52 15 "Max size" size 11
+  text 88 1013 64 22 "2048" size 13 number 1 to 10000 with parts
+  text 156 1017 24 15 "MB" size 11
+  text 194 1017 52 15 "Keep for" size 11
+  text 248 1013 54 22 "180" size 13 number 1 to 3650 with parts
+  text 306 1017 34 15 "days" size 11
+  NSButton 847 1010 97 32 off Clear Cache size 13
+  NSButton 686 1010 153 32 off Clear Missing Files size 13
+  text 34 1041 910 14 "Cache: 0 KB, 0 tracks" size 11 second
+  text 34 1055 910 14 "Analysis results per track; cleared tracks are analysed again when played. Clear Missing Files removes only tracks whose files were deleted or moved." size 11 second
+== stored settings
+a design of another category: "Waveform Seekbar" off "APPEARANCE" "Category" "Cosmos" "Animated designs drawn by the GPU. They show the whole track; zoom is Classic's." "Design" "Hollow Moon" "A moon with its core removed, lit from inside by what plays now." "Quality" "High" "Normal draws fewer frames at a slightly lower resolution, to save energy." "Tilt of the whole orbit against the listener" "12" 12.5 "Glow" "0.10" 0.1 "Grain" "0.0625" 0.0625 off "Colours" "P4 white" "Light mode" FF3C434B "Wave" FFF4F5F6 "Background" "Dark mode" FFE6EDF2 "Wave" FF0F1113 "Background" "This design uses both colours, with some of its own." "Use" "System" "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." on "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." "SCALES" off "Ticks and m:ss labels; off gives the waveform full height." "OVERLAYS" "Text size" "Large (14 pt)" "Readout, summary, cursor time and the scales' labels." "Controls on hover" "No controls" "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." "Output buffer with the mixer" "100 ms" on "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." "Follows the mouse" off "m:ss chip beside the playback cursor." "Loudness summary" "On hover" "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." on "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." "Brightness" "67%" 67 off "Every 32 beats" grey on grey "Off draws every marker in the guide colour." on "CACHE" "Max size" "2048" "MB" "Keep for" "180" "days" off off "Cache: 0 KB, 0 tracks"
+the second: "Waveform Seekbar" off "APPEARANCE" "Category" "Cosmos" "Animated designs drawn by the GPU. They show the whole track; zoom is Classic's." "Design" "Dawn" "A horizon." "Quality" "High" "Normal draws fewer frames at a slightly lower resolution, to save energy." off "Colours" "P4 white" "Light mode" FF3C434B "Wave" FFF4F5F6 "Background" "Dark mode" FFE6EDF2 "Wave" FF0F1113 "Background" "This design has its own colours; a light or dark background picks which." "Use" "System" "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." on "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." "SCALES" off "Ticks and m:ss labels; off gives the waveform full height." "OVERLAYS" "Text size" "Large (14 pt)" "Readout, summary, cursor time and the scales' labels." "Controls on hover" "No controls" "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." "Output buffer with the mixer" "100 ms" on "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." "Follows the mouse" off "m:ss chip beside the playback cursor." "Loudness summary" "On hover" "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." on "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." "Brightness" "67%" 67 off "Every 32 beats" grey on grey "Off draws every marker in the guide colour." on "CACHE" "Max size" "2048" "MB" "Keep for" "180" "days" off off "Cache: 0 KB, 0 tracks"
+no such category: "Waveform Seekbar" off "APPEARANCE" "Category" "Classic" "The seekbar's own styles. The other categories are animated designs drawn by the GPU." "Style" "Simple — Two-tone" "Split L/R lanes, linear peak at 50 % with an RMS core." "Body tint" "Off" grey "Layered: the body darker where bass dominates, lighter where highs do." "Gradient bands" "8" grey "Classic Solid: steps from the centre out; more steps fade more smoothly." "Channels" "Stereo (L / R)" "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." "Colours" "P4 white" "Light mode" FF3C434B "Wave" FFF4F5F6 "Background" "Dark mode" FFE6EDF2 "Wave" FF0F1113 "Background" "Use" "System" "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." off "Translucent blur behind the waveform instead of the background colour." on "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." "SCALES" off "Ticks and m:ss labels; off gives the waveform full height." on "dB labels in a gutter; off gives the waveform full width." "ZOOM" on "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." off "Don't follow the cursor" "OVERLAYS" "Text size" "Large (14 pt)" "Readout, summary, cursor time and the scales' labels." "Controls on hover" "No controls" "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." "Output buffer with the mixer" "100 ms" on "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." "Follows the mouse" off "m:ss chip beside the playback cursor." "Loudness summary" "On hover" "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." on "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." "Brightness" "67%" 67 off "Every 32 beats" grey on grey "Off draws every marker in the guide colour." on "PLAYED PART" on "Dim the part already played with the background colour." "Dimming" "25%" 25 "Cursor effect" "None" "How the dimming meets the cursor; all but None and Gradient animate." off grey "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." "CACHE" "Max size" "2048" "MB" "Keep for" "180" "days" off off "Cache: 0 KB, 0 tracks"
+nor this: "Waveform Seekbar" off "APPEARANCE" "Category" "Classic" "The seekbar's own styles. The other categories are animated designs drawn by the GPU." "Style" "Simple — Two-tone" "Split L/R lanes, linear peak at 50 % with an RMS core." "Body tint" "Off" grey "Layered: the body darker where bass dominates, lighter where highs do." "Gradient bands" "8" grey "Classic Solid: steps from the centre out; more steps fade more smoothly." "Channels" "Stereo (L / R)" "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." "Colours" "P4 white" "Light mode" FF3C434B "Wave" FFF4F5F6 "Background" "Dark mode" FFE6EDF2 "Wave" FF0F1113 "Background" "Use" "System" "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." off "Translucent blur behind the waveform instead of the background colour." on "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." "SCALES" off "Ticks and m:ss labels; off gives the waveform full height." on "dB labels in a gutter; off gives the waveform full width." "ZOOM" on "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." off "Don't follow the cursor" "OVERLAYS" "Text size" "Large (14 pt)" "Readout, summary, cursor time and the scales' labels." "Controls on hover" "No controls" "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." "Output buffer with the mixer" "100 ms" on "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." "Follows the mouse" off "m:ss chip beside the playback cursor." "Loudness summary" "On hover" "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." on "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." "Brightness" "67%" 67 off "Every 32 beats" grey on grey "Off draws every marker in the guide colour." on "PLAYED PART" on "Dim the part already played with the background colour." "Dimming" "25%" 25 "Cursor effect" "None" "How the dimming meets the cursor; all but None and Gradient animate." off grey "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." "CACHE" "Max size" "2048" "MB" "Keep for" "180" "days" off off "Cache: 0 KB, 0 tracks"
+  choose and go: render_category=7 shown told 1

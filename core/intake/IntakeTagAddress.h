@@ -44,8 +44,16 @@
 //  (incomeGuardFolders), so IntakeCommandArgs checks them again before
 //  anything is spawned.
 //
-//  Drive and share paths ("D:\Music") are refused: whether the CLI takes them
-//  is not decided.
+//  On Windows (path::Style::Windows) the folders are drive and share paths,
+//  compared as IntakePath's keys and given to the CLI with "\". Step 3 is the
+//  Mac's. A drive letter can stand for a share ("Z:\" for "\\nas\music"):
+//  whoever fills CliPathMapping there names each such drive in `links`, or a
+//  folder in an income folder of the other spelling is not refused.
+//  Not decided for Windows:
+//   - whether step 4 ignores case. "D:\music\income" is not refused for
+//     "D:\Music\Income" today, though Windows usually takes them for one.
+//   - whether the CLI gets the folder in NFC. It may also open the folder, to
+//     hash its audio, and NTFS does not find a decomposed name by its NFC form.
 //
 //  Find intake record for this folder… (findRecordOffered): offered for
 //  every folder outside the income folders. One helper, so a later change
@@ -97,7 +105,7 @@ struct CliPathMapping {
 
 enum class ReleaseDirStatus {
     Ok,       // `dir` is the folder in the CLI's namespace
-    Unusable, // empty, relative, another scheme, or the root folder
+    Unusable, // empty, relative, another scheme, or the root folder "/"
     InIncome, // at or under an income folder
 };
 
@@ -109,13 +117,15 @@ struct ReleaseDirResult {
 
 // Steps 1-4 above. `incomeFolders` as incomeGuardFolders returns them.
 ReleaseDirResult releaseDirForCli(std::string_view localDir, const CliPathMapping &mapping,
-                                  const std::vector<std::string> &incomeFolders);
+                                  const std::vector<std::string> &incomeFolders,
+                                  path::Style style = path::kNative);
 
 // The income folders (from `income --json`, and any the caller adds) in
 // the forms CliRequest::incomeFolders takes: each lexically clean and NFC,
 // then also put through steps 2 and 3, each form once; entries that are not
 // absolute paths are dropped.
-std::vector<std::string> incomeGuardFolders(const std::vector<std::string> &folders, const CliPathMapping &mapping);
+std::vector<std::string> incomeGuardFolders(const std::vector<std::string> &folders, const CliPathMapping &mapping,
+                                            path::Style style = path::kNative);
 
 // --- Find intake record for this folder… ---
 
@@ -125,12 +135,12 @@ std::vector<std::string> incomeGuardFolders(const std::vector<std::string> &fold
 // before comparing, so a second mount of the share counts as the same
 // place.
 bool findRecordOffered(std::string_view folder, const std::vector<std::string> &incomeFolders,
-                       const MountAliases *aliases = nullptr);
+                       const MountAliases *aliases = nullptr, path::Style style = path::kNative);
 
 // The album folder of the selected files (native paths): their common
 // folder when every file sits in it, or in a disc folder of it ("CD1",
 // "CD 2", "Disc 1", "Disk02", either case, at most 2 digits); "" when they
 // span two albums, or a path is not absolute.
-std::string tagAlbumFolder(const std::vector<std::string> &files);
+std::string tagAlbumFolder(const std::vector<std::string> &files, path::Style style = path::kNative);
 
 JL_COMPONENT_END

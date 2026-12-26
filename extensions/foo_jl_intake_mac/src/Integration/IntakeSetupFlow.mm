@@ -11,10 +11,11 @@
 
 #include "IntakeActions.h"
 #include "IntakeActivityHub.h"
-#include "IntakeConfig.h"
+#include "intake/fb2k/IntakeConfig.h"
 #include "IntakeMounts.h"
 #include "IntakeService.h"
 
+#include "../Core/IntakeSetupServices.h"
 #include "intake/IntakeActivity.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeSettingsParse.h"
@@ -134,7 +135,7 @@ SetupHost makeHost(const std::string &outputDirectory) {
     host.logInfo = [](const std::string &line) { logInfo(line); };
     host.logError = [](const std::string &line) { logError(line); };
     host.buildStarted = [] { activityBegin(kBuildActivityKey, ActivityKind::BuildMaps, 0, std::string()); };
-    host.buildEnded = [](bool ok, long long collections, const std::string &failure) {
+    host.buildEnded = [](bool ok, std::int64_t collections, const std::string &failure) {
         ActivityResult result;
         result.succeeded = ok;
         if (!ok) {
@@ -161,7 +162,7 @@ SetupHost makeHost(const std::string &outputDirectory) {
 void setupFlowInit(const std::string &outputDirectory) {
     SetupFlowState &f = flowState();
     if (f.stopped || f.controller) return;
-    f.controller = SetupController::create(makeHost(outputDirectory));
+    f.controller = SetupController::create(setupServicesOnMac(), makeHost(outputDirectory));
     f.controller->sweepSpecFiles();
     // Removed in setupFlowShutdown. Any object: the page's own change and
     // the flow's both count.

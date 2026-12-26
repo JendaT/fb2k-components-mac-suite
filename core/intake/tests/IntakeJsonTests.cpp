@@ -3,7 +3,7 @@
 //  foo_jl_intake
 //
 //  Unit tests for IntakeJson: what it takes beyond common/Json.h. The JSON
-//  texts at the edge are in IntakeReplyFixtureTests.
+//  texts at the edge are in IntakeReplyTests.
 //
 
 #include "intake/IntakeJson.h"

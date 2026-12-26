@@ -48,7 +48,8 @@ bool listsMap(const std::vector<std::string> &found) {
     return holds(found, "genre-map.yaml") || holds(found, "label-map.yaml");
 }
 
-std::string baseName(const std::string &path) {
+std::string baseName(const std::string &path, path::Style style) {
+    if (style == path::Style::Windows) return std::string(path::fileName(path, style));
     const size_t slash = path.rfind('/');
     return slash == std::string::npos ? path : path.substr(slash + 1);
 }
@@ -221,20 +222,20 @@ std::vector<std::string> mapsOnlyTrees(const SetupModel &m) {
 }
 
 std::vector<std::string> buildTrees(const SetupModel &m) {
-    return setupTrees(m.spec);
+    return setupTrees(m.spec, m.style);
 }
 
 std::string buildOut(const SetupModel &m) {
     if (m.mode == SetupMode::MapsOnly) return m.savedRulesDir;
-    return m.create.folder.empty() ? cleanTypedPath(m.rulesDir) : m.create.folder;
+    return m.create.folder.empty() ? cleanTypedPath(m.rulesDir, m.style) : m.create.folder;
 }
 
 std::vector<SetupProblem> pageProblems(const SetupModel &m) {
     if (m.mode == SetupMode::MapsOnly) {
         if (m.page != SetupPage::Library && m.page != SetupPage::Maps) return {};
-        return lexicalTreeProblems(mapsOnlyTrees(m), m.incomeFolders, m.savedRulesDir);
+        return lexicalTreeProblems(mapsOnlyTrees(m), m.incomeFolders, m.savedRulesDir, m.style);
     }
-    const std::vector<SetupProblem> all = lexicalSetupProblems(m.spec, m.rulesDir);
+    const std::vector<SetupProblem> all = lexicalSetupProblems(m.spec, m.rulesDir, m.style);
     switch (m.page) {
         case SetupPage::Income: return problemsFor(all, SetupField::Income);
         case SetupPage::Library: {
@@ -251,7 +252,7 @@ std::vector<SetupProblem> pageProblems(const SetupModel &m) {
 
 bool canCreate(const SetupModel &m) {
     return m.mode == SetupMode::Full && m.page == SetupPage::Rules && pageProblems(m).empty() && !m.dryRun.running &&
-           m.dryRun.resultOk && !m.dryRun.resultKey.empty() && m.dryRun.resultKey == dryRunKey(m.spec, m.rulesDir) &&
+           m.dryRun.resultOk && !m.dryRun.resultKey.empty() && m.dryRun.resultKey == dryRunKey(m.spec, m.rulesDir, m.style) &&
            (m.create.phase == CreatePhase::Idle || m.create.phase == CreatePhase::Failed);
 }
 
@@ -310,8 +311,8 @@ std::optional<SetupPage> previousPage(const SetupModel &m) {
     return std::nullopt;
 }
 
-std::string dryRunKey(const SetupSpec &spec, const std::string &rulesDir) {
-    return setupSpecJson(cleanedSetupSpec(spec)) + "\n" + cleanTypedPath(rulesDir);
+std::string dryRunKey(const SetupSpec &spec, const std::string &rulesDir, path::Style style) {
+    return setupSpecJson(cleanedSetupSpec(spec, style)) + "\n" + cleanTypedPath(rulesDir, style);
 }
 
 std::string setupGateText(SetupMode mode, const CliVersionInfo &info) {
@@ -330,15 +331,16 @@ std::string setupCliCannotRunText(const std::string &rendered) {
     return "The CLI cannot run: " + rendered;
 }
 
-std::string dryRunOkText(const InitData &data, const std::string &rulesDir) {
+std::string dryRunOkText(const InitData &data, const std::string &rulesDir, path::Style style) {
     std::vector<std::string> names;
-    for (const std::string &file : data.files) names.push_back(baseName(file));
-    std::string text = "Intake will write " + joined(names, ", ") + " in " + cleanTypedPath(rulesDir) + ".";
+    for (const std::string &file : data.files) names.push_back(baseName(file, style));
+    std::string text = "Intake will write " + joined(names, ", ") + " in " + cleanTypedPath(rulesDir, style) + ".";
     if (listsMap(data.found)) text += " The collection maps already there are kept.";
     return text;
 }
 
-std::vector<std::string> initErrorTexts(const EnvelopeResult &result, const std::string &rulesDir) {
+std::vector<std::string> initErrorTexts(const EnvelopeResult &result, const std::string &rulesDir,
+                                        path::Style style) {
     std::vector<std::string> lines;
     if (result.outcome == CliOutcome::Ok) return lines;
     if (result.outcome == CliOutcome::Timeout) {
@@ -349,7 +351,7 @@ std::vector<std::string> initErrorTexts(const EnvelopeResult &result, const std:
         lines.push_back("The CLI was stopped.");
         return lines;
     }
-    const std::string folder = cleanTypedPath(rulesDir);
+    const std::string folder = cleanTypedPath(rulesDir, style);
     std::vector<std::string> badArgs, volumes, existing, other;
     for (const CliError &e : result.errors) {
         if (e.code == "E_BAD_ARGS") {
@@ -361,9 +363,9 @@ std::vector<std::string> initErrorTexts(const EnvelopeResult &result, const std:
         } else if (e.code == "E_NOT_FOUND") {
             other.push_back("The CLI could not read the setup file: " + e.msg + ". Click Check Again.");
         } else if (e.code == "E_EXISTS") {
-            existing.push_back(baseName(e.path));
+            existing.push_back(baseName(e.path, style));
         } else if (e.code == "E_IO") {
-            other.push_back("Could not write " + (e.hasPath ? baseName(e.path) : std::string("the rules")) + ": " +
+            other.push_back("Could not write " + (e.hasPath ? baseName(e.path, style) : std::string("the rules")) + ": " +
                             e.msg + ". No rules file was written. Check that you can write to " + folder + ".");
         } else {
             other.push_back(renderError(e));

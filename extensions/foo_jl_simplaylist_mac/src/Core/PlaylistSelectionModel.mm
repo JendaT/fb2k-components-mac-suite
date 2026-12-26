@@ -19,7 +19,6 @@
 
 namespace {
 
-// The view's track object, known again by -isEqual:.
 struct ObjectTrack final : simplaylist::PressedTrack {
     explicit ObjectTrack(id o) : object(o) {}
     bool same(const simplaylist::PressedTrack &other) const override {
@@ -28,11 +27,11 @@ struct ObjectTrack final : simplaylist::PressedTrack {
     id object;
 };
 
-simplaylist::PressedTrackPtr boxed(id track) {
+}  // namespace
+
+simplaylist::PressedTrackPtr simplaylist::pressedTrack(id track) {
     return track ? std::make_shared<ObjectTrack>(track) : nullptr;
 }
-
-}  // namespace
 
 @implementation PlaylistSelectionModel {
     std::unique_ptr<simplaylist::SelectionModel> _model;
@@ -99,10 +98,10 @@ simplaylist::PressedTrackPtr boxed(id track) {
     [self mirrorSelection];
 }
 
-- (void)pressPlaylistIndex:(NSInteger)playlistIndex track:(id)track { _model->press(playlistIndex, boxed(track)); }
+- (void)pressPlaylistIndex:(NSInteger)playlistIndex track:(id)track { _model->press(playlistIndex, simplaylist::pressedTrack(track)); }
 - (void)holdClickOnPress { _model->holdClickOnPress(); }
 - (void)keepPressIfTrackIsAt:(id (^)(NSInteger))trackAt {
-    _model->keepPressIfTrackIsAt([trackAt](int64_t index) { return boxed(trackAt(index)); });
+    _model->keepPressIfTrackIsAt([trackAt](int64_t index) { return simplaylist::pressedTrack(trackAt(index)); });
 }
 - (void)dropHeldClick { _model->dropHeldClick(); }
 - (void)dropPress { _model->dropPress(); }
@@ -118,6 +117,13 @@ simplaylist::PressedTrackPtr boxed(id track) {
     const NSInteger row = _model->moveFocusBy(delta, extend);
     if (row >= 0) [self mirrorSelection];
     return row;
+}
+
+- (const simplaylist::SelectionModel &)model { return *_model; }
+
+- (void)change:(const std::function<void(simplaylist::SelectionModel &)> &)change {
+    change(*_model);
+    [self mirrorSelection];
 }
 
 @end

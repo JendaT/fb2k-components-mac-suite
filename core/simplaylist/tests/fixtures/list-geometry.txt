@@ -1,0 +1,404 @@
+groups 0 style 0 spacing 0: 380.5x1216 cover 64 64
+  0 0+95 gap 0 art (8 25 64 64) to 89 wash (0 0 520 95) left 88 caption (0 0 0 0)
+  1 95+95 gap 0 art (8 120 64 64) to 184 wash (0 95 520 95) left 88 caption (0 0 0 0)
+  2 190+285 gap 0 art (8 215 64 64) to 279 wash (0 190 520 285) left 88 caption (4 283 72 190)
+  3 475+95 gap 0 art (8 500 64 64) to 564 wash (0 475 520 95) left 88 caption (0 0 0 0)
+  4 570+437 gap 0 art (8 595 64 64) to 659 wash (0 570 520 437) left 88 caption (4 663 72 342)
+  5 1007+114 gap 0 art (8 1032 64 64) to 1096 wash (0 1007 520 114) left 88 caption (4 1100 72 19)
+  6 1121+95 gap 0 art (8 1146 64 64) to 1210 wash (0 1121 520 95) left 88 caption (0 0 0 0)
+  at 0 column (0 0 80 300) (0 0 520 300) covers 0-5 0-3 anchor 0 -19 seven -285 144.5 144.5 271.5
+  at 0.31 column (0 283 80 301) (0 283 520 301) covers 0-5 2-5 anchor 6 17.96 seven -1.04 144.5 283.96 271.5
+  at 1 column (0 916 80 300) (0 916 520 300) covers 4-7 4-7 anchor 33 4 seven 631 144.5 144.5 271.5
+groups 1 style 0 spacing 1: 300.5x1562 cover 64 64
+  0 0+110 gap 22 art (6 28 64 64) to 92 wash (0 0 520 110) left 8 caption (0 0 0 0)
+  1 132+110 gap 22 art (6 160 64 64) to 224 wash (0 132 520 110) left 8 caption (0 0 0 0)
+  2 264+330 gap 22 art (6 292 64 64) to 356 wash (0 264 520 330) left 8 caption (0 0 0 0)
+  3 616+110 gap 22 art (6 644 64 64) to 708 wash (0 616 520 110) left 8 caption (0 0 0 0)
+  4 748+506 gap 22 art (6 776 64 64) to 840 wash (0 748 520 506) left 8 caption (0 0 0 0)
+  5 1276+132 gap 22 art (6 1304 64 64) to 1368 wash (0 1276 520 132) left 8 caption (0 0 0 0)
+  6 1430+110 gap 22 art (6 1458 64 64) to 1522 wash (0 1430 520 110) left 8 caption (0 0 0 0)
+  at 0 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 0 -22 seven -374 235 235 360.5
+  at 0.31 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 7 17.22 seven 17.22 235 235 360.5
+  at 1 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 38 -36 seven 888 235 235 360.5
+groups 2 style 0 spacing 2: 466.5x1966 cover 64 128
+  0 0+110 gap 52 art (51 38 64 64) to 102 wash (0 3 520 107) left 174 caption (4 106 158 2)
+  1 162+110 gap 52 art (51 200 64 64) to 264 wash (0 165 520 107) left 174 caption (4 268 158 2)
+  2 324+396 gap 52 art (51 362 64 64) to 426 wash (0 327 520 393) left 174 caption (4 430 158 288)
+  3 772+110 gap 52 art (51 810 64 64) to 874 wash (0 775 520 107) left 174 caption (4 878 158 2)
+  4 934+604 gap 52 art (51 972 64 64) to 1036 wash (0 937 520 601) left 174 caption (4 1040 158 496)
+  5 1590+162 gap 52 art (51 1628 64 64) to 1692 wash (0 1593 520 159) left 174 caption (4 1696 158 54)
+  6 1804+110 gap 52 art (51 1842 64 64) to 1906 wash (0 1807 520 107) left 174 caption (4 1910 158 2)
+  at 0 column (0 0 166 300) (0 0 520 300) covers 0-3 0-2 anchor 0 -32 seven -460 323 323 446.5
+  at 0.31 column (0 516 166 300.5) (0 516 520 300.5) covers 1-5 2-4 anchor 9 4.46 seven 56.46 323 323 446.5
+  at 1 column (0 1666 166 300) (0 1666 520 300) covers 4-7 5-7 anchor 39 18 seven 1206 323 323 446.5
+groups 3 style 0 spacing 3: 357x1798 cover 154 308
+  0 0+202 gap 0 art (6 37 154 154) to 191 wash (0 0 520 208) left 64.5 caption (4 195 32.5 5)
+  1 208+202 gap 0 art (6 245 154 154) to 399 wash (0 208 520 208) left 64.5 caption (4 403 32.5 5)
+  2 416+297 gap 0 art (6 453 154 154) to 607 wash (0 416 520 303) left 64.5 caption (4 611 32.5 100)
+  3 719+202 gap 0 art (6 756 154 154) to 910 wash (0 719 520 208) left 64.5 caption (4 914 32.5 5)
+  4 927+449 gap 0 art (6 964 154 154) to 1118 wash (0 927 520 455) left 64.5 caption (4 1122 32.5 252)
+  5 1382+202 gap 0 art (6 1419 154 154) to 1573 wash (0 1382 520 208) left 64.5 caption (4 1577 32.5 5)
+  6 1590+202 gap 0 art (6 1627 154 154) to 1781 wash (0 1590 520 208) left 64.5 caption (4 1785 32.5 5)
+  at 0 column (0 0 161 300) (0 0 520 300) covers 0-3 0-2 anchor 0 -31 seven -523 382.5 382.5 509.5
+  at 0.31 column (0 464 161 300.5) (0 464 520 300.5) covers 0-5 2-4 anchor 4 -1.62 seven -58.62 382.5 464.38 509.5
+  at 1 column (0 1498 161 300) (0 1498 520 300) covers 4-7 5-7 anchor 42 9 seven 975 382.5 382.5 509.5
+groups 4 style 1 spacing 0: 410x1910 cover 154 231
+  0 0+210 gap 0 art (6 40 154 154) to 194 wash (0 6 520 204) left 6 caption (4 198 101.5 10)
+  1 210+210 gap 0 art (6 250 154 154) to 404 wash (0 216 520 204) left 6 caption (4 408 101.5 10)
+  2 420+342 gap 0 art (6 460 154 154) to 614 wash (0 426 520 336) left 6 caption (4 618 101.5 142)
+  3 762+210 gap 0 art (6 802 154 154) to 956 wash (0 768 520 204) left 6 caption (4 960 101.5 10)
+  4 972+518 gap 0 art (6 1012 154 154) to 1166 wash (0 978 520 512) left 6 caption (4 1170 101.5 318)
+  5 1490+210 gap 0 art (6 1530 154 154) to 1684 wash (0 1496 520 204) left 6 caption (4 1688 101.5 10)
+  6 1700+210 gap 0 art (6 1740 154 154) to 1894 wash (0 1706 520 204) left 6 caption (4 1898 101.5 10)
+  at 0 column (0 0 161.333333333 300) (0 0 520 300) covers 0-3 0-2 anchor 0 -34 seven -542 403 403 528.5
+  at 0.31 column (0 498.666666667 161.333333333 300.666666667) (0 498.666666667 520 300.666666667) covers 0-5 2-4 anchor 5 1.1 seven -42.9 403 499.1 528.5
+  at 1 column (0 1610 161.333333333 300) (0 1610 520 300) covers 4-7 5-7 anchor 41 20 seven 1068 403 403 528.5
+groups 5 style 1 spacing 1: 380.5x2294 cover 154 231
+  0 0+220 gap 26 art (6 44 154 154) to 198 wash (0 6 520 214) left 6 caption (4 202 72 16)
+  1 246+220 gap 26 art (6 290 154 154) to 444 wash (0 252 520 214) left 6 caption (4 448 72 16)
+  2 492+402 gap 26 art (6 536 154 154) to 690 wash (0 498 520 396) left 6 caption (4 694 72 198)
+  3 920+220 gap 26 art (6 964 154 154) to 1118 wash (0 926 520 214) left 6 caption (4 1122 72 16)
+  4 1166+610 gap 26 art (6 1210 154 154) to 1364 wash (0 1172 520 604) left 6 caption (4 1368 72 406)
+  5 1802+220 gap 26 art (6 1846 154 154) to 2000 wash (0 1808 520 214) left 6 caption (4 2004 72 16)
+  6 2048+220 gap 26 art (6 2092 154 154) to 2246 wash (0 2054 520 214) left 6 caption (4 2250 72 16)
+  at 0 column (0 0 161.333333333 300) (0 0 520 300) covers 0-3 0-2 anchor 0 -38 seven -634 497 497 620.5
+  at 0.31 column (0 618 161.333333333 300.666666667) (0 618 520 300.666666667) covers 1-5 2-3 anchor 6 10.14 seven -15.86 497 618.14 620.5
+  at 1 column (0 1994 161.333333333 300) (0 1994 520 300) covers 4-7 5-7 anchor 43 -92 seven 1360 497 497 620.5
+groups 6 style 1 spacing 2: 300.5x1653 cover 97.5 98
+  0 0+133 gap 38 art (6 25 98 98) to 122.5 wash (0 0 520 133) left 8 caption (0 0 0 0)
+  1 171+133 gap 38 art (6 196 98 98) to 293.5 wash (0 171 520 133) left 8 caption (0 0 0 0)
+  2 342+285 gap 38 art (6 367 98 98) to 464.5 wash (0 342 520 285) left 8 caption (0 0 0 0)
+  3 665+133 gap 38 art (6 690 98 98) to 787.5 wash (0 665 520 133) left 8 caption (0 0 0 0)
+  4 836+437 gap 38 art (6 861 98 98) to 958.5 wash (0 836 520 437) left 8 caption (0 0 0 0)
+  5 1311+133 gap 38 art (6 1336 98 98) to 1433.5 wash (0 1311 520 133) left 8 caption (0 0 0 0)
+  6 1482+133 gap 38 art (6 1507 98 98) to 1604.5 wash (0 1482 520 133) left 8 caption (0 0 0 0)
+  at 0 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 0 -19 seven -437 296.5 296.5 423.5
+  at 0.31 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 6 1.43 seven -17.57 296.5 419.43 423.5
+  at 1 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 39 4 seven 916 296.5 296.5 423.5
+groups 7 style 1 spacing 3: 482.5x1580 cover 97.5 98
+  0 0+138 gap 0 art (34 34 98 98) to 131.5 wash (0 0 520 144) left 34 caption (4 135.5 158 0.5)
+  1 144+138 gap 0 art (34 178 98 98) to 275.5 wash (0 144 520 144) left 34 caption (4 279.5 158 0.5)
+  2 288+336 gap 0 art (34 322 98 98) to 419.5 wash (0 288 520 342) left 34 caption (4 423.5 158 198.5)
+  3 630+138 gap 0 art (34 664 98 98) to 761.5 wash (0 630 520 144) left 34 caption (4 765.5 158 0.5)
+  4 774+512 gap 0 art (34 808 98 98) to 905.5 wash (0 774 520 518) left 34 caption (4 909.5 158 374.5)
+  5 1292+138 gap 0 art (34 1326 98 98) to 1423.5 wash (0 1292 520 144) left 34 caption (4 1427.5 158 0.5)
+  6 1436+138 gap 0 art (34 1470 98 98) to 1567.5 wash (0 1436 520 144) left 34 caption (4 1571.5 158 0.5)
+  at 0 column (0 0 166 300) (0 0 520 300) covers 0-3 0-3 anchor 0 -28 seven -404 265 265 390.5
+  at 0.31 column (0 396 166 301) (0 396 520 301) covers 0-5 2-4 anchor 6 14.8 seven -7.2 265 396.8 390.5
+  at 1 column (0 1280 166 300) (0 1280 520 300) covers 4-7 4-7 anchor 37 16 seven 876 265 265 390.5
+groups 8 style 2 spacing 0: 341x1560 cover 98 196
+  0 0+104 gap 0 art (6 3 98 98) to 101 wash (0 0 520 104) left 48.5 caption (0 0 0 0)
+  1 104+104 gap 0 art (6 107 98 98) to 205 wash (0 104 520 104) left 48.5 caption (0 0 0 0)
+  2 208+390 gap 0 art (6 211 98 98) to 309 wash (0 208 520 390) left 48.5 caption (4 313 32.5 283)
+  3 598+104 gap 0 art (6 601 98 98) to 699 wash (0 598 520 104) left 48.5 caption (0 0 0 0)
+  4 702+598 gap 0 art (6 705 98 98) to 803 wash (0 702 520 598) left 48.5 caption (4 807 32.5 491)
+  5 1300+156 gap 0 art (6 1303 98 98) to 1401 wash (0 1300 520 156) left 48.5 caption (4 1405 32.5 49)
+  6 1456+104 gap 0 art (6 1459 98 98) to 1557 wash (0 1456 520 104) left 48.5 caption (0 0 0 0)
+  at 0 column (0 0 105 300) (0 0 520 300) covers 0-4 0-3 anchor 0 -26 seven -338 201 201 324.5
+  at 0.31 column (0 390.5 105 300.5) (0 390.5 520 300.5) covers 0-5 2-4 anchor 9 0.6 seven 52.6 201 201 324.5
+  at 1 column (0 1260 105 300) (0 1260 520 300) covers 4-7 4-7 anchor 36 12 seven 922 201 201 324.5
+groups 9 style 2 spacing 1: 410x1273 cover 70 140
+  0 0+76 gap 19 art (20 3 70 70) to 73 wash (0 0 520 76) left 117.5 caption (0 0 0 0)
+  1 95+76 gap 19 art (20 98 70 70) to 168 wash (0 95 520 76) left 117.5 caption (0 0 0 0)
+  2 190+285 gap 19 art (20 193 70 70) to 263 wash (0 190 520 285) left 117.5 caption (4 267 101.5 206)
+  3 494+76 gap 19 art (20 497 70 70) to 567 wash (0 494 520 76) left 117.5 caption (0 0 0 0)
+  4 589+437 gap 19 art (20 592 70 70) to 662 wash (0 589 520 437) left 117.5 caption (4 666 101.5 358)
+  5 1045+114 gap 19 art (20 1048 70 70) to 1118 wash (0 1045 520 114) left 117.5 caption (4 1122 101.5 35)
+  6 1178+76 gap 19 art (20 1181 70 70) to 1251 wash (0 1178 520 76) left 117.5 caption (0 0 0 0)
+  at 0 column (0 0 109.5 300) (0 0 520 300) covers 0-5 0-3 anchor 0 -19 seven -285 144.5 144.5 271.5
+  at 0.31 column (0 301.5 109.5 300.5) (0 301.5 520 300.5) covers 0-5 2-5 anchor 7 16.63 seven 16.63 144.5 144.5 271.5
+  at 1 column (0 973 109.5 300) (0 973 520 300) covers 4-7 4-7 anchor 35 4 seven 688 144.5 144.5 271.5
+groups 10 style 2 spacing 2: 380.5x1562 cover 60 90
+  0 0+66 gap 44 art (10 3.33333333333 60 60) to 63 wash (0 0 520 66) left 88 caption (0 0 0 0)
+  1 110+88 gap 44 art (10 113.333333333 60 60) to 173 wash (0 110 520 88) left 88 caption (4 177 72 19)
+  2 242+330 gap 44 art (10 245.333333333 60 60) to 305 wash (0 242 520 330) left 88 caption (4 309 72 261)
+  3 616+66 gap 44 art (10 619.333333333 60 60) to 679 wash (0 616 520 66) left 88 caption (0 0 0 0)
+  4 726+506 gap 44 art (10 729.333333333 60 60) to 789 wash (0 726 520 506) left 88 caption (4 793 72 437)
+  5 1276+132 gap 44 art (10 1279.33333333 60 60) to 1339 wash (0 1276 520 132) left 88 caption (4 1343 72 63)
+  6 1452+66 gap 44 art (10 1455.33333333 60 60) to 1515 wash (0 1452 520 66) left 88 caption (0 0 0 0)
+  at 0 column (0 0 80 300) (0 0 520 300) covers 0-3 0-3 anchor 0 -22 seven -352 213 213 338.5
+  at 0.31 column (0 390.666666667 80 300.666666667) (0 390.666666667 520 300.666666667) covers 0-5 2-4 anchor 8 17.22 seven 39.22 213 213 338.5
+  at 1 column (0 1262 80 300) (0 1262 520 300) covers 4-7 4-7 anchor 38 -36 seven 910 213 213 338.5
+groups 11 style 2 spacing 3: 316.5x1566 cover 72 108
+  0 0+84 gap 0 art (6 9.33333333333 72 72) to 81 wash (0 0 520 90) left 24 caption (0 0 0 0)
+  1 90+110 gap 0 art (6 99.3333333333 72 72) to 171 wash (0 90 520 116) left 24 caption (0 0 0 0)
+  2 206+396 gap 0 art (6 215.333333333 72 72) to 287 wash (0 206 520 402) left 24 caption (0 0 0 0)
+  3 608+84 gap 0 art (6 617.333333333 72 72) to 689 wash (0 608 520 90) left 24 caption (0 0 0 0)
+  4 698+604 gap 0 art (6 707.333333333 72 72) to 779 wash (0 698 520 610) left 24 caption (0 0 0 0)
+  5 1308+162 gap 0 art (6 1317.33333333 72 72) to 1389 wash (0 1308 520 168) left 24 caption (0 0 0 0)
+  6 1476+84 gap 0 art (6 1485.33333333 72 72) to 1557 wash (0 1476 520 90) left 24 caption (0 0 0 0)
+  at 0 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 0 -32 seven -342 205 205 328.5
+  at 0.31 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 8 24.46 seven 50.46 205 205 328.5
+  at 1 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 36 16 seven 924 205 205 328.5
+groups 12 style 3 spacing 0: 466.5x1634 cover 154 154
+  0 0+190 gap 0 art (6 6 154 154) to 160 wash (0 0 520 190) left 174 caption (4 164 158 24)
+  1 190+190 gap 0 art (6 196 154 154) to 350 wash (0 190 520 190) left 174 caption (4 354 158 24)
+  2 380+266 gap 0 art (6 386 154 154) to 540 wash (0 380 520 266) left 174 caption (4 544 158 100)
+  3 646+190 gap 0 art (6 652 154 154) to 806 wash (0 646 520 190) left 174 caption (4 810 158 24)
+  4 836+418 gap 0 art (6 842 154 154) to 996 wash (0 836 520 418) left 174 caption (4 1000 158 252)
+  5 1254+190 gap 0 art (6 1260 154 154) to 1414 wash (0 1254 520 190) left 174 caption (4 1418 158 24)
+  6 1444+190 gap 0 art (6 1450 154 154) to 1604 wash (0 1444 520 190) left 174 caption (4 1608 158 24)
+  at 0 column (0 0 166 300) (0 0 520 300) covers 0-3 0-2 anchor 0 0 seven -456 315.5 315.5 442.5
+  at 0.31 column (0 413 166 301) (0 413 520 301) covers 0-5 2-4 anchor 4 14.54 seven -42.46 315.5 413.54 442.5
+  at 1 column (0 1334 166 300) (0 1334 520 300) covers 4-7 5-7 anchor 42 4 seven 878 315.5 315.5 442.5
+groups 13 style 3 spacing 1: 341x1936 cover 154 154
+  0 0+198 gap 22 art (6 6 154 154) to 160 wash (0 0 520 198) left 48.5 caption (4 164 32.5 32)
+  1 220+198 gap 22 art (6 226 154 154) to 380 wash (0 220 520 198) left 48.5 caption (4 384 32.5 32)
+  2 440+308 gap 22 art (6 446 154 154) to 600 wash (0 440 520 308) left 48.5 caption (4 604 32.5 142)
+  3 770+198 gap 22 art (6 776 154 154) to 930 wash (0 770 520 198) left 48.5 caption (4 934 32.5 32)
+  4 990+484 gap 22 art (6 996 154 154) to 1150 wash (0 990 520 484) left 48.5 caption (4 1154 32.5 318)
+  5 1496+198 gap 22 art (6 1502 154 154) to 1656 wash (0 1496 520 198) left 48.5 caption (4 1660 32.5 32)
+  6 1716+198 gap 22 art (6 1722 154 154) to 1876 wash (0 1716 520 198) left 48.5 caption (4 1880 32.5 32)
+  at 0 column (0 0 161 300) (0 0 520 300) covers 0-3 0-2 anchor 0 0 seven -528 389 389 514.5
+  at 0.31 column (0 507 161 301) (0 507 520 301) covers 0-5 2-4 anchor 6 1.16 seven -20.84 389 507.16 514.5
+  at 1 column (0 1636 161 300) (0 1636 520 300) covers 4-7 5-7 anchor 43 -80 seven 1108 389 389 514.5
+groups 14 style 3 spacing 2: 410x2340 cover 154 308
+  0 0+208 gap 52 art (6 6 154 154) to 160 wash (0 0 520 208) left 117.5 caption (4 164 101.5 42)
+  1 260+208 gap 52 art (6 266 154 154) to 420 wash (0 260 520 208) left 117.5 caption (4 424 101.5 42)
+  2 520+364 gap 52 art (6 526 154 154) to 680 wash (0 520 520 364) left 117.5 caption (4 684 101.5 198)
+  3 936+208 gap 52 art (6 942 154 154) to 1096 wash (0 936 520 208) left 117.5 caption (4 1100 101.5 42)
+  4 1196+572 gap 52 art (6 1202 154 154) to 1356 wash (0 1196 520 572) left 117.5 caption (4 1360 101.5 406)
+  5 1820+208 gap 52 art (6 1826 154 154) to 1980 wash (0 1820 520 208) left 117.5 caption (4 1984 101.5 42)
+  6 2080+208 gap 52 art (6 2086 154 154) to 2240 wash (0 2080 520 208) left 117.5 caption (4 2244 101.5 42)
+  at 0 column (0 0 161 300) (0 0 520 300) covers 0-3 0-2 anchor 0 0 seven -624 487 487 610.5
+  at 0.31 column (0 632 161 300.5) (0 632 520 300.5) covers 1-5 2-3 anchor 7 8.4 seven 8.4 487 487 610.5
+  at 1 column (0 2040 161 300) (0 2040 520 300) covers 4-7 5-7 anchor 43 -40 seven 1416 487 487 610.5
+groups 15 style 3 spacing 3: 396.5x1433 cover 97.5 195
+  0 0+139 gap 0 art (6 12 97.5 97.5) to 109.5 wash (0 0 520 145) left 104 caption (4 113.5 72 23.5)
+  1 145+139 gap 0 art (6 157 97.5 97.5) to 254.5 wash (0 145 520 145) left 104 caption (4 258.5 72 23.5)
+  2 290+272 gap 0 art (6 302 97.5 97.5) to 399.5 wash (0 290 520 278) left 104 caption (4 403.5 72 156.5)
+  3 568+139 gap 0 art (6 580 97.5 97.5) to 677.5 wash (0 568 520 145) left 104 caption (4 681.5 72 23.5)
+  4 713+424 gap 0 art (6 725 97.5 97.5) to 822.5 wash (0 713 520 430) left 104 caption (4 826.5 72 308.5)
+  5 1143+139 gap 0 art (6 1155 97.5 97.5) to 1252.5 wash (0 1143 520 145) left 104 caption (4 1256.5 72 23.5)
+  6 1288+139 gap 0 art (6 1300 97.5 97.5) to 1397.5 wash (0 1288 520 145) left 104 caption (4 1401.5 72 23.5)
+  at 0 column (0 0 104.5 300) (0 0 520 300) covers 0-4 0-3 anchor 0 -6 seven -372 231.5 231.5 358.5
+  at 0.31 column (0 351 104.5 300.5) (0 351 520 300.5) covers 0-5 2-4 anchor 5 17.23 seven -20.77 231.5 351.23 358.5
+  at 1 column (0 1133 104.5 300) (0 1133 520 300) covers 4-7 4-7 anchor 37 15 seven 761 231.5 231.5 358.5
+groups 16 style 0 spacing 0: 300.5x1580 cover 97.5 146
+  0 0+144 gap 0 art (6 40 97.3333333333 97.3333333333) to 137.5 wash (0 6 520 138) left 8 caption (0 0 0 0)
+  1 144+144 gap 0 art (6 184 97.3333333333 97.3333333333) to 281.5 wash (0 150 520 138) left 8 caption (0 0 0 0)
+  2 288+342 gap 0 art (6 328 97.3333333333 97.3333333333) to 425.5 wash (0 294 520 336) left 8 caption (0 0 0 0)
+  3 630+144 gap 0 art (6 670 97.3333333333 97.3333333333) to 767.5 wash (0 636 520 138) left 8 caption (0 0 0 0)
+  4 774+518 gap 0 art (6 814 97.3333333333 97.3333333333) to 911.5 wash (0 780 520 512) left 8 caption (0 0 0 0)
+  5 1292+144 gap 0 art (6 1332 97.3333333333 97.3333333333) to 1429.5 wash (0 1298 520 138) left 8 caption (0 0 0 0)
+  6 1436+144 gap 0 art (6 1476 97.3333333333 97.3333333333) to 1573.5 wash (0 1442 520 138) left 8 caption (0 0 0 0)
+  at 0 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 0 -34 seven -410 271 271 396.5
+  at 0.31 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 6 8.8 seven -13.2 271 396.8 396.5
+  at 1 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 37 10 seven 870 271 271 396.5
+groups 17 style 0 spacing 1: 466.5x2034 cover 97.5 146
+  0 0+168 gap 26 art (34 44 97.3333333333 97.3333333333) to 141.5 wash (0 6 520 162) left 174 caption (4 145.5 158 20.5)
+  1 194+168 gap 26 art (34 238 97.3333333333 97.3333333333) to 335.5 wash (0 200 520 162) left 174 caption (4 339.5 158 20.5)
+  2 388+402 gap 26 art (34 432 97.3333333333 97.3333333333) to 529.5 wash (0 394 520 396) left 174 caption (4 533.5 158 254.5)
+  3 816+168 gap 26 art (34 860 97.3333333333 97.3333333333) to 957.5 wash (0 822 520 162) left 174 caption (4 961.5 158 20.5)
+  4 1010+610 gap 26 art (34 1054 97.3333333333 97.3333333333) to 1151.5 wash (0 1016 520 604) left 174 caption (4 1155.5 158 462.5)
+  5 1646+168 gap 26 art (34 1690 97.3333333333 97.3333333333) to 1787.5 wash (0 1652 520 162) left 174 caption (4 1791.5 158 20.5)
+  6 1840+168 gap 26 art (34 1884 97.3333333333 97.3333333333) to 1981.5 wash (0 1846 520 162) left 174 caption (4 1985.5 158 20.5)
+  at 0 column (0 0 166 300) (0 0 520 300) covers 0-3 0-2 anchor 0 -38 seven -530 393 393 516.5
+  at 0.31 column (0 537.333333333 166 300.666666667) (0 537.333333333 520 300.666666667) covers 1-5 2-4 anchor 7 7.54 seven 7.54 393 393 516.5
+  at 1 column (0 1734 166 300) (0 1734 520 300) covers 4-7 5-7 anchor 39 24 seven 1204 393 393 516.5
+groups 18 style 0 spacing 2: 341x1482 cover 64 64
+  0 0+95 gap 38 art (6 25 64 64) to 89 wash (0 0 520 95) left 48.5 caption (0 0 0 0)
+  1 133+95 gap 38 art (6 158 64 64) to 222 wash (0 133 520 95) left 48.5 caption (0 0 0 0)
+  2 266+285 gap 38 art (6 291 64 64) to 355 wash (0 266 520 285) left 48.5 caption (4 359 32.5 190)
+  3 589+95 gap 38 art (6 614 64 64) to 678 wash (0 589 520 95) left 48.5 caption (0 0 0 0)
+  4 722+437 gap 38 art (6 747 64 64) to 811 wash (0 722 520 437) left 48.5 caption (4 815 32.5 342)
+  5 1197+114 gap 38 art (6 1222 64 64) to 1286 wash (0 1197 520 114) left 48.5 caption (4 1290 32.5 19)
+  6 1349+95 gap 38 art (6 1374 64 64) to 1438 wash (0 1349 520 95) left 48.5 caption (0 0 0 0)
+  at 0 column (0 0 71 300) (0 0 520 300) covers 0-4 0-3 anchor 0 -19 seven -361 220.5 220.5 347.5
+  at 0.31 column (0 366 71 301) (0 366 520 301) covers 0-5 2-4 anchor 7 5.42 seven 5.42 220.5 220.5 347.5
+  at 1 column (0 1182 71 300) (0 1182 520 300) covers 4-7 4-7 anchor 38 -34 seven 821 220.5 220.5 347.5
+groups 19 style 0 spacing 3: 426x1492 cover 64 64
+  0 0+116 gap 0 art (23 34 64 64) to 98 wash (0 0 520 122) left 133.5 caption (4 102 101.5 12)
+  1 122+116 gap 0 art (23 156 64 64) to 220 wash (0 122 520 122) left 133.5 caption (4 224 101.5 12)
+  2 244+336 gap 0 art (23 278 64 64) to 342 wash (0 244 520 342) left 133.5 caption (4 346 101.5 232)
+  3 586+116 gap 0 art (23 620 64 64) to 684 wash (0 586 520 122) left 133.5 caption (4 688 101.5 12)
+  4 708+512 gap 0 art (23 742 64 64) to 806 wash (0 708 520 518) left 133.5 caption (4 810 101.5 408)
+  5 1226+138 gap 0 art (23 1260 64 64) to 1324 wash (0 1226 520 144) left 133.5 caption (4 1328 101.5 34)
+  6 1370+116 gap 0 art (23 1404 64 64) to 1468 wash (0 1370 520 122) left 133.5 caption (4 1472 101.5 12)
+  at 0 column (0 0 109 300) (0 0 520 300) covers 0-4 0-3 anchor 0 -28 seven -360 221 221 346.5
+  at 0.31 column (0 369 109 301) (0 369 520 301) covers 0-5 2-4 anchor 7 9.52 seven 9.52 221 221 346.5
+  at 1 column (0 1192 109 300) (0 1192 520 300) covers 4-7 4-7 anchor 36 16 seven 832 221 221 346.5
+groups 20 style 1 spacing 0: 380.5x1602 cover 64 128
+  0 0+110 gap 0 art (8 38 64 64) to 102 wash (0 3 520 107) left 8 caption (4 106 72 2)
+  1 110+110 gap 0 art (8 148 64 64) to 212 wash (0 113 520 107) left 8 caption (4 216 72 2)
+  2 220+396 gap 0 art (8 258 64 64) to 322 wash (0 223 520 393) left 8 caption (4 326 72 288)
+  3 616+110 gap 0 art (8 654 64 64) to 718 wash (0 619 520 107) left 8 caption (4 722 72 2)
+  4 726+604 gap 0 art (8 764 64 64) to 828 wash (0 729 520 601) left 8 caption (4 832 72 496)
+  5 1330+162 gap 0 art (8 1368 64 64) to 1432 wash (0 1333 520 159) left 8 caption (4 1436 72 54)
+  6 1492+110 gap 0 art (8 1530 64 64) to 1594 wash (0 1495 520 107) left 8 caption (4 1598 72 2)
+  at 0 column (0 0 80 300) (0 0 520 300) covers 0-3 0-3 anchor 0 -32 seven -356 219 219 342.5
+  at 0.31 column (0 403.5 80 300.5) (0 403.5 520 300.5) covers 0-5 2-4 anchor 8 21.62 seven 47.62 219 219 342.5
+  at 1 column (0 1302 80 300) (0 1302 520 300) covers 4-7 4-7 anchor 36 24 seven 946 219 219 342.5
+groups 21 style 1 spacing 1: 300.5x1847 cover 154 308
+  0 0+196 gap 19 art (6 31 154 154) to 185 wash (0 3 520 193) left 8 caption (0 0 0 0)
+  1 215+196 gap 19 art (6 246 154 154) to 400 wash (0 218 520 193) left 8 caption (0 0 0 0)
+  2 430+291 gap 19 art (6 461 154 154) to 615 wash (0 433 520 288) left 8 caption (0 0 0 0)
+  3 740+196 gap 19 art (6 771 154 154) to 925 wash (0 743 520 193) left 8 caption (0 0 0 0)
+  4 955+443 gap 19 art (6 986 154 154) to 1140 wash (0 958 520 440) left 8 caption (0 0 0 0)
+  5 1417+196 gap 19 art (6 1448 154 154) to 1602 wash (0 1420 520 193) left 8 caption (0 0 0 0)
+  6 1632+196 gap 19 art (6 1663 154 154) to 1817 wash (0 1635 520 193) left 8 caption (0 0 0 0)
+  at 0 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 0 -25 seven -531 390.5 390.5 517.5
+  at 0.31 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 4 5.57 seven -51.43 390.5 479.57 517.5
+  at 1 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 43 -110 seven 1016 390.5 390.5 517.5
+groups 22 style 1 spacing 2: 466.5x2218 cover 154 231
+  0 0+210 gap 44 art (6 40 154 154) to 194 wash (0 6 520 204) left 6 caption (4 198 158 10)
+  1 254+210 gap 44 art (6 294 154 154) to 448 wash (0 260 520 204) left 6 caption (4 452 158 10)
+  2 508+342 gap 44 art (6 548 154 154) to 702 wash (0 514 520 336) left 6 caption (4 706 158 142)
+  3 894+210 gap 44 art (6 934 154 154) to 1088 wash (0 900 520 204) left 6 caption (4 1092 158 10)
+  4 1148+518 gap 44 art (6 1188 154 154) to 1342 wash (0 1154 520 512) left 6 caption (4 1346 158 318)
+  5 1710+210 gap 44 art (6 1750 154 154) to 1904 wash (0 1716 520 204) left 6 caption (4 1908 158 10)
+  6 1964+210 gap 44 art (6 2004 154 154) to 2158 wash (0 1970 520 204) left 6 caption (4 2162 158 10)
+  at 0 column (0 0 166 300) (0 0 520 300) covers 0-3 0-2 anchor 0 -34 seven -630 491 491 616.5
+  at 0.31 column (0 594 166 300.666666667) (0 594 520 300.666666667) covers 1-5 2-4 anchor 5 8.58 seven -35.42 491 594.58 616.5
+  at 1 column (0 1918 166 300) (0 1918 520 300) covers 4-7 5-7 anchor 43 -80 seven 1288 491 491 616.5
+groups 23 style 1 spacing 3: 357x2196 cover 154 231
+  0 0+226 gap 0 art (6 50 154 154) to 204 wash (0 0 520 232) left 6 caption (4 208 32.5 16)
+  1 232+226 gap 0 art (6 282 154 154) to 436 wash (0 232 520 232) left 6 caption (4 440 32.5 16)
+  2 464+408 gap 0 art (6 514 154 154) to 668 wash (0 464 520 414) left 6 caption (4 672 32.5 198)
+  3 878+226 gap 0 art (6 928 154 154) to 1082 wash (0 878 520 232) left 6 caption (4 1086 32.5 16)
+  4 1110+616 gap 0 art (6 1160 154 154) to 1314 wash (0 1110 520 622) left 6 caption (4 1318 32.5 406)
+  5 1732+226 gap 0 art (6 1782 154 154) to 1936 wash (0 1732 520 232) left 6 caption (4 1940 32.5 16)
+  6 1964+226 gap 0 art (6 2014 154 154) to 2168 wash (0 1964 520 232) left 6 caption (4 2172 32.5 16)
+  at 0 column (0 0 161.333333333 300) (0 0 520 300) covers 0-3 0-2 anchor 0 -44 seven -612 475 475 598.5
+  at 0.31 column (0 587.333333333 161.333333333 300.666666667) (0 587.333333333 520 300.666666667) covers 1-5 2-4 anchor 6 1.76 seven -24.24 475 587.76 598.5
+  at 1 column (0 1896 161.333333333 300) (0 1896 520 300) covers 4-7 5-7 anchor 42 16 seven 1284 475 475 598.5
+groups 24 style 2 spacing 0: 410x1216 cover 89 89
+  0 0+95 gap 0 art (10 3 89 89) to 92 wash (0 0 520 95) left 117.5 caption (0 0 0 0)
+  1 95+95 gap 0 art (10 98 89 89) to 187 wash (0 95 520 95) left 117.5 caption (0 0 0 0)
+  2 190+285 gap 0 art (10 193 89 89) to 282 wash (0 190 520 285) left 117.5 caption (4 286 101.5 187)
+  3 475+95 gap 0 art (10 478 89 89) to 567 wash (0 475 520 95) left 117.5 caption (0 0 0 0)
+  4 570+437 gap 0 art (10 573 89 89) to 662 wash (0 570 520 437) left 117.5 caption (4 666 101.5 339)
+  5 1007+114 gap 0 art (10 1010 89 89) to 1099 wash (0 1007 520 114) left 117.5 caption (4 1103 101.5 16)
+  6 1121+95 gap 0 art (10 1124 89 89) to 1213 wash (0 1121 520 95) left 117.5 caption (0 0 0 0)
+  at 0 column (0 0 109 300) (0 0 520 300) covers 0-5 0-3 anchor 0 -19 seven -285 144.5 144.5 271.5
+  at 0.31 column (0 283 109 301) (0 283 520 301) covers 0-5 2-5 anchor 6 17.96 seven -1.04 144.5 283.96 271.5
+  at 1 column (0 916 109 300) (0 916 520 300) covers 4-7 4-7 anchor 33 4 seven 631 144.5 144.5 271.5
+groups 25 style 2 spacing 1: 380.5x1562 cover 104 104
+  0 0+110 gap 22 art (6 3 104 104) to 107 wash (0 0 520 110) left 88 caption (0 0 0 0)
+  1 132+110 gap 22 art (6 135 104 104) to 239 wash (0 132 520 110) left 88 caption (0 0 0 0)
+  2 264+330 gap 22 art (6 267 104 104) to 371 wash (0 264 520 330) left 88 caption (4 375 72 217)
+  3 616+110 gap 22 art (6 619 104 104) to 723 wash (0 616 520 110) left 88 caption (0 0 0 0)
+  4 748+506 gap 22 art (6 751 104 104) to 855 wash (0 748 520 506) left 88 caption (4 859 72 393)
+  5 1276+132 gap 22 art (6 1279 104 104) to 1383 wash (0 1276 520 132) left 88 caption (4 1387 72 19)
+  6 1430+110 gap 22 art (6 1433 104 104) to 1537 wash (0 1430 520 110) left 88 caption (0 0 0 0)
+  at 0 column (0 0 111 300) (0 0 520 300) covers 0-3 0-3 anchor 0 -22 seven -374 235 235 360.5
+  at 0.31 column (0 391 111 301) (0 391 520 301) covers 0-5 2-4 anchor 7 17.22 seven 17.22 235 235 360.5
+  at 1 column (0 1262 111 300) (0 1262 520 300) covers 4-7 4-7 anchor 38 -36 seven 888 235 235 360.5
+groups 26 style 2 spacing 2: 300.5x1924 cover 98 196
+  0 0+104 gap 52 art (6 3 98 98) to 101 wash (0 0 520 104) left 8 caption (0 0 0 0)
+  1 156+104 gap 52 art (6 159 98 98) to 257 wash (0 156 520 104) left 8 caption (0 0 0 0)
+  2 312+390 gap 52 art (6 315 98 98) to 413 wash (0 312 520 390) left 8 caption (0 0 0 0)
+  3 754+104 gap 52 art (6 757 98 98) to 855 wash (0 754 520 104) left 8 caption (0 0 0 0)
+  4 910+598 gap 52 art (6 913 98 98) to 1011 wash (0 910 520 598) left 8 caption (0 0 0 0)
+  5 1560+156 gap 52 art (6 1563 98 98) to 1661 wash (0 1560 520 156) left 8 caption (0 0 0 0)
+  6 1768+104 gap 52 art (6 1771 98 98) to 1869 wash (0 1768 520 104) left 8 caption (0 0 0 0)
+  at 0 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 0 -26 seven -442 305 305 428.5
+  at 0.31 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 9 9.44 seven 61.44 305 305 428.5
+  at 1 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 39 12 seven 1182 305 305 428.5
+groups 27 style 2 spacing 3: 482.5x1224 cover 70 140
+  0 0+82 gap 0 art (48 9 70 70) to 79 wash (0 0 520 88) left 190 caption (0 0 0 0)
+  1 88+82 gap 0 art (48 97 70 70) to 167 wash (0 88 520 88) left 190 caption (0 0 0 0)
+  2 176+291 gap 0 art (48 185 70 70) to 255 wash (0 176 520 297) left 190 caption (4 259 158 206)
+  3 473+82 gap 0 art (48 482 70 70) to 552 wash (0 473 520 88) left 190 caption (0 0 0 0)
+  4 561+443 gap 0 art (48 570 70 70) to 640 wash (0 561 520 449) left 190 caption (4 644 158 358)
+  5 1010+120 gap 0 art (48 1019 70 70) to 1089 wash (0 1010 520 126) left 190 caption (4 1093 158 35)
+  6 1136+82 gap 0 art (48 1145 70 70) to 1215 wash (0 1136 520 88) left 190 caption (0 0 0 0)
+  at 0 column (0 0 166 300) (0 0 520 300) covers 0-5 0-3 anchor 0 -25 seven -277 136.5 0 263.5
+  at 0.31 column (0 286 166 300.5) (0 286 520 300.5) covers 0-5 2-5 anchor 7 9.44 seven 9.44 136.5 136.5 263.5
+  at 1 column (0 924 166 300) (0 924 520 300) covers 4-7 4-7 anchor 33 15 seven 647 136.5 136.5 263.5
+groups 28 style 3 spacing 0: 341x1342 cover 64 96
+  0 0+110 gap 0 art (6 6 64 64) to 70 wash (0 0 520 110) left 48.5 caption (4 74 32.5 34)
+  1 110+110 gap 0 art (6 116 64 64) to 180 wash (0 110 520 110) left 48.5 caption (4 184 32.5 34)
+  2 220+308 gap 0 art (6 226 64 64) to 290 wash (0 220 520 308) left 48.5 caption (4 294 32.5 232)
+  3 528+110 gap 0 art (6 534 64 64) to 598 wash (0 528 520 110) left 48.5 caption (4 602 32.5 34)
+  4 638+484 gap 0 art (6 644 64 64) to 708 wash (0 638 520 484) left 48.5 caption (4 712 32.5 408)
+  5 1122+110 gap 0 art (6 1128 64 64) to 1192 wash (0 1122 520 110) left 48.5 caption (4 1196 32.5 34)
+  6 1232+110 gap 0 art (6 1238 64 64) to 1302 wash (0 1232 520 110) left 48.5 caption (4 1306 32.5 34)
+  at 0 column (0 0 71.3333333333 300) (0 0 520 300) covers 0-4 0-3 anchor 0 0 seven -308 169 169 294.5
+  at 0.31 column (0 322.666666667 71.3333333333 300.666666667) (0 322.666666667 520 300.666666667) covers 0-5 2-4 anchor 7 15.02 seven 15.02 169 169 294.5
+  at 1 column (0 1042 71.3333333333 300) (0 1042 520 300) covers 4-7 4-7 anchor 34 8 seven 734 169 169 294.5
+groups 29 style 3 spacing 1: 410x1664 cover 64 96
+  0 0+104 gap 26 art (22.6666666667 6 64 64) to 70 wash (0 0 520 104) left 117.5 caption (4 74 101.5 28)
+  1 130+104 gap 26 art (22.6666666667 136 64 64) to 200 wash (0 130 520 104) left 117.5 caption (4 204 101.5 28)
+  2 260+364 gap 26 art (22.6666666667 266 64 64) to 330 wash (0 260 520 364) left 117.5 caption (4 334 101.5 288)
+  3 650+104 gap 26 art (22.6666666667 656 64 64) to 720 wash (0 650 520 104) left 117.5 caption (4 724 101.5 28)
+  4 780+572 gap 26 art (22.6666666667 786 64 64) to 850 wash (0 780 520 572) left 117.5 caption (4 854 101.5 496)
+  5 1378+130 gap 26 art (22.6666666667 1384 64 64) to 1448 wash (0 1378 520 130) left 117.5 caption (4 1452 101.5 54)
+  6 1534+104 gap 26 art (22.6666666667 1540 64 64) to 1604 wash (0 1534 520 104) left 117.5 caption (4 1608 101.5 28)
+  at 0 column (0 0 109.333333333 300) (0 0 520 300) covers 0-3 0-3 anchor 0 0 seven -364 227 227 350.5
+  at 0.31 column (0 422.666666667 109.333333333 300.666666667) (0 422.666666667 520 300.666666667) covers 0-5 2-4 anchor 9 6.84 seven 58.84 227 227 350.5
+  at 1 column (0 1364 109.333333333 300) (0 1364 520 300) covers 4-7 4-7 anchor 38 -14 seven 1000 227 227 350.5
+groups 30 style 3 spacing 2: 380.5x1900 cover 154 154
+  0 0+190 gap 38 art (6 6 154 154) to 160 wash (0 0 520 190) left 88 caption (4 164 72 24)
+  1 228+190 gap 38 art (6 234 154 154) to 388 wash (0 228 520 190) left 88 caption (4 392 72 24)
+  2 456+266 gap 38 art (6 462 154 154) to 616 wash (0 456 520 266) left 88 caption (4 620 72 100)
+  3 760+190 gap 38 art (6 766 154 154) to 920 wash (0 760 520 190) left 88 caption (4 924 72 24)
+  4 988+418 gap 38 art (6 994 154 154) to 1148 wash (0 988 520 418) left 88 caption (4 1152 72 252)
+  5 1444+190 gap 38 art (6 1450 154 154) to 1604 wash (0 1444 520 190) left 88 caption (4 1608 72 24)
+  6 1672+190 gap 38 art (6 1678 154 154) to 1832 wash (0 1672 520 190) left 88 caption (4 1836 72 24)
+  at 0 column (0 0 161 300) (0 0 520 300) covers 0-3 0-2 anchor 0 0 seven -532 391.5 391.5 518.5
+  at 0.31 column (0 496 161 300) (0 496 520 300) covers 0-5 2-4 anchor 5 2 seven -36 391.5 496 518.5
+  at 1 column (0 1600 161 300) (0 1600 520 300) covers 4-7 5-7 anchor 43 -72 seven 1068 391.5 391.5 518.5
+groups 31 style 3 spacing 3: 316.5x1866 cover 154 154
+  0 0+204 gap 0 art (6 12 154 154) to 166 wash (0 0 520 210) left 24 caption (0 0 0 0)
+  1 210+204 gap 0 art (6 222 154 154) to 376 wash (0 210 520 210) left 24 caption (0 0 0 0)
+  2 420+314 gap 0 art (6 432 154 154) to 586 wash (0 420 520 320) left 24 caption (0 0 0 0)
+  3 740+204 gap 0 art (6 752 154 154) to 906 wash (0 740 520 210) left 24 caption (0 0 0 0)
+  4 950+490 gap 0 art (6 962 154 154) to 1116 wash (0 950 520 496) left 24 caption (0 0 0 0)
+  5 1446+204 gap 0 art (6 1458 154 154) to 1612 wash (0 1446 520 210) left 24 caption (0 0 0 0)
+  6 1656+204 gap 0 art (6 1668 154 154) to 1822 wash (0 1656 520 210) left 24 caption (0 0 0 0)
+  at 0 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 0 -6 seven -514 375 375 500.5
+  at 0.31 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 5 15.46 seven -28.54 375 485.46 500.5
+  at 1 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 43 -96 seven 1052 375 375 500.5
+window 32 style 0 spacing 3: 466.5x10618 cover 154 308
+  13 3172+220 gap 0 art (6 3216 154 154) to 3370 wash (0 3172 520 226) left 174 caption (4 3374 158 16)
+  14 3398+220 gap 0 art (6 3442 154 154) to 3596 wash (0 3398 520 226) left 174 caption (4 3600 158 16)
+  15 3624+402 gap 0 art (6 3668 154 154) to 3822 wash (0 3624 520 408) left 174 caption (4 3826 158 198)
+  16 4032+220 gap 0 art (6 4076 154 154) to 4230 wash (0 4032 520 226) left 174 caption (4 4234 158 16)
+  17 4258+610 gap 0 art (6 4302 154 154) to 4456 wash (0 4258 520 616) left 174 caption (4 4460 158 406)
+  18 4874+220 gap 0 art (6 4918 154 154) to 5072 wash (0 4874 520 226) left 174 caption (4 5076 158 16)
+  19 5100+220 gap 0 art (6 5144 154 154) to 5298 wash (0 5100 520 226) left 174 caption (4 5302 158 16)
+  at 0 column (0 0 166 300) (0 0 520 300) covers 13-13 13-13 anchor 0 -38 seven -220 83 0 206.5
+  at 0.31 column (0 3198.5 166 300.5) (0 3198.5 520 300.5) covers 13-16 13-15 anchor 100 -11.42 seven 2978.58 83 83 206.5
+  at 1 column (0 10318 166 300) (0 10318 520 300) covers 23-23 23-23 anchor 290 10 seven 10098 83 83 206.5
+window 33 style 1 spacing 3: 341x7825 cover 97.5 195
+  13 2381+145 gap 0 art (6 2418 97.5 97.5) to 2515.5 wash (0 2381 520 151) left 6 caption (4 2519.5 32.5 4.5)
+  14 2532+145 gap 0 art (6 2569 97.5 97.5) to 2666.5 wash (0 2532 520 151) left 6 caption (4 2670.5 32.5 4.5)
+  15 2683+297 gap 0 art (6 2720 97.5 97.5) to 2817.5 wash (0 2683 520 303) left 6 caption (4 2821.5 32.5 156.5)
+  16 2986+145 gap 0 art (6 3023 97.5 97.5) to 3120.5 wash (0 2986 520 151) left 6 caption (4 3124.5 32.5 4.5)
+  17 3137+449 gap 0 art (6 3174 97.5 97.5) to 3271.5 wash (0 3137 520 455) left 6 caption (4 3275.5 32.5 308.5)
+  18 3592+145 gap 0 art (6 3629 97.5 97.5) to 3726.5 wash (0 3592 520 151) left 6 caption (4 3730.5 32.5 4.5)
+  19 3743+145 gap 0 art (6 3780 97.5 97.5) to 3877.5 wash (0 3743 520 151) left 6 caption (4 3881.5 32.5 4.5)
+  at 0 column (0 0 104.5 300) (0 0 520 300) covers 13-13 13-13 anchor 0 -31 seven -164 23.5 0 150.5
+  at 0.31 column (0 2332.5 104.5 300.5) (0 2332.5 520 300.5) covers 13-16 13-15 anchor 97 14.75 seven 2168.75 23.5 23.5 150.5
+  at 1 column (0 7525 104.5 300) (0 7525 520 300) covers 23-23 23-23 anchor 288 -29 seven 7361 23.5 23.5 150.5
+window 34 style 2 spacing 3: 410x8412 cover 104 156
+  13 2642+116 gap 0 art (6 2651.33333333 104 104) to 2755 wash (0 2642 520 122) left 117.5 caption (0 0 0 0)
+  14 2764+116 gap 0 art (6 2773.33333333 104 104) to 2877 wash (0 2764 520 122) left 117.5 caption (0 0 0 0)
+  15 2886+336 gap 0 art (6 2895.33333333 104 104) to 2999 wash (0 2886 520 342) left 117.5 caption (4 3003 101.5 217)
+  16 3228+116 gap 0 art (6 3237.33333333 104 104) to 3341 wash (0 3228 520 122) left 117.5 caption (0 0 0 0)
+  17 3350+512 gap 0 art (6 3359.33333333 104 104) to 3463 wash (0 3350 520 518) left 117.5 caption (4 3467 101.5 393)
+  18 3868+138 gap 0 art (6 3877.33333333 104 104) to 3981 wash (0 3868 520 144) left 117.5 caption (4 3985 101.5 19)
+  19 4012+116 gap 0 art (6 4021.33333333 104 104) to 4125 wash (0 4012 520 122) left 117.5 caption (0 0 0 0)
+  at 0 column (0 0 111.333333333 300) (0 0 520 300) covers 13-13 13-13 anchor 0 -28 seven -182 43 0 168.5
+  at 0.31 column (0 2514.66666667 111.333333333 300.666666667) (0 2514.66666667 520 300.666666667) covers 13-16 13-15 anchor 96 -33.28 seven 2332.72 43 43 168.5
+  at 1 column (0 8112 111.333333333 300) (0 8112 520 300) covers 23-23 23-23 anchor 288 4 seven 7930 43 43 168.5
+window 35 style 3 spacing 3: 396.5x9124 cover 97.5 146
+  13 2756+162 gap 0 art (6 2768 97.3333333333 97.3333333333) to 2865.5 wash (0 2756 520 168) left 104 caption (4 2869.5 72 46.5)
+  14 2924+162 gap 0 art (6 2936 97.3333333333 97.3333333333) to 3033.5 wash (0 2924 520 168) left 104 caption (4 3037.5 72 46.5)
+  15 3092+370 gap 0 art (6 3104 97.3333333333 97.3333333333) to 3201.5 wash (0 3092 520 376) left 104 caption (4 3205.5 72 254.5)
+  16 3468+162 gap 0 art (6 3480 97.3333333333 97.3333333333) to 3577.5 wash (0 3468 520 168) left 104 caption (4 3581.5 72 46.5)
+  17 3636+578 gap 0 art (6 3648 97.3333333333 97.3333333333) to 3745.5 wash (0 3636 520 584) left 104 caption (4 3749.5 72 462.5)
+  18 4220+162 gap 0 art (6 4232 97.3333333333 97.3333333333) to 4329.5 wash (0 4220 520 168) left 104 caption (4 4333.5 72 46.5)
+  19 4388+162 gap 0 art (6 4400 97.3333333333 97.3333333333) to 4497.5 wash (0 4388 520 168) left 104 caption (4 4501.5 72 46.5)
+  at 0 column (0 0 104.666666667 300) (0 0 520 300) covers 13-13 13-13 anchor 0 -6 seven -188 51 0 174.5
+  at 0.31 column (0 2735.33333333 104.666666667 300.666666667) (0 2735.33333333 520 300.666666667) covers 13-16 13-15 anchor 99 11.44 seven 2547.44 51 51 174.5
+  at 1 column (0 8824 104.666666667 300) (0 8824 520 300) covers 23-23 23-23 anchor 289 4 seven 8636 51 51 174.5
+flat 36 style 0 spacing 3: 300.5x836 cover 64 64
+  at 0 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 0 0 seven -133 0 0 119.5
+  at 0.31 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 8 14.16 seven 33.16 0 0 119.5
+  at 1 column (0 0 0 0) (0 0 0 0) covers 0-0 0-0 anchor 28 4 seven 403 0 0 119.5
+flat 37 style 2 spacing 1: 466.5x968 cover 60 60
+  at 0 column (0 0 166 300) (0 0 166 300) covers 0-0 0-0 anchor 0 0 seven -154 15 0 140.5
+  at 0.31 column (0 207 166 301) (0 207 166 301) covers 0-0 0-0 anchor 9 9.08 seven 53.08 15 15 140.5
+  at 1 column (0 668 166 300) (0 668 166 300) covers 0-0 0-0 anchor 30 8 seven 514 15 15 140.5

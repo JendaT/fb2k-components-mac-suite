@@ -79,6 +79,33 @@ TEST(two_batches) {
     CHECK_EQ(artists(q.pending()), "BC");
 }
 
+// A batch that was discarded or deleted meanwhile doesn't come back, and one that fails by itself lets the others go first
+TEST(what_a_failed_batch_returns) {
+    ScrobbleQueue q = abc();
+    std::vector<Track> batch = q.dequeue(2);
+    q.remove({batch[0].submissionId});
+    CHECK_EQ(q.inFlightCount(), 1);
+    q.requeue(batch);
+    CHECK_EQ(artists(q.pending()), "BC");
+
+    q.requeueLast(q.dequeue(1));
+    CHECK_EQ(artists(q.pending()), "CB");
+
+    batch = q.dequeue(1);
+    q.discardAll();
+    q.requeue(batch);
+    q.requeueLast(batch);
+    CHECK_EQ(q.pending().size() + q.inFlightCount(), 0);
+}
+
+TEST(what_is_saved) {
+    ScrobbleQueue q = abc();
+    const std::vector<Track> batch = q.dequeue(1);
+    CHECK_EQ(artists(q.toPersist()), "ABC");            // the one being sent first
+    q.markSubmitted(batch, at(kNow));
+    CHECK_EQ(artists(q.toPersist()), "BC");
+}
+
 // Two tracks with one id, which a file could hold, leave one by one
 TEST(shared_id) {
     ScrobbleQueue q;

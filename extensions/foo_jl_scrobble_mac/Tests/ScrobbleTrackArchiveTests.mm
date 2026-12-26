@@ -2,9 +2,10 @@
 //  ScrobbleTrackArchiveTests.mm
 //  foo_jl_scrobble_mac
 //
-//  The file with the plays that wait to be sent. fixtures/queue_1.4.1.plist
-//  was written by the code of release 1.4.1; it has to stay readable, and what
-//  is written has to stay the same for that release.
+//  The file with the plays that wait to be sent. fixtures/queue_1.4.1.plist and
+//  queue_1.5.0.plist, which adds when a play was queued, were written by the
+//  code of those releases. Both have to stay readable, and what is written is
+//  what 1.5.0 writes. What a track's values mean is tested in core/scrobble/tests.
 //
 
 #import <Foundation/Foundation.h>
@@ -12,8 +13,8 @@
 
 #include "common/tests/Check.h"
 
-static NSData *fixture() {
-    return [NSData dataWithContentsOfFile:@JL_FIXTURES "/queue_1.4.1.plist"];
+static NSData *fixture(NSString *release = @"1.5.0") {
+    return [NSData dataWithContentsOfFile:[NSString stringWithFormat:@"%@/queue_%@.plist", @JL_FIXTURES, release]];
 }
 
 static NSArray<ScrobbleTrack *> *tracksIn(NSData *data) {
@@ -31,9 +32,9 @@ static NSData *archived(NSArray<ScrobbleTrack *> *tracks) {
     return data;
 }
 
-TEST(reads_the_released_file) {
+TEST(reads_the_file_of_1_4_1) {
     @autoreleasepool {
-        NSArray<ScrobbleTrack *> *tracks = tracksIn(fixture());
+        NSArray<ScrobbleTrack *> *tracks = tracksIn(fixture(@"1.4.1"));
         CHECK_EQ(tracks.count, 3);
         if (tracks.count != 3) return;
 
@@ -65,6 +66,20 @@ TEST(reads_the_released_file) {
         CHECK_EQ(t.retryCount, 2);
         CHECK([t.lastError isEqualToString:@"Rate limit exceeded"]);
         CHECK([t.mbTrackId isEqualToString:@"0b1d-77"]);
+    }
+}
+
+TEST(reads_the_file_of_1_5_0) {
+    @autoreleasepool {
+        NSArray<ScrobbleTrack *> *before = tracksIn(fixture(@"1.4.1")), *tracks = tracksIn(fixture());
+        CHECK_EQ(tracks.count, 3);
+        const int64_t after[] = {0, 200, 60};               // seconds after the start; 0: not known
+        for (NSUInteger i = 0; i < tracks.count; ++i) {
+            CHECK_EQ(before[i].queuedTime, 0);
+            jl::scrobble::Track expected = before[i].coreTrack;
+            expected.queuedTime = after[i] ? expected.timestamp + after[i] : 0;
+            CHECK(tracks[i].coreTrack == expected);
+        }
     }
 }
 
@@ -104,10 +119,48 @@ TEST(writes_the_same_values_from_the_core) {
         for (ScrobbleTrack *t in tracksIn(data)) [tracks addObject:[ScrobbleTrack trackWithCoreTrack:t.coreTrack]];
         NSArray<NSDictionary *> *released = codedTracks(data);
         CHECK_EQ(released.count, 3);
-        CHECK_EQ(released.firstObject.count, 13);           // twelve values and the class
+        CHECK_EQ(released.firstObject.count, 14);           // thirteen values and the class
         CHECK([released.firstObject[@"artist"] isEqual:@"Vela Norn & Co"]);
         CHECK([released.firstObject[@"$class"] isEqual:@"ScrobbleTrack"]);
         CHECK([codedTracks(archived(tracks)) isEqual:released]);
+    }
+}
+
+TEST(scrobble_track) {
+    @autoreleasepool {
+        ScrobbleTrack *t = [[ScrobbleTrack alloc] initWithArtist:@"A" title:@"T" duration:180];
+        CHECK(t.isValid);
+        CHECK_EQ(t.submissionId.length, 36);
+        CHECK([t.displayDescription isEqualToString:@"A - T"]);
+        t.timestamp = 1751000000;
+        CHECK([t.deduplicationKey isEqualToString:@"A|T|1751000000"]);
+        t.timestamp = static_cast<int64_t>(time(nullptr)) + 3600;       // isValid reads the wall clock
+        CHECK(!t.isValid);
+        CHECK(![[ScrobbleTrack alloc] init].isValid);
+    }
+}
+
+TEST(every_field_reaches_the_core_and_back) {
+    @autoreleasepool {
+        jl::scrobble::Track track;
+        track.artist = "Ko\u017Eich";
+        track.title = "\U0001F3B5";
+        track.album = "";
+        track.trackNumber = -1;
+        track.musicBrainzId = "id";
+        track.duration = 222;
+        track.timestamp = 1751000000;
+        track.queuedTime = 1751000300;
+        track.submissionId = "X1";
+        track.status = jl::scrobble::Track::Status::Failed;
+        track.retryCount = 4;
+        CHECK([ScrobbleTrack trackWithCoreTrack:track].coreTrack == track);
+        track.album.reset();
+        track.albumArtist = "R\u016Fzn\u00ED";
+        track.lastError = "e";
+        CHECK([ScrobbleTrack trackWithCoreTrack:track].coreTrack == track);
+        CHECK([[ScrobbleTrack trackWithCoreTrack:track] copy] != nil);
+        CHECK([[[ScrobbleTrack trackWithCoreTrack:track] copy] coreTrack] == track);
     }
 }
 
@@ -118,6 +171,7 @@ TEST(round_trip_of_one_track) {
         t.trackNumber = 3;
         t.status = ScrobbleTrackStatusFailed;
         t.retryCount = 2;
+        t.queuedTime = 1751000300;
 
         NSError *error = nil;
         NSData *data = [NSKeyedArchiver archivedDataWithRootObject:t requiringSecureCoding:YES error:&error];
@@ -130,6 +184,7 @@ TEST(round_trip_of_one_track) {
         CHECK(r.status == ScrobbleTrackStatusFailed);
         CHECK_EQ(r.retryCount, 2);
         CHECK_EQ(r.timestamp, t.timestamp);
+        CHECK_EQ(r.queuedTime, 1751000300);
         CHECK([r.submissionId isEqualToString:t.submissionId]);
     }
 }

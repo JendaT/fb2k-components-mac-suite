@@ -88,11 +88,11 @@ bool rendersAlike(const IntakeSnapshot &a, const IntakeSnapshot &b) {
     return true;
 }
 
-void applyMountAliases(std::vector<IntakeRecord> &records, const MountAliases &aliases) {
+void applyMountAliases(std::vector<IntakeRecord> &records, const MountAliases &aliases, path::Style style) {
     std::string normalized;
     std::string aliased;
     for (IntakeRecord &r : records) {
-        if (normalizePath(r.rootPath, normalized) != PathStatus::Ok) {
+        if (normalizePath(r.rootPath, normalized, style) != PathStatus::Ok) {
             r.rootKey.clear();
             continue;
         }
@@ -101,7 +101,7 @@ void applyMountAliases(std::vector<IntakeRecord> &records, const MountAliases &a
 }
 
 UnreadableSidecars carryOverUnreadable(std::vector<IntakeRecord> &records, const std::vector<CliError> &errors,
-                                       const std::vector<IntakeRecord> &previous) {
+                                       const std::vector<IntakeRecord> &previous, path::Style style) {
     UnreadableSidecars out;
     std::unordered_set<std::string> present;
     for (const IntakeRecord &r : records) present.insert(r.id);
@@ -109,22 +109,22 @@ UnreadableSidecars carryOverUnreadable(std::vector<IntakeRecord> &records, const
     std::string directoryKey;
     std::string previousKey;
     for (const CliError &e : errors) {
-        if (e.code != "E_PARSE" || !e.hasPath || e.path.empty() || e.path[0] != '/') continue;
-        if (!sidecarEventDirectory(e.path, directory)) continue;
+        if (e.code != "E_PARSE" || !e.hasPath || !path::isAbsolute(e.path, style)) continue;
+        if (!sidecarEventDirectory(e.path, directory, style)) continue;
         if (std::find(out.directories.begin(), out.directories.end(), directory) == out.directories.end()) {
             out.directories.push_back(directory);
         }
-        const std::string_view name = pathFileName(e.path);
+        const std::string_view name = pathFileName(e.path, style);
         const bool wholeDirectory = name == ".intake.json";
         // ".intake.<id>.json": the id between the fixed parts.
         const std::string_view id =
             wholeDirectory ? std::string_view() : name.substr(8, name.size() - 8 - 5);
-        if (wholeDirectory && normalizePath(directory, directoryKey) != PathStatus::Ok) continue;
+        if (wholeDirectory && normalizePath(directory, directoryKey, style) != PathStatus::Ok) continue;
         for (const IntakeRecord &p : previous) {
             if (present.count(p.id)) continue;
             bool named = false;
             if (wholeDirectory) {
-                named = normalizePath(p.rootPath, previousKey) == PathStatus::Ok && previousKey == directoryKey;
+                named = normalizePath(p.rootPath, previousKey, style) == PathStatus::Ok && previousKey == directoryKey;
             } else if (p.id.size() == id.size()) {
                 named = std::equal(id.begin(), id.end(), p.id.begin(),
                                    [](char a, char b) { return asciiLower(a) == asciiLower(b); });
@@ -140,13 +140,13 @@ UnreadableSidecars carryOverUnreadable(std::vector<IntakeRecord> &records, const
 
 std::vector<IgnoredIncomeRoot> dropIncomeFolderRoots(std::vector<IntakeRecord> &records,
                                                      const std::vector<IncomeFolder> &income,
-                                                     const MountAliases &aliases) {
+                                                     const MountAliases &aliases, path::Style style) {
     std::vector<IgnoredIncomeRoot> dropped;
     if (income.empty() || records.empty()) return dropped;
     std::vector<std::pair<std::string, std::string>> keys;  // income key -> name
     std::string normalized;
     for (const IncomeFolder &f : income) {
-        if (normalizePath(f.path, normalized) != PathStatus::Ok) continue;
+        if (normalizePath(f.path, normalized, style) != PathStatus::Ok) continue;
         keys.emplace_back(aliases.rewritten(normalized), f.name.empty() ? f.path : f.name);
     }
     if (keys.empty()) return dropped;

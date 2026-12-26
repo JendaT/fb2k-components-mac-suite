@@ -29,9 +29,6 @@ mac_test() {
         -o "$TEST_BUILD_DIR/$program"
 }
 
-echo "==> Compiling unit tests (Models)..."
-mac_test model_facade_tests ModelFacadeTests.mm Core/ScrobbleTrack.mm
-
 echo "==> Compiling unit tests (Calendar)..."
 mac_test system_calendar_tests SystemCalendarTests.mm ../../../shared/mac/MacCalendar.mm
 
@@ -39,14 +36,15 @@ echo "==> Compiling unit tests (Track archive)..."
 mac_test track_archive_tests ScrobbleTrackArchiveTests.mm Core/ScrobbleTrack.mm
 
 echo "==> Compiling unit tests (Queue and its file)..."
-mac_test scrobble_cache_tests ScrobbleCacheTests.mm \
+mac_test queue_file_tests ScrobbleQueueFileTests.mm \
     Services/ScrobbleQueueFile.mm Core/ScrobbleTrack.mm
 
 echo "==> Compiling unit tests (Scenarios)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test scenario_tests ScenarioTests.mm \
-    Core/{ScrobbleTrack,ScrobbleNotifications}.mm LastFm/LastFmAuth.mm \
-    Services/{ScrobbleCache,ScrobbleQueueFile,ScrobbleService}.mm Integration/ScrobbleEvents.mm \
-    ../../../core/scrobble/fb2k/PlaybackCallbacks.cpp
+    Core/ScrobbleTrack.mm Services/ScrobbleQueueFile.mm ../../../core/scrobble/fb2k/PlaybackCallbacks.cpp
+
+echo "==> Compiling unit tests (Broken connections)..."
+mac_test broken_connection_tests BrokenConnectionTests.mm ../../../shared/mac/MacHttp.mm
 
 echo "==> Compiling unit tests (Widget view)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test widget_view_tests WidgetViewTests.mm \
@@ -58,17 +56,17 @@ TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test widget_controller_tests Widget
 
 echo "==> Compiling unit tests (Preferences page)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test preferences_page_tests PreferencesPageTests.mm \
-    UI/ScrobblePreferencesController.mm ../../../shared/mac/{MacPrompts,MacCalendar}.mm
+    UI/{ScrobblePreferencesController,ScrobbleConnectPrompt}.mm ../../../shared/mac/{MacPrompts,MacCalendar}.mm
 
 echo "==> Compiling unit tests (Colours)..."
 mac_test color_utils_tests ColorUtilsTests.mm
 
 echo "==> Running unit tests..."
-"$TEST_BUILD_DIR/model_facade_tests"
 "$TEST_BUILD_DIR/system_calendar_tests"
 "$TEST_BUILD_DIR/track_archive_tests"
-"$TEST_BUILD_DIR/scrobble_cache_tests"
+"$TEST_BUILD_DIR/queue_file_tests"
 "$TEST_BUILD_DIR/scenario_tests"
+"$TEST_BUILD_DIR/broken_connection_tests"
 "$TEST_BUILD_DIR/widget_view_tests"
 "$TEST_BUILD_DIR/widget_controller_tests"
 "$TEST_BUILD_DIR/preferences_page_tests"

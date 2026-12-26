@@ -50,6 +50,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <cstddef>
 #include <string>
@@ -172,6 +173,6 @@ struct StatusParseResult {
 // Parses the `data` member of a status envelope (Ok or Partial). Dropped
 // rows are logged through IntakeLog: one Info line each for the first 10,
 // then one summary line.
-StatusParseResult parseStatusRows(const Json &data);
+StatusParseResult parseStatusRows(const Json &data, path::Style style = path::Style::Posix);
 
 JL_COMPONENT_END

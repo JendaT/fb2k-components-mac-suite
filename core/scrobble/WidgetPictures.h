@@ -23,8 +23,8 @@ using WidgetPicturePtr = std::shared_ptr<const WidgetPicture>;
 
 class WidgetPictures {
 public:
-    /// Of the client that is made for them
-    static constexpr int kConnectionsPerHost = 4;
+    /// The client it wants, for itself alone
+    static HttpClientOptions httpOptions() { return {.userAgent = {}, .connectionsPerHost = 4, .cookies = true, .diskCache = true}; }
     static constexpr Millis kIdleTimeout{15000};
 
     /// On a worker thread. Nothing if the platform can't show it.

@@ -8,9 +8,8 @@
 #include "Bridge.h"
 
 using jl::plorg::NameBadge;
-
-static const CGFloat kBadgeSize = 13;
-static const CGFloat kBadgeGap = 4;
+using jl::plorg::tree_view::kBadgeGap;
+using jl::plorg::tree_view::kBadgeSize;
 
 static NSString *symbolOf(NameBadge::Icon icon) {
     switch (icon) {

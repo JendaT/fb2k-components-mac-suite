@@ -1,5 +1,7 @@
 #include "scrobble/PreferencesPage.h"
 
+#include "scrobble/ComponentNames.h"
+#include "scrobble/ServiceInfo.h"
 #include "scrobble/WidgetTypes.h"
 
 JL_COMPONENT_BEGIN(scrobble)
@@ -20,16 +22,17 @@ static double shownDuration(SettingsStore& store) {
 PreferencesPage preferencesPage() {
     using Kind = SettingRow::Kind;
     constexpr double kLeft = 20, kIndent = 16, kRow = 24, kGap = 16;
-    PreferencesPage page{.title = "Last.fm Scrobbler", .size = {450, 350}, .titleAt = {kLeft, 20}, .rows = {}, .right = kLeft, .pictureSide = 48, .queueHeight = 140,
-                         .columns = {{QueueColumn::What::Artist, "Artist", 120, 60},
+    PreferencesPage page{.title = JL_COMPONENT_TITLE, .size = {450, 350}, .height = 0, .titleAt = {kLeft, 20}, .rows = {}, .right = kLeft, .checkboxWidth = 170, .buttonWidth = 96, .pictureSide = 18, .serviceSpacing = 8, .queueHeight = 140,
+                         .columns = {{QueueColumn::What::Service, "Service", 80, 50},
+                                     {QueueColumn::What::Artist, "Artist", 120, 60},
                                      {QueueColumn::What::Title, "Title", 120, 60},
                                      {QueueColumn::What::Album, "Album", 100, 40},
                                      {QueueColumn::What::Date, "Date", 110, 80}}};
     double y = 50;
-    const auto add = [&](Kind kind, const char* id, const char* label, double height) -> SettingRow& {
+    const auto add = [&](Kind kind, std::string id, const char* label, double height) -> SettingRow& {
         SettingRow row;
         row.kind = kind;
-        row.id = id;
+        row.id = std::move(id);
         row.label = label;
         page.rows.push_back({std::move(row), {kind == Kind::Heading ? kLeft : kLeft + kIndent, y}});
         y += height;
@@ -41,9 +44,9 @@ PreferencesPage preferencesPage() {
         row.fallback = s.fallback ? 1 : 0;
     };
 
-    add(Kind::Heading, "", "Account", kRow);
-    add(Kind::Note, kAccountRow, "", 56);
-    add(Kind::Button, kAccountButtonRow, "", 32 + kGap);
+    add(Kind::Heading, "", "Services", kRow);
+    for (const ServiceInfo& info : kServices) add(Kind::Note, std::string(kServiceRow) + info.id, info.name, 26);
+    y += kGap;
 
     add(Kind::Heading, "", "Scrobbling Options", kRow);
     toggle(Settings::kScrobbling, "Enable scrobbling");
@@ -72,14 +75,11 @@ PreferencesPage preferencesPage() {
     colour.fallback = static_cast<double>(Settings::kBackgroundColor.fallback);
     colour.enabled = [](SettingsStore& s) { return !s.getBool(Settings::kGlassBackground.key, Settings::kGlassBackground.fallback); };
 
-    add(Kind::Heading, "", "Status", kRow);
-    add(Kind::Note, kQueueLineRow, "", kRow);
-    add(Kind::Note, kSessionLineRow, "", kRow + kGap);
-
     add(Kind::Heading, "", "Scrobble Queue", kRow);
     add(Kind::Note, kQueueListRow, "", page.queueHeight + 8);
     add(Kind::Button, kDeleteRow, "Delete Selected", 28 + kGap);
     add(Kind::Note, kFooterRow, "Scrobbles tracks after 50% or 4 minutes of playback.", kRow);
+    page.height = y;
     return page;
 }
 

@@ -34,7 +34,7 @@ NSString *IntakeNormalizedPath(NSString *path, intake::PathStatus *status) {
     intake::copyUTF8(path, raw);
     std::string buffer;
     std::string_view out;
-    const intake::PathStatus result = intake::normalizePath(raw, buffer, out);
+    const intake::PathStatus result = intake::normalizePath(raw, buffer, out, jl::path::Style::Posix);
     if (status) *status = result;
     if (result != intake::PathStatus::Ok) return nil;
     if (out.data() == raw.data() && out.size() == raw.size()) return [path copy];

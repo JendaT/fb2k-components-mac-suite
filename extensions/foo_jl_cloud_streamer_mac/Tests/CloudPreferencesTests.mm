@@ -13,6 +13,7 @@ JL_COMPONENT_BEGIN(cloud_streamer)
 CloudStreamer& cloud() { return world->cloud; }
 JL_COMPONENT_END
 extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView*, NSButton*) {}
+extern "C" __attribute__((visibility("hidden"))) NSButton* JLSuiteGuideButton(NSButton*) { return [[NSButton alloc] init]; }
 
 static std::vector<std::string> alerts;
 @implementation NSAlert (Tests)

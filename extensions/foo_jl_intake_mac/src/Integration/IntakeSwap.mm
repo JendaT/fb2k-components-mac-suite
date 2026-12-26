@@ -13,7 +13,7 @@
 
 #include "IntakeActivityHub.h"
 #include "IntakeMounts.h"
-#include "IntakeNativePath.h"
+#include "intake/fb2k/IntakeNativePath.h"
 
 #include "intake/IntakeLog.h"
 #include "../Core/IntakeSidecarFiles.h"

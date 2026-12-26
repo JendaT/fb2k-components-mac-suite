@@ -1,0 +1,1965 @@
+{
+ "wikidata Asura": {
+  "entities": {
+   "Q4811904": {
+    "type": "item",
+    "id": "Q4811904",
+    "claims": {
+     "P373": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": "Asura (band)",
+         "type": "string"
+        }
+       }
+      }
+     ],
+     "P434": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": "49a5f5b9-44f3-4db2-a9a8-db8773de4edc",
+         "type": "string"
+        }
+       }
+      }
+     ]
+    },
+    "sitelinks": {
+     "commonswiki": {
+      "site": "commonswiki",
+      "title": "Category:Asura (band)"
+     },
+     "huwiki": {
+      "site": "huwiki",
+      "title": "Asura (zenei projekt)"
+     },
+     "plwiki": {
+      "site": "plwiki",
+      "title": "Asura (zespół muzyczny)"
+     },
+     "rowiki": {
+      "site": "rowiki",
+      "title": "Asura (proiect muzical)"
+     }
+    }
+   }
+  },
+  "success": 1
+ },
+ "wikidata Murcof": {
+  "entities": {
+   "Q642930": {
+    "type": "item",
+    "id": "Q642930",
+    "claims": {
+     "P18": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": "Murcof.jpg",
+         "type": "string"
+        }
+       }
+      }
+     ],
+     "P373": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": "Murcof",
+         "type": "string"
+        }
+       }
+      }
+     ],
+     "P434": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": "e8d1f02e-7e77-4415-85b6-dc17e08debbf",
+         "type": "string"
+        }
+       }
+      },
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": "5891525a-55d5-4d61-a15c-d876bdb6c9d5",
+         "type": "string"
+        }
+       }
+      }
+     ]
+    },
+    "sitelinks": {
+     "arzwiki": {
+      "site": "arzwiki",
+      "title": "موركوف"
+     },
+     "commonswiki": {
+      "site": "commonswiki",
+      "title": "Category:Murcof"
+     },
+     "enwiki": {
+      "site": "enwiki",
+      "title": "Murcof"
+     },
+     "eswiki": {
+      "site": "eswiki",
+      "title": "Murcof"
+     },
+     "fiwiki": {
+      "site": "fiwiki",
+      "title": "Murcof"
+     },
+     "frwiki": {
+      "site": "frwiki",
+      "title": "Murcof"
+     },
+     "itwiki": {
+      "site": "itwiki",
+      "title": "Murcof"
+     },
+     "plwiki": {
+      "site": "plwiki",
+      "title": "Murcof"
+     },
+     "ptwiki": {
+      "site": "ptwiki",
+      "title": "Murcof"
+     },
+     "ruwiki": {
+      "site": "ruwiki",
+      "title": "Murcof"
+     }
+    }
+   }
+  },
+  "success": 1
+ },
+ "wikidata Aes Dana": {
+  "entities": {
+   "Q381814": {
+    "type": "item",
+    "id": "Q381814",
+    "claims": {
+     "P434": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": "ed5cd4a2-0eb1-4e3b-a9b5-73547a6447da",
+         "type": "string"
+        }
+       }
+      }
+     ]
+    },
+    "sitelinks": {
+     "dewiki": {
+      "site": "dewiki",
+      "title": "Aes Dana (Ambient)"
+     },
+     "huwiki": {
+      "site": "huwiki",
+      "title": "Aes Dana (zenei projekt)"
+     },
+     "nlwiki": {
+      "site": "nlwiki",
+      "title": "Aes Dana (band)"
+     },
+     "plwiki": {
+      "site": "plwiki",
+      "title": "AES Dana (muzyk)"
+     },
+     "rowiki": {
+      "site": "rowiki",
+      "title": "Aes Dana"
+     },
+     "ruwiki": {
+      "site": "ruwiki",
+      "title": "Aes Dana (музыкант)"
+     }
+    }
+   }
+  },
+  "success": 1
+ },
+ "wikidata Sync24": {
+  "entities": {
+   "Q94635178": {
+    "type": "item",
+    "id": "Q94635178",
+    "claims": {
+     "P434": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": "ad614ebb-c487-4695-93c8-7877455d58cf",
+         "type": "string"
+        }
+       }
+      }
+     ]
+    },
+    "sitelinks": {
+     "huwiki": {
+      "site": "huwiki",
+      "title": "Sync24"
+     }
+    }
+   }
+  },
+  "success": 1
+ },
+ "wikidata Solar Fields": {
+  "entities": {
+   "Q2658292": {
+    "type": "item",
+    "id": "Q2658292",
+    "claims": {
+     "P18": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": "Solar Fields.jpg",
+         "type": "string"
+        }
+       }
+      }
+     ],
+     "P434": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": "a2af1f31-c9eb-4fff-990c-c4f547a11b75",
+         "type": "string"
+        }
+       }
+      },
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "datavalue": {
+         "value": "41480ab2-e15b-414e-b945-20cfcae417d6",
+         "type": "string"
+        }
+       }
+      }
+     ]
+    },
+    "sitelinks": {
+     "arzwiki": {
+      "site": "arzwiki",
+      "title": "سولار فيلدس"
+     },
+     "enwiki": {
+      "site": "enwiki",
+      "title": "Solar Fields"
+     },
+     "eswiki": {
+      "site": "eswiki",
+      "title": "Solar Fields"
+     },
+     "fiwiki": {
+      "site": "fiwiki",
+      "title": "Solar Fields"
+     },
+     "frwiki": {
+      "site": "frwiki",
+      "title": "Solar Fields"
+     },
+     "huwiki": {
+      "site": "huwiki",
+      "title": "Solar Fields"
+     },
+     "itwiki": {
+      "site": "itwiki",
+      "title": "Solar Fields"
+     },
+     "plwiki": {
+      "site": "plwiki",
+      "title": "Solar Fields"
+     },
+     "rowiki": {
+      "site": "rowiki",
+      "title": "Solar Fields"
+     },
+     "ruwiki": {
+      "site": "ruwiki",
+      "title": "Solar Fields"
+     },
+     "svwiki": {
+      "site": "svwiki",
+      "title": "Solar Fields"
+     },
+     "ukwiki": {
+      "site": "ukwiki",
+      "title": "Solar Fields"
+     }
+    }
+   }
+  },
+  "success": 1
+ },
+ "commons Asura": {
+  "batchcomplete": true,
+  "query": {
+   "pages": [
+    {
+     "title": "File:Asura-2021-09-25-0006.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/94/Asura-2021-09-25-0006.jpg/500px-Asura-2021-09-25-0006.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/9/94/Asura-2021-09-25-0006.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0006.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0009.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c2/Asura-2021-09-25-0009.jpg/500px-Asura-2021-09-25-0009.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Asura-2021-09-25-0009.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0009.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0010.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a0/Asura-2021-09-25-0010.jpg/500px-Asura-2021-09-25-0010.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/a/a0/Asura-2021-09-25-0010.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0010.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0012.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4b/Asura-2021-09-25-0012.jpg/500px-Asura-2021-09-25-0012.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/4/4b/Asura-2021-09-25-0012.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0012.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0011.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3c/Asura-2021-09-25-0011.jpg/500px-Asura-2021-09-25-0011.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/3/3c/Asura-2021-09-25-0011.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0011.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0013.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/21/Asura-2021-09-25-0013.jpg/500px-Asura-2021-09-25-0013.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/2/21/Asura-2021-09-25-0013.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0013.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0017.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/68/Asura-2021-09-25-0017.jpg/500px-Asura-2021-09-25-0017.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/6/68/Asura-2021-09-25-0017.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0017.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0018.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9e/Asura-2021-09-25-0018.jpg/500px-Asura-2021-09-25-0018.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/9/9e/Asura-2021-09-25-0018.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0018.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0019.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7a/Asura-2021-09-25-0019.jpg/500px-Asura-2021-09-25-0019.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/7/7a/Asura-2021-09-25-0019.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0019.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0022.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/10/Asura-2021-09-25-0022.jpg/500px-Asura-2021-09-25-0022.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/1/10/Asura-2021-09-25-0022.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0022.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0025.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Asura-2021-09-25-0025.jpg/500px-Asura-2021-09-25-0025.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/3/36/Asura-2021-09-25-0025.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0025.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0029.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cf/Asura-2021-09-25-0029.jpg/500px-Asura-2021-09-25-0029.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/c/cf/Asura-2021-09-25-0029.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0029.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0031.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ee/Asura-2021-09-25-0031.jpg/500px-Asura-2021-09-25-0031.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/e/ee/Asura-2021-09-25-0031.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0031.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0033.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b0/Asura-2021-09-25-0033.jpg/500px-Asura-2021-09-25-0033.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/b/b0/Asura-2021-09-25-0033.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0033.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0036.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/23/Asura-2021-09-25-0036.jpg/500px-Asura-2021-09-25-0036.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/2/23/Asura-2021-09-25-0036.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0036.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0037.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/23/Asura-2021-09-25-0037.jpg/500px-Asura-2021-09-25-0037.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/2/23/Asura-2021-09-25-0037.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0037.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0041.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b2/Asura-2021-09-25-0041.jpg/500px-Asura-2021-09-25-0041.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/b/b2/Asura-2021-09-25-0041.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0041.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0043.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/Asura-2021-09-25-0043.jpg/500px-Asura-2021-09-25-0043.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/7/77/Asura-2021-09-25-0043.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0043.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0049.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ef/Asura-2021-09-25-0049.jpg/500px-Asura-2021-09-25-0049.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/e/ef/Asura-2021-09-25-0049.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0049.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Asura-2021-09-25-0048.jpg",
+     "imageinfo": [
+      {
+       "width": 4742,
+       "height": 3163,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/08/Asura-2021-09-25-0048.jpg/500px-Asura-2021-09-25-0048.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 334,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/0/08/Asura-2021-09-25-0048.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Asura-2021-09-25-0048.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Self-published work|Asura (band)"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Itokyl\" title=\"User:Itokyl\">Itokyl</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "commons Aphex Twin": {
+  "batchcomplete": true,
+  "query": {
+   "pages": [
+    {
+     "title": "File:Aphex Twin.jpg",
+     "imageinfo": [
+      {
+       "width": 640,
+       "height": 480,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/be/Aphex_Twin.jpg/500px-Aphex_Twin.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 375,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/b/be/Aphex_Twin.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Aphex_Twin.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Aphex Twin|Events in Turin|2005 events|Flickr images reviewed by FlickreviewR|Chris Cunningham"
+        },
+        "Artist": {
+         "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.flickr.com/people/27811717@N00\">clattimo</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 2.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/2.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Windowlicker spiral.png",
+     "imageinfo": [
+      {
+       "width": 941,
+       "height": 568,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9e/Windowlicker_spiral.png/500px-Windowlicker_spiral.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 302,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/9/9e/Windowlicker_spiral.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Windowlicker_spiral.png",
+       "mime": "image/png",
+       "extmetadata": {
+        "Categories": {
+         "value": "Aphex Twin|PD-user|Audio spectrograms"
+        },
+        "Artist": {
+         "value": "<a href=\"https://en.wikipedia.org/wiki/User:Dublet\" class=\"extiw\" title=\"wikipedia:User:Dublet\">Dublet</a> at <a href=\"https://en.wikipedia.org/wiki/\" class=\"extiw\" title=\"wikipedia:\">English Wikipedia</a>"
+        },
+        "LicenseShortName": {
+         "value": "Public domain"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Aphex Twin 2.jpg",
+     "imageinfo": [
+      {
+       "width": 640,
+       "height": 480,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/76/Aphex_Twin_2.jpg/500px-Aphex_Twin_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 375,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/7/76/Aphex_Twin_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Aphex_Twin_2.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Aphex Twin|Personality rights warning|Flickr images reviewed by trusted users|Musicians from the United Kingdom in 2007|Italy photographs taken on 2007-03-08|March 2007 in Turin"
+        },
+        "Artist": {
+         "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.flickr.com/people/27811717@N00\">clattimo</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 2.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/2.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Famouscornishpeople.jpg",
+     "imageinfo": [
+      {
+       "width": 295,
+       "height": 200,
+       "thumburl": "https://upload.wikimedia.org/wikipedia/commons/c/c3/Famouscornishpeople.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+       "thumbwidth": 500,
+       "thumbheight": 339,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/c/c3/Famouscornishpeople.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Famouscornishpeople.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Aphex Twin|Richard Trevithick|Retouched pictures|Humphry Davy|Edward Boscawen|John Couch Adams|Robert Fitzsimmons|People of Cornwall|Emily Hobhouse|Politics of Cornwall|PD-Art (PD-US)|Montages of ethnic groups|Uploaded with derivativeFX|PD-Art missing SDC copyright status|PD-US missing SDC copyright status"
+        },
+        "Artist": {
+         "value": "<ul><li><a href=\"//commons.wikimedia.org/wiki/File:Famouscornish.jpg\" title=\"File:Famouscornish.jpg\">Famouscornish.jpg</a>: <a href=\"https://en.wikipedia.org/wiki/User:M.V.E.i.\" class=\"extiw\" title=\"en:User:M.V.E.i.\">M.V.E.i.</a></li></ul>\n<p>Original uploader was <a href=\"https://en.wikipedia.org/wiki/User:MacRusgail\" class=\"extiw\" title=\"en:User:MacRusgail\">MacRusgail</a> at <a class=\"external text\" data-mw-original-href=\"http://en.wikipedia.org\" href=\"https://en.wikipedia.org\">en.wikipedia</a>\n</p>\n<ul><li>derivative work: <a href=\"//commons.wikimedia.org/w/index.php?title=User:Themodelcitizen&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Themodelcitizen (page does not exist)\">Themodelcitizen</a> (<a href=\"//commons.wikimedia.org/wiki/User_talk:Themodelcitizen\" title=\"User talk:Themodelcitizen\"><span class=\"signature-talk\">talk</span></a>)</li></ul>"
+        },
+        "LicenseShortName": {
+         "value": "Public domain"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Famouscornishpeople2.jpg",
+     "imageinfo": [
+      {
+       "width": 295,
+       "height": 200,
+       "thumburl": "https://upload.wikimedia.org/wikipedia/commons/7/7b/Famouscornishpeople2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+       "thumbwidth": 500,
+       "thumbheight": 339,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/7/7b/Famouscornishpeople2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Famouscornishpeople2.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Aphex Twin|Richard Trevithick|Retouched pictures|Humphry Davy|Edward Boscawen|John Couch Adams|Robert Fitzsimmons|People of Cornwall|Emily Hobhouse|Politics of Cornwall|PD-Art (PD-US)|Montages of ethnic groups|Uploaded with derivativeFX|PD-Art missing SDC copyright status|PD-US missing SDC copyright status"
+        },
+        "Artist": {
+         "value": "<ul><li><a href=\"//commons.wikimedia.org/wiki/File:Famouscornish.jpg\" title=\"File:Famouscornish.jpg\">Famouscornish.jpg</a>: <a href=\"https://en.wikipedia.org/wiki/User:M.V.E.i.\" class=\"extiw\" title=\"en:User:M.V.E.i.\">M.V.E.i.</a></li></ul>\n<p>Original uploader was <a href=\"https://en.wikipedia.org/wiki/User:MacRusgail\" class=\"extiw\" title=\"en:User:MacRusgail\">MacRusgail</a> at <a class=\"external text\" data-mw-original-href=\"http://en.wikipedia.org\" href=\"https://en.wikipedia.org\">en.wikipedia</a>\n</p>\n<ul><li>derivative work: <a href=\"//commons.wikimedia.org/w/index.php?title=User:Themodelcitizen&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Themodelcitizen (page does not exist)\">Themodelcitizen</a> (<a href=\"//commons.wikimedia.org/wiki/User_talk:Themodelcitizen\" title=\"User talk:Themodelcitizen\"><span class=\"signature-talk\">talk</span></a>)</li></ul>"
+        },
+        "LicenseShortName": {
+         "value": "Public domain"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Syro street art.jpg",
+     "imageinfo": [
+      {
+       "width": 3264,
+       "height": 2448,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Syro_street_art.jpg/500px-Syro_street_art.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 375,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/5/55/Syro_street_art.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Syro_street_art.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Taken with Nexus 5|Aphex Twin|Self-published work|Street art in New York City|Files with coordinates missing SDC location of creation"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Autopilot\" title=\"User:Autopilot\">Autopilot</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Aphex Twin- Syro (15742088107).jpg",
+     "imageinfo": [
+      {
+       "width": 5760,
+       "height": 3840,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/80/Aphex_Twin-_Syro_%2815742088107%29.jpg/500px-Aphex_Twin-_Syro_%2815742088107%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 333,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/8/80/Aphex_Twin-_Syro_%2815742088107%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Aphex_Twin-_Syro_(15742088107).jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Germany photographs taken on 2014-09-21|Aphex Twin|Flickr images reviewed by FlickreviewR|Files with coordinates missing SDC location of creation|Photographs by Tony Webster"
+        },
+        "Artist": {
+         "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.flickr.com/people/87296837@N00\">Tony Webster</a> from Portland, Oregon, United States"
+        },
+        "LicenseShortName": {
+         "value": "CC BY 2.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by/2.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Aphex twin coachella.jpg",
+     "imageinfo": [
+      {
+       "width": 2048,
+       "height": 1536,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f3/Aphex_twin_coachella.jpg/500px-Aphex_twin_coachella.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 375,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/f/f3/Aphex_twin_coachella.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Aphex_twin_coachella.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Electronic musicians|Aphex Twin|Flickr images reviewed by FlickreviewR|Coachella 2008"
+        },
+        "Artist": {
+         "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.flickr.com/photos/tacvbo/\">Octavio Ruiz Cervera</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 2.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/2.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Aphex Twin - minipops 67.jpg",
+     "imageinfo": [
+      {
+       "width": 300,
+       "height": 300,
+       "thumburl": "https://upload.wikimedia.org/wikipedia/commons/a/a2/Aphex_Twin_-_minipops_67.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+       "thumbwidth": 500,
+       "thumbheight": 500,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/a/a2/Aphex_Twin_-_minipops_67.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Aphex_Twin_-_minipops_67.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Text logos|Aphex Twin|PD ineligible|With trademark|PD textlogo|Single covers of the United Kingdom"
+        },
+        "Artist": {
+         "value": "Aphex Twin"
+        },
+        "LicenseShortName": {
+         "value": "Public domain"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Aphextwin26mixesforcash.jpg",
+     "imageinfo": [
+      {
+       "width": 500,
+       "height": 500,
+       "thumburl": "https://upload.wikimedia.org/wikipedia/commons/a/a1/Aphextwin26mixesforcash.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+       "thumbwidth": 500,
+       "thumbheight": 500,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/Aphextwin26mixesforcash.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Aphextwin26mixesforcash.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Text logos|Aphex Twin|Covers of music albums|PD textlogo"
+        },
+        "Artist": {
+         "value": "Aphex Twin"
+        },
+        "LicenseShortName": {
+         "value": "Public domain"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Field Day Victoria Park29 (35054619116).jpg",
+     "imageinfo": [
+      {
+       "width": 6000,
+       "height": 3376,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/86/Field_Day_Victoria_Park29_%2835054619116%29.jpg/500px-Field_Day_Victoria_Park29_%2835054619116%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 281,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/8/86/Field_Day_Victoria_Park29_%2835054619116%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Field_Day_Victoria_Park29_(35054619116).jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Aphex Twin|Flickr images reviewed by FlickreviewR|Field Day London festival 2017"
+        },
+        "Artist": {
+         "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.flickr.com/people/130535894@N08\">John Lubbock</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 2.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/2.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Aphextwin1.jpg",
+     "imageinfo": [
+      {
+       "width": 562,
+       "height": 540,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5c/Aphextwin1.jpg/500px-Aphextwin1.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 480,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/5/5c/Aphextwin1.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Aphextwin1.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Aphex Twin|Events in Houston|Self-published work|2016 concerts in the United States"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Blackphoenix94&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Blackphoenix94 (page does not exist)\">Blackphoenix94</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Aphex Twin, 2007.jpg",
+     "imageinfo": [
+      {
+       "width": 456,
+       "height": 370,
+       "thumburl": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Aphex_Twin%2C_2007.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+       "thumbwidth": 500,
+       "thumbheight": 406,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Aphex_Twin%2C_2007.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Aphex_Twin,_2007.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Aphex Twin|Flickr images reviewed by trusted users|Musicians from the United Kingdom in 2007|Italy photographs taken on 2007-03-08|March 2007 in Turin"
+        },
+        "Artist": {
+         "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.flickr.com/photos/lenore_/\">lenore*</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 2.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/2.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Syro list of equipment.jpg",
+     "imageinfo": [
+      {
+       "width": 600,
+       "height": 594,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/72/Syro_list_of_equipment.jpg/500px-Syro_list_of_equipment.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 495,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/7/72/Syro_list_of_equipment.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Syro_list_of_equipment.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Aphex Twin|PD ineligible|With trademark"
+        },
+        "Artist": {
+         "value": "Aphex Twin"
+        },
+        "LicenseShortName": {
+         "value": "Public domain"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:26 Mixes for Cash - Aphex Twin.jpg",
+     "imageinfo": [
+      {
+       "width": 600,
+       "height": 600,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c9/26_Mixes_for_Cash_-_Aphex_Twin.jpg/500px-26_Mixes_for_Cash_-_Aphex_Twin.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 500,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/c/c9/26_Mixes_for_Cash_-_Aphex_Twin.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:26_Mixes_for_Cash_-_Aphex_Twin.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Text logos|Aphex Twin|PD textlogo|Covers of music albums of the United Kingdom"
+        },
+        "Artist": {
+         "value": "Warp Records"
+        },
+        "LicenseShortName": {
+         "value": "Public domain"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Aphex Twin, 2008.jpg",
+     "imageinfo": [
+      {
+       "width": 2048,
+       "height": 1536,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/17/Aphex_Twin%2C_2008.jpg/500px-Aphex_Twin%2C_2008.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 375,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/1/17/Aphex_Twin%2C_2008.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Aphex_Twin,_2008.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Aphex Twin|Flickr images missing SDC source of file|Flickr images reviewed by FlickreviewR 2"
+        },
+        "Artist": {
+         "value": "Octavio Ruiz Cervera"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 2.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/2.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Windowlickerspiral.png",
+     "imageinfo": [
+      {
+       "width": 715,
+       "height": 559,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/38/Windowlickerspiral.png/500px-Windowlickerspiral.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 391,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/3/38/Windowlickerspiral.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Windowlickerspiral.png",
+       "mime": "image/png",
+       "extmetadata": {
+        "Categories": {
+         "value": "Aphex Twin|Self-published work|PD-self|Audio spectrograms"
+        },
+        "Artist": {
+         "value": "<a href=\"https://en.wikipedia.org/wiki/User:PyroGamer\" class=\"extiw\" title=\"w:User:PyroGamer\">PyroGamer</a> (<a href=\"https://en.wikipedia.org/wiki/User_talk:PyroGamer\" class=\"extiw\" title=\"w:User talk:PyroGamer\">talk</a>)"
+        },
+        "LicenseShortName": {
+         "value": "Public domain"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Sticker art Sydney - 2024 -z0115.jpg",
+     "imageinfo": [
+      {
+       "width": 3000,
+       "height": 4000,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d7/Sticker_art_Sydney_-_2024_-z0115.jpg/500px-Sticker_art_Sydney_-_2024_-z0115.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 667,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/d/d7/Sticker_art_Sydney_-_2024_-z0115.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Sticker_art_Sydney_-_2024_-z0115.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "CC-Zero|Aphex Twin|Self-published work|Files with coordinates missing SDC location of creation (34° S, 151° E)|Sticker art in Sydney"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/wiki/User:Xyxyzyz\" title=\"User:Xyxyzyz\">Xyxyzyz</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC0"
+        },
+        "LicenseUrl": {
+         "value": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Aphex Twin Live Perfume 02.jpg",
+     "imageinfo": [
+      {
+       "width": 1259,
+       "height": 848,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/87/Aphex_Twin_Live_Perfume_02.jpg/500px-Aphex_Twin_Live_Perfume_02.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 337,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/8/87/Aphex_Twin_Live_Perfume_02.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Aphex_Twin_Live_Perfume_02.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Aphex Twin|Items with VRTS permission confirmed|Files with PermissionTicket template but without P6305 SDC statement|Creative Commons Attribution-Share Alike 4.0 with different SDC copyright license|Musicians from the United Kingdom in 1997|Yamantaka Eye"
+        },
+        "Artist": {
+         "value": "kenji senno"
+        },
+        "LicenseShortName": {
+         "value": "CC BY-SA 4.0"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by-sa/4.0"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Aphex Twin Live Perfume 03.jpg",
+     "imageinfo": [
+      {
+       "width": 728,
+       "height": 1092,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cb/Aphex_Twin_Live_Perfume_03.jpg/500px-Aphex_Twin_Live_Perfume_03.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 750,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/c/cb/Aphex_Twin_Live_Perfume_03.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Aphex_Twin_Live_Perfume_03.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "CC-Zero|Aphex Twin|Self-published work"
+        },
+        "Artist": {
+         "value": "<a href=\"//commons.wikimedia.org/w/index.php?title=User:Nekogaku&amp;action=edit&amp;redlink=1\" class=\"new\" title=\"User:Nekogaku (page does not exist)\">Nekogaku</a>"
+        },
+        "LicenseShortName": {
+         "value": "CC0"
+        },
+        "LicenseUrl": {
+         "value": "http://creativecommons.org/publicdomain/zero/1.0/deed.en"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:Aphex Twin Come To Daddy Remixed.jpg",
+     "imageinfo": [
+      {
+       "width": 600,
+       "height": 596,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5d/Aphex_Twin_Come_To_Daddy_Remixed.jpg/500px-Aphex_Twin_Come_To_Daddy_Remixed.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 497,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/5/5d/Aphex_Twin_Come_To_Daddy_Remixed.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Aphex_Twin_Come_To_Daddy_Remixed.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Text logos|Aphex Twin|Helvetica|With trademark|PD textlogo|Orange advertisements (telecommunications)|The Designers Republic"
+        },
+        "Artist": {
+         "value": "The Designers Republic"
+        },
+        "LicenseShortName": {
+         "value": "Public domain"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "title": "File:AFX - Hangable Auto Bulb cover.jpg",
+     "imageinfo": [
+      {
+       "width": 1000,
+       "height": 1000,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e2/AFX_-_Hangable_Auto_Bulb_cover.jpg/500px-AFX_-_Hangable_Auto_Bulb_cover.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 500,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/e/e2/AFX_-_Hangable_Auto_Bulb_cover.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:AFX_-_Hangable_Auto_Bulb_cover.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Aphex Twin|PD shape|JPG images that should use vector graphics|Other images that should use vector graphics|Covers of music albums of the United Kingdom|PD-shape missing SDC copyright status|TOO-United Kingdom|Optimized files"
+        },
+        "Artist": {
+         "value": "<a href=\"https://en.wikipedia.org/wiki/Aphex_Twin\" class=\"extiw\" title=\"w:Aphex Twin\">Richard D. James</a> / <a href=\"https://en.wikipedia.org/wiki/Warp_Records\" class=\"extiw\" title=\"w:Warp Records\">Warp Records</a>"
+        },
+        "LicenseShortName": {
+         "value": "Public domain"
+        }
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "commons Murcof": {
+  "batchcomplete": true,
+  "query": {
+   "pages": [
+    {
+     "title": "File:Murcof.jpg",
+     "imageinfo": [
+      {
+       "width": 359,
+       "height": 302,
+       "thumburl": "https://upload.wikimedia.org/wikipedia/commons/5/5b/Murcof.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+       "thumbwidth": 500,
+       "thumbheight": 421,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/5/5b/Murcof.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Murcof.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "GFDL|Taken with Canon EOS 350D|License migration completed|Self-published work|Murcof"
+        },
+        "Artist": {
+         "value": "Thomas Fang (<a href=\"https://en.wikipedia.org/wiki/User:Mrfang\" class=\"extiw\" title=\"en:User:Mrfang\">Mrfang</a> at <a class=\"external text\" data-mw-original-href=\"http://en.wikipedia.org\" href=\"https://en.wikipedia.org\">en.wikipedia</a>)"
+        },
+        "LicenseShortName": {
+         "value": "CC BY 2.5"
+        },
+        "Attribution": {
+         "value": "<a href=\"https://en.wikipedia.org/wiki/User:Mrfang\" class=\"extiw\" title=\"en:User:Mrfang\">Mrfang</a> at <a class=\"external text\" data-mw-original-href=\"http://en.wikipedia.org\" href=\"https://en.wikipedia.org\">en.wikipedia</a>"
+        },
+        "LicenseUrl": {
+         "value": "https://creativecommons.org/licenses/by/2.5"
+        }
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "commons Solar Fields": {
+  "batchcomplete": true,
+  "query": {
+   "pages": [
+    {
+     "title": "File:Solar Fields.jpg",
+     "imageinfo": [
+      {
+       "width": 532,
+       "height": 800,
+       "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e4/Solar_Fields.jpg/500px-Solar_Fields.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+       "thumbwidth": 500,
+       "thumbheight": 752,
+       "url": "https://upload.wikimedia.org/wikipedia/commons/e/e4/Solar_Fields.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+       "descriptionurl": "https://commons.wikimedia.org/wiki/File:Solar_Fields.jpg",
+       "mime": "image/jpeg",
+       "extmetadata": {
+        "Categories": {
+         "value": "Taken with Kodak EasyShare CX6330|FAL|Black and white portrait photographs|Items with VRTS permission confirmed|Solar Fields"
+        },
+        "Artist": {
+         "value": "Magnus Birgersson"
+        },
+        "LicenseShortName": {
+         "value": "FAL"
+        },
+        "LicenseUrl": {
+         "value": "http://artlibre.org/licence/lal/en"
+        }
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "wikipedia Murcof en": {
+  "batchcomplete": true,
+  "query": {
+   "pages": [
+    {
+     "pageid": 2855930,
+     "ns": 0,
+     "title": "Murcof",
+     "extract": "Murcof is the performing and recording name of Mexican electronic musician Fernando Corona.\nCorona was born in 1970 in Tijuana, Mexico and raised in Ensenada. He was for a time a member of the Tijuana-based Nortec Collective of electronic musicians under the Terrestre project name. In 2000, he returned to Tijuana. Since 2006, Corona has been living in Barcelona, Spain.\n\n",
+     "pagelanguage": "en",
+     "fullurl": "https://en.wikipedia.org/wiki/Murcof",
+     "pageprops": {
+      "wikibase_item": "Q642930"
+     }
+    }
+   ]
+  }
+ },
+ "wikipedia Aes Dana en": {
+  "batchcomplete": true,
+  "query": {
+   "pages": [
+    {
+     "pageid": 4916045,
+     "ns": 0,
+     "title": "Aes Dana",
+     "extract": "Aes Dana may refer to:\n\náes dána (Old Irish) or aois-dàna (Scottish Gaelic), \"people of the arts\" until the late 17th century\nAes Dana (band), a French Celtic black metal band\nAosdána, an Irish organisation of people who have achieved distinction in the arts\nAES Dana, alias of Vincent Villuis, a French composer, sound designer, and DJ, the founder of the Ultimae Records label",
+     "pagelanguage": "en",
+     "fullurl": "https://en.wikipedia.org/wiki/Aes_Dana",
+     "pageprops": {
+      "disambiguation": "",
+      "wikibase_item": "Q4033484"
+     }
+    }
+   ]
+  }
+ },
+ "wikipedia Aes Dana de": {
+  "batchcomplete": true,
+  "query": {
+   "pages": [
+    {
+     "pageid": 6758189,
+     "ns": 0,
+     "title": "Aes Dana (Ambient)",
+     "extract": "Aes Dana ist der Künstlername von Vincent Villuis aus Lyon. Der Name kommt vom altirischen Begriff áes dána („Leute mit Fähigkeiten“).\n\n",
+     "pagelanguage": "de",
+     "fullurl": "https://de.wikipedia.org/wiki/Aes_Dana_(Ambient)",
+     "pageprops": {
+      "wikibase_item": "Q381814"
+     }
+    }
+   ]
+  }
+ },
+ "wikipedia Sync24 en": {
+  "batchcomplete": true,
+  "query": {
+   "redirects": [
+    {
+     "from": "Sync24",
+     "to": "DIN sync"
+    }
+   ],
+   "pages": [
+    {
+     "pageid": 2549655,
+     "ns": 0,
+     "title": "DIN sync",
+     "extract": "DIN sync, also called Sync24, is a synchronization interface for electronic musical instruments. It was introduced in 1980 by Roland Corporation and has been superseded by MIDI.",
+     "pagelanguage": "en",
+     "fullurl": "https://en.wikipedia.org/wiki/DIN_sync",
+     "pageprops": {
+      "wikibase_item": "Q1128575"
+     }
+    }
+   ]
+  }
+ },
+ "links Biosphere": {
+  "id": "a5ee1ebe-a645-45d2-8319-d101fe62e581",
+  "name": "Biosphere",
+  "aliases": [
+   {
+    "name": "Novelty Waves"
+   }
+  ],
+  "relations": [
+   {
+    "type": "allmusic",
+    "ended": false,
+    "url": {
+     "resource": "https://www.allmusic.com/artist/mn0000081248"
+    }
+   },
+   {
+    "type": "bandcamp",
+    "ended": false,
+    "url": {
+     "resource": "https://biosphere.bandcamp.com/"
+    }
+   },
+   {
+    "type": "BBC Music page",
+    "ended": true,
+    "url": {
+     "resource": "https://www.bbc.co.uk/music/artists/a5ee1ebe-a645-45d2-8319-d101fe62e581"
+    }
+   },
+   {
+    "type": "discogs",
+    "ended": false,
+    "url": {
+     "resource": "https://www.discogs.com/artist/3956"
+    }
+   },
+   {
+    "type": "free streaming",
+    "ended": false,
+    "url": {
+     "resource": "https://www.deezer.com/artist/8291"
+    }
+   },
+   {
+    "type": "IMDb",
+    "ended": false,
+    "url": {
+     "resource": "https://www.imdb.com/name/nm0421780/"
+    }
+   },
+   {
+    "type": "last.fm",
+    "ended": false,
+    "url": {
+     "resource": "https://www.last.fm/music/Geir+Jenssen"
+    }
+   },
+   {
+    "type": "myspace",
+    "ended": false,
+    "url": {
+     "resource": "https://myspace.com/biospheregeirjenssen"
+    }
+   },
+   {
+    "type": "official homepage",
+    "ended": false,
+    "url": {
+     "resource": "http://www.biosphere.no/"
+    }
+   },
+   {
+    "type": "other databases",
+    "ended": false,
+    "url": {
+     "resource": "http://id.loc.gov/authorities/names/no2005035541"
+    }
+   },
+   {
+    "type": "other databases",
+    "ended": false,
+    "url": {
+     "resource": "https://catalogue.bnf.fr/ark:/12148/cb13975535t"
+    }
+   },
+   {
+    "type": "other databases",
+    "ended": false,
+    "url": {
+     "resource": "https://d-nb.info/gnd/13490642X"
+    }
+   },
+   {
+    "type": "other databases",
+    "ended": false,
+    "url": {
+     "resource": "https://imvdb.com/n/biosphere"
+    }
+   },
+   {
+    "type": "other databases",
+    "ended": false,
+    "url": {
+     "resource": "https://rateyourmusic.com/artist/biosphere"
+    }
+   },
+   {
+    "type": "other databases",
+    "ended": false,
+    "url": {
+     "resource": "https://www.worldcat.org/identities/lccn-no2005035541/"
+    }
+   },
+   {
+    "type": "social network",
+    "ended": false,
+    "url": {
+     "resource": "https://www.facebook.com/pages/Biosphere/190160714355150"
+    }
+   },
+   {
+    "type": "songkick",
+    "ended": false,
+    "url": {
+     "resource": "https://www.songkick.com/artists/400114"
+    }
+   },
+   {
+    "type": "streaming",
+    "ended": false,
+    "url": {
+     "resource": "https://tidal.com/artist/21723"
+    }
+   },
+   {
+    "type": "VIAF",
+    "ended": false,
+    "url": {
+     "resource": "http://viaf.org/viaf/120126192"
+    }
+   },
+   {
+    "type": "wikidata",
+    "ended": false,
+    "url": {
+     "resource": "https://www.wikidata.org/wiki/Q616371"
+    }
+   },
+   {
+    "type": "youtube music",
+    "ended": false,
+    "url": {
+     "resource": "https://music.youtube.com/channel/UCOyKam6uHENlcV3I9eR_n6w"
+    }
+   }
+  ]
+ },
+ "links Asura": {
+  "id": "49a5f5b9-44f3-4db2-a9a8-db8773de4edc",
+  "name": "Asura",
+  "aliases": [],
+  "relations": [
+   {
+    "type": "bandcamp",
+    "ended": false,
+    "url": {
+     "resource": "https://asura-music.bandcamp.com/"
+    }
+   },
+   {
+    "type": "discogs",
+    "ended": false,
+    "url": {
+     "resource": "https://www.discogs.com/artist/27984"
+    }
+   },
+   {
+    "type": "free streaming",
+    "ended": false,
+    "url": {
+     "resource": "https://open.spotify.com/artist/5NsArmgpabPr7eR5zh4Ux8"
+    }
+   },
+   {
+    "type": "free streaming",
+    "ended": false,
+    "url": {
+     "resource": "https://www.deezer.com/artist/7929"
+    }
+   },
+   {
+    "type": "last.fm",
+    "ended": false,
+    "url": {
+     "resource": "https://www.last.fm/music/Asura"
+    }
+   },
+   {
+    "type": "myspace",
+    "ended": false,
+    "url": {
+     "resource": "https://myspace.com/asuramusic"
+    }
+   },
+   {
+    "type": "official homepage",
+    "ended": false,
+    "url": {
+     "resource": "http://www.asura-music.com/"
+    }
+   },
+   {
+    "type": "other databases",
+    "ended": false,
+    "url": {
+     "resource": "https://www.musik-sammler.de/artist/asura/"
+    }
+   },
+   {
+    "type": "social network",
+    "ended": false,
+    "url": {
+     "resource": "https://twitter.com/asuracfarewell"
+    }
+   },
+   {
+    "type": "wikidata",
+    "ended": false,
+    "url": {
+     "resource": "https://www.wikidata.org/wiki/Q4811904"
+    }
+   }
+  ]
+ },
+ "deezer Biosphere": {
+  "data": [
+   {
+    "id": 106555222,
+    "name": "Biosphere",
+    "link": "https://www.deezer.com/artist/106555222",
+    "picture_medium": "https://cdn-images.dzcdn.net/images/artist/0ce6ad311d0617d5a11dfcdf1b90bad7/250x250-000000-80-0-0.jpg",
+    "picture_big": "https://cdn-images.dzcdn.net/images/artist/0ce6ad311d0617d5a11dfcdf1b90bad7/500x500-000000-80-0-0.jpg",
+    "picture_xl": "https://cdn-images.dzcdn.net/images/artist/0ce6ad311d0617d5a11dfcdf1b90bad7/1000x1000-000000-80-0-0.jpg",
+    "nb_fan": 595
+   },
+   {
+    "id": 8291,
+    "name": "Biosphere",
+    "link": "https://www.deezer.com/artist/8291",
+    "picture_medium": "https://cdn-images.dzcdn.net/images/artist/b6e829a96c28039b486500ef86ae6bd2/250x250-000000-80-0-0.jpg",
+    "picture_big": "https://cdn-images.dzcdn.net/images/artist/b6e829a96c28039b486500ef86ae6bd2/500x500-000000-80-0-0.jpg",
+    "picture_xl": "https://cdn-images.dzcdn.net/images/artist/b6e829a96c28039b486500ef86ae6bd2/1000x1000-000000-80-0-0.jpg",
+    "nb_fan": 10928
+   },
+   {
+    "id": 14309003,
+    "name": "Biosphere",
+    "link": "https://www.deezer.com/artist/14309003",
+    "picture_medium": "https://cdn-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/250x250-000000-80-0-0.jpg",
+    "picture_big": "https://cdn-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/500x500-000000-80-0-0.jpg",
+    "picture_xl": "https://cdn-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/1000x1000-000000-80-0-0.jpg",
+    "nb_fan": 901
+   },
+   {
+    "id": 275552251,
+    "name": "Biosphere",
+    "link": "https://www.deezer.com/artist/275552251",
+    "picture_medium": "https://cdn-images.dzcdn.net/images/artist/4c219bafe00dbe924f736887cf24419a/250x250-000000-80-0-0.jpg",
+    "picture_big": "https://cdn-images.dzcdn.net/images/artist/4c219bafe00dbe924f736887cf24419a/500x500-000000-80-0-0.jpg",
+    "picture_xl": "https://cdn-images.dzcdn.net/images/artist/4c219bafe00dbe924f736887cf24419a/1000x1000-000000-80-0-0.jpg",
+    "nb_fan": 2
+   },
+   {
+    "id": 413372,
+    "name": "William Basinski",
+    "link": "https://www.deezer.com/artist/413372",
+    "picture_medium": "https://cdn-images.dzcdn.net/images/artist/45d7234b870e9a49f29d0991250718bc/250x250-000000-80-0-0.jpg",
+    "picture_big": "https://cdn-images.dzcdn.net/images/artist/45d7234b870e9a49f29d0991250718bc/500x500-000000-80-0-0.jpg",
+    "picture_xl": "https://cdn-images.dzcdn.net/images/artist/45d7234b870e9a49f29d0991250718bc/1000x1000-000000-80-0-0.jpg",
+    "nb_fan": 8169
+   }
+  ]
+ },
+ "deezer 8291": {
+  "id": 8291,
+  "name": "Biosphere",
+  "link": "https://www.deezer.com/artist/8291",
+  "picture_medium": "https://cdn-images.dzcdn.net/images/artist/b6e829a96c28039b486500ef86ae6bd2/250x250-000000-80-0-0.jpg",
+  "picture_big": "https://cdn-images.dzcdn.net/images/artist/b6e829a96c28039b486500ef86ae6bd2/500x500-000000-80-0-0.jpg",
+  "picture_xl": "https://cdn-images.dzcdn.net/images/artist/b6e829a96c28039b486500ef86ae6bd2/1000x1000-000000-80-0-0.jpg",
+  "nb_fan": 10928
+ }
+}

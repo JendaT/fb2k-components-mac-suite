@@ -81,7 +81,6 @@ typedef NS_ENUM(NSInteger, TreeModelChangeType) {
 // Persistence
 - (void)loadFromConfig;
 - (void)saveToConfig;
-- (NSString *)toYaml;  // Export tree as YAML
 
 @end
 

@@ -8,7 +8,6 @@
 //  reads only. The table by itself is in the IntakeMountAliases tests of core.
 //
 // TEST_DEPS: src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>
@@ -64,7 +63,7 @@ static IntakeRecord record(const std::string &id, const std::string &rootPath, I
     IntakeRecord r;
     r.id = id;
     r.rootPath = rootPath;
-    normalizePath(rootPath, r.rootKey);
+    normalizePath(rootPath, r.rootKey, jl::path::Style::Posix);
     r.status = status;
     return r;
 }

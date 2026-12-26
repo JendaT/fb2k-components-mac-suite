@@ -2,7 +2,7 @@
 //  IntakeCliChoiceTests.mm
 //  foo_jl_intake_mac
 //
-//  Which CLI runs (Core/IntakeCliChoice.h): the cli_path preference wins
+//  Which CLI runs (Core/IntakeCliMac.h): the cli_path preference wins
 //  whatever the opt-in says; with none, the bundled CLI only with the opt-in
 //  on and when it can run; the reason when none runs. The execute bit an
 //  installer dropped is put back, once, with one console line, and only when
@@ -12,11 +12,11 @@
 //  Hermetic: the "bundle" is a fresh temp directory, removed at the end;
 //  nothing in it is ever run.
 //
-// TEST_DEPS: src/Core/IntakePathChecks.mm
+// TEST_DEPS: src/Core/IntakeCliMac.mm src/Core/IntakePathChecks.mm
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeCliChoice.h"
+#include "../src/Core/IntakeCliMac.h"
 #include "intake/IntakeLog.h"
 #include "../src/Core/IntakeProcess.h"
 #include "TestHarness.h"

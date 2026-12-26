@@ -60,9 +60,9 @@ typeset -A COMPONENT_MAP=(
     ["playback-controls"]="foo_jl_playback_controls_ext"
     ["bpm"]="foo_jl_bpm_mac"
     ["jl_bpm"]="foo_jl_bpm_mac"
-    ["intake"]="foo_jl_intake_mac"
     ["remote"]="foo_jl_remote_mac"
     ["jl_remote"]="foo_jl_remote_mac"
+    ["intake"]="foo_jl_intake_mac"
 )
 
 # Version constant mapping in shared/version.h
@@ -102,9 +102,9 @@ typeset -A VERSION_MAP=(
     ["playback-controls"]="PLAYBACK_CONTROLS_VERSION"
     ["bpm"]="BPM_VERSION"
     ["jl_bpm"]="BPM_VERSION"
-    ["intake"]="INTAKE_VERSION"
     ["remote"]="REMOTE_VERSION"
     ["jl_remote"]="REMOTE_VERSION"
+    ["intake"]="INTAKE_VERSION"
 )
 
 # Display names for release titles
@@ -144,9 +144,9 @@ typeset -A DISPLAY_NAME_MAP=(
     ["playback-controls"]="Playback Controls"
     ["bpm"]="BPM Analyzer"
     ["jl_bpm"]="BPM Analyzer"
-    ["intake"]="Intake"
     ["remote"]="LAN Remote"
     ["jl_remote"]="LAN Remote"
+    ["intake"]="Intake"
 )
 
 show_help() {
@@ -168,8 +168,8 @@ show_help() {
     echo "  shell         - JL Shell (experimental; never marked Latest)"
     echo "  playback-controls - Playback Controls (transport, volume and track info)"
     echo "  bpm           - BPM Analyzer (tempo analysis and BPM tagging)"
-    echo "  intake        - Intake (music intake status, with its command-line tool)"
     echo "  remote        - LAN Remote (phone web remote)"
+    echo "  intake        - Intake (music intake status, with its command-line tool)"
     echo ""
     echo "Options:"
     echo "  --draft       Create as draft release (not published)"

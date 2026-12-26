@@ -126,8 +126,8 @@ private:
 
 class FieldDirtySet {
 public:
-    // A normalized match key, as built with `aliases` (null: no aliases).
-    void addKey(const std::shared_ptr<const MountAliases> &aliases, std::string_view key);
+    // A normalized match key, as built with the aliases and in the style of `view`.
+    void addKey(const IntakeView &view, std::string_view key);
     // Every root key of `view`, in its alias group.
     void addAllKeys(const IntakeView &view);
     // `root` was the root of volume `uuid` at some point in this window.
@@ -145,13 +145,14 @@ public:
 private:
     struct Group {
         std::shared_ptr<const MountAliases> aliases;
+        path::Style style;
         PathMap<char> keys;
     };
     struct NotedVolume {
         std::string uuid;
         std::vector<std::string> roots;
     };
-    Group &groupFor(const std::shared_ptr<const MountAliases> &aliases);
+    Group &groupFor(const IntakeView &view);
     bool keyMatches(std::string_view nativePath, FieldScratch &scratch) const;
 
     std::vector<Group> groups_;

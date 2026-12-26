@@ -90,7 +90,8 @@ public:
     void leave();                                   // then draw again
     bool hover(Point at);                           // whether to draw again
     /// Only the buttons and items go by the point. Pills and arrows go by the last hover().
-    std::optional<WidgetAction> press(Point at) const;
+    /// `asSecondary`: with the key held that makes a click a right-click, which only the slideshow's button heeds.
+    std::optional<WidgetAction> press(Point at, bool asSecondary = false) const;
     WidgetAction secondaryPress(Point at) const;
     enum class Wheel { Taken, Redraw, PassOn };
     Wheel wheel(Point at, const WheelInput& by);

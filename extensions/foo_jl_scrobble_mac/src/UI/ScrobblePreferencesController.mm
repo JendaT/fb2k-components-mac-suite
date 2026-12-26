@@ -8,6 +8,7 @@
 
 #import "ScrobblePreferencesController.h"
 #import "ScrobbleColorUtils.h"
+#import "ScrobbleConnectPrompt.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
 
@@ -17,24 +18,34 @@
 using namespace jl::scrobble;
 using Kind = jl::SettingRow::Kind;
 
+/// Top to bottom, so that it opens scrolled to its top
+@interface ScrobblePreferencesPageView : NSView
+@end
+
+@implementation ScrobblePreferencesPageView
+- (BOOL)isFlipped { return YES; }
+@end
+
+/// One service: its checkbox, button, picture and status
+@interface ScrobbleServiceRow : NSObject
+@property (nonatomic, strong) NSButton *checkbox;
+@property (nonatomic, strong) NSButton *button;
+@property (nonatomic, strong) NSImageView *picture;
+@property (nonatomic, strong) NSTextField *status;
+@end
+
+@implementation ScrobbleServiceRow
+@end
+
 @interface ScrobblePreferencesController () <NSTableViewDataSource, NSTableViewDelegate>
 @end
 
 @implementation ScrobblePreferencesController {
     std::unique_ptr<PreferencesModel> _model;
 
-    // Authentication UI
-    NSImageView *_profileImageView;
-    NSTextField *_authStatusLabel;
-    NSTextField *_usernameLabel;
-    NSButton *_authButton;
-    NSProgressIndicator *_authSpinner;
-
+    NSMutableArray<ScrobbleServiceRow *> *_serviceRows;         // by their number
+    std::vector<jl::SharedBytes> _pictureFiles;                 // that the pictures were made from
     NSMutableDictionary<NSString *, NSControl *> *_controls;    // of the settings, by their keys
-
-    // Status labels
-    NSTextField *_queueStatusLabel;
-    NSTextField *_sessionStatsLabel;
 
     // Cache table
     NSTableView *_cacheTableView;
@@ -48,8 +59,9 @@ using Kind = jl::SettingRow::Kind;
 - (void)loadView {
     [self makeModel];
     const PreferencesPage &page = _model->page();
-    NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, page.size.w, page.size.h)];
+    NSView *container = [[ScrobblePreferencesPageView alloc] initWithFrame:NSMakeRect(0, 0, page.size.w, page.size.h)];
     _controls = [NSMutableDictionary dictionary];
+    _serviceRows = [NSMutableArray array];
 
     // Title (non-bold, matches foobar2000 style)
     NSTextField *title = JLCreatePreferencesTitle(jl::ns(page.title));
@@ -60,23 +72,43 @@ using Kind = jl::SettingRow::Kind;
         if (placed.row.id == kQueueListRow) [self addQueueListAt:placed.at to:container];
         else [self place:[self viewForRow:placed.row] at:placed.at in:container];
     }
-    self.view = container;
+    self.view = [self scrollViewWith:container];
+}
+
+/// The page scrolls when the preferences window is shorter than it
+- (NSScrollView *)scrollViewWith:(NSView *)container {
+    const PreferencesPage &page = _model->page();
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, page.size.w, page.size.h)];
+    scroll.hasVerticalScroller = YES;
+    scroll.autohidesScrollers = YES;
+    scroll.borderType = NSNoBorder;
+    scroll.drawsBackground = NO;
+    scroll.documentView = container;
+    container.translatesAutoresizingMaskIntoConstraints = NO;
+    NSLayoutConstraint *width = [container.widthAnchor constraintEqualToAnchor:scroll.contentView.widthAnchor];
+    width.priority = NSLayoutPriorityRequired - 1;
+    [NSLayoutConstraint activateConstraints:@[
+        [container.topAnchor constraintEqualToAnchor:scroll.contentView.topAnchor],
+        [container.leadingAnchor constraintEqualToAnchor:scroll.contentView.leadingAnchor],
+        [container.heightAnchor constraintEqualToConstant:page.height],
+        width,
+    ]];
+    return scroll;
 }
 
 - (void)makeModel {
     __weak typeof(self) weakSelf = self;
     PreferencesModel::Host host;
-    host.accountChanged = [weakSelf] { [weakSelf updateAuthUI]; };
-    host.linesChanged = [weakSelf] { [weakSelf updateStatusLabels]; };
+    host.servicesChanged = [weakSelf] { [weakSelf updateServiceRows]; };
     host.queueChanged = [weakSelf] { [weakSelf reloadCacheTable]; };
+    host.askConnect = ScrobbleAskConnect();
     _model = std::make_unique<PreferencesModel>(scrobbler(), jl::makeCalendar({.date = jl::DateStyle::Short, .time = jl::DateStyle::Short}),
                                                 jl::makePrompts({.place = jl::PromptOptions::Place::Modal}), std::move(host));
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    [self updateAuthUI];
-    [self updateStatusLabels];
+    [self updateServiceRows];
     [self reloadCacheTable];
 }
 
@@ -96,23 +128,13 @@ using Kind = jl::SettingRow::Kind;
     NSString *label = jl::ns(row.label);
     if (row.kind == Kind::Heading) return JLCreateSectionHeader(label);
     if (row.kind == Kind::Toggle || row.kind == Kind::Choice || row.kind == Kind::Colour) return [self viewForSetting:row];
-    if (row.id == kAccountRow) return [self accountView];
-    if (row.id == kAccountButtonRow) {
-        _authButton = [NSButton buttonWithTitle:jl::ns(_model->account().button) target:self action:@selector(authButtonClicked:)];
-        return _authButton;
-    }
+    if (row.id.starts_with(kServiceRow)) return [self viewForService:label];
     if (row.id == kDeleteRow) {
         _deleteButton = [NSButton buttonWithTitle:label target:self action:@selector(deleteSelectedTracks:)];
         _deleteButton.font = [NSFont systemFontOfSize:11];
         return _deleteButton;
     }
-    if (row.id == kFooterRow) return JLCreateHelperText(label);
-
-    NSTextField *line = JLCreateLabel(label);
-    line.textColor = [NSColor secondaryLabelColor];
-    if (row.id == kQueueLineRow) _queueStatusLabel = line;
-    else _sessionStatsLabel = line;
-    return line;
+    return JLCreateHelperText(label);
 }
 
 - (NSView *)viewForSetting:(const jl::SettingRow &)row {
@@ -170,81 +192,70 @@ using Kind = jl::SettingRow::Kind;
     [_controls enumerateKeysAndObjectsUsingBlock:^(NSString *one, NSControl *control, BOOL *) { control.enabled = self->_model->isEnabled(jl::str(one)); }];
 }
 
-#pragma mark - Authentication
+#pragma mark - Services
 
-- (NSView *)accountView {
-    NSStackView *profileRow = [[NSStackView alloc] init];
-    profileRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    profileRow.spacing = 12;
-    profileRow.alignment = NSLayoutAttributeCenterY;
+- (NSView *)viewForService:(NSString *)name {
+    const PreferencesPage &page = _model->page();
+    const NSInteger number = (NSInteger)_serviceRows.count;
+    ScrobbleServiceRow *row = [[ScrobbleServiceRow alloc] init];
+    [_serviceRows addObject:row];
 
-    // Profile image (rounded)
-    const double side = _model->page().pictureSide;
-    _profileImageView = [[NSImageView alloc] init];
-    _profileImageView.translatesAutoresizingMaskIntoConstraints = NO;
-    _profileImageView.imageScaling = NSImageScaleProportionallyUpOrDown;
-    _profileImageView.wantsLayer = YES;
-    _profileImageView.layer.cornerRadius = side / 2;
-    _profileImageView.layer.masksToBounds = YES;
-    _profileImageView.layer.borderWidth = 1;
-    _profileImageView.layer.borderColor = [[NSColor separatorColor] CGColor];
+    row.checkbox = [NSButton checkboxWithTitle:name target:self action:@selector(serviceToggled:)];
+    row.checkbox.tag = number;
+
+    row.button = [NSButton buttonWithTitle:@"" target:self action:@selector(serviceButtonClicked:)];
+    row.button.controlSize = NSControlSizeSmall;
+    row.button.font = [NSFont systemFontOfSize:11];
+    row.button.tag = number;
+
+    row.picture = [[NSImageView alloc] init];
+    row.picture.imageScaling = NSImageScaleProportionallyUpOrDown;
+    row.picture.wantsLayer = YES;
+    row.picture.layer.cornerRadius = page.pictureSide / 2;
+    row.picture.layer.masksToBounds = YES;
+
+    row.status = JLCreateLabel(@"");
+    row.status.textColor = [NSColor secondaryLabelColor];
+    row.status.lineBreakMode = NSLineBreakByTruncatingTail;
+    [row.status setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                         forOrientation:NSLayoutConstraintOrientationHorizontal];
+
     [NSLayoutConstraint activateConstraints:@[
-        [_profileImageView.widthAnchor constraintEqualToConstant:side],
-        [_profileImageView.heightAnchor constraintEqualToConstant:side]
+        [row.checkbox.widthAnchor constraintEqualToConstant:page.checkboxWidth],
+        [row.button.widthAnchor constraintEqualToConstant:page.buttonWidth],
+        [row.picture.widthAnchor constraintEqualToConstant:page.pictureSide],
+        [row.picture.heightAnchor constraintEqualToConstant:page.pictureSide],
     ]];
-    [profileRow addArrangedSubview:_profileImageView];
-
-    // Vertical stack for username and status
-    NSStackView *infoStack = [[NSStackView alloc] init];
-    infoStack.orientation = NSUserInterfaceLayoutOrientationVertical;
-    infoStack.spacing = 2;
-    infoStack.alignment = NSLayoutAttributeLeading;
-
-    _usernameLabel = [NSTextField labelWithString:@""];
-    _usernameLabel.font = [NSFont boldSystemFontOfSize:13];
-    _usernameLabel.textColor = [NSColor labelColor];
-    [infoStack addArrangedSubview:_usernameLabel];
-
-    _authStatusLabel = [NSTextField labelWithString:@""];
-    _authStatusLabel.font = [NSFont systemFontOfSize:11];
-    _authStatusLabel.textColor = [NSColor secondaryLabelColor];
-    [infoStack addArrangedSubview:_authStatusLabel];
-
-    [profileRow addArrangedSubview:infoStack];
-
-    _authSpinner = [[NSProgressIndicator alloc] init];
-    _authSpinner.style = NSProgressIndicatorStyleSpinning;
-    _authSpinner.controlSize = NSControlSizeSmall;
-    [_authSpinner setHidden:YES];
-    [profileRow addArrangedSubview:_authSpinner];
-    return profileRow;
+    NSStackView *line = [NSStackView stackViewWithViews:@[row.checkbox, row.button, row.picture, row.status]];
+    line.spacing = page.serviceSpacing;
+    return line;
 }
 
-- (void)updateAuthUI {
-    const PreferencesModel::Account &account = _model->account();
-    NSImage *picture = _model->picture() ? [[NSImage alloc] initWithData:jl::data(_model->picture())] : nil;
-    // The picture has colours of its own
-    _profileImageView.image = picture ?: [NSImage imageWithSystemSymbolName:@"person.circle.fill" accessibilityDescription:@"Profile"];
-    _profileImageView.contentTintColor = picture ? nil : [NSColor tertiaryLabelColor];
-
-    _usernameLabel.stringValue = jl::ns(account.name);
-    _authStatusLabel.stringValue = jl::ns(account.status);
-    _authButton.title = jl::ns(account.button);
-    _authButton.enabled = account.buttonEnabled;
-    _authSpinner.hidden = !account.busy;
-    if (account.busy) [_authSpinner startAnimation:nil];
-    else [_authSpinner stopAnimation:nil];
+- (void)updateServiceRows {
+    _pictureFiles.resize(_serviceRows.count);
+    for (NSUInteger i = 0; i < _serviceRows.count; ++i) {
+        const PreferencesModel::Service service = _model->service(i);
+        ScrobbleServiceRow *row = _serviceRows[i];
+        row.checkbox.state = service.checked ? NSControlStateValueOn : NSControlStateValueOff;
+        row.checkbox.enabled = service.canCheck;
+        row.status.stringValue = jl::ns(service.status);
+        row.status.toolTip = row.status.stringValue;
+        if (service.picture != _pictureFiles[i]) {
+            _pictureFiles[i] = service.picture;
+            row.picture.image = service.picture ? [[NSImage alloc] initWithData:jl::data(service.picture)] : nil;
+        }
+        row.picture.hidden = row.picture.image == nil;
+        row.button.title = jl::ns(service.button);
+        row.button.accessibilityLabel = jl::ns(service.spokenButton);
+    }
 }
 
-- (void)authButtonClicked:(id)sender {
-    _model->pressAccountButton();
+- (void)serviceToggled:(NSButton *)sender {
+    _model->switchService((std::size_t)sender.tag, sender.state == NSControlStateValueOn);
 }
 
-#pragma mark - Status Updates
-
-- (void)updateStatusLabels {
-    _queueStatusLabel.stringValue = jl::ns(_model->queueLine());
-    _sessionStatsLabel.stringValue = jl::ns(_model->sessionLine());
+- (void)serviceButtonClicked:(NSButton *)sender {
+    _model->pressServiceButton((std::size_t)sender.tag);
 }
 
 #pragma mark - Cache Table
@@ -283,8 +294,18 @@ using Kind = jl::SettingRow::Kind;
     ]];
 }
 
+- (std::vector<std::size_t>)selectedRows {
+    __block std::vector<std::size_t> rows;
+    [_cacheTableView.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger row, BOOL *) { rows.push_back(row); }];
+    return rows;
+}
+
+/// The table keeps selected row numbers; the model keeps the selected plays instead
 - (void)reloadCacheTable {
+    NSMutableIndexSet *selection = [NSMutableIndexSet indexSet];
+    for (const std::size_t row : _model->reloadPlays([self selectedRows])) [selection addIndex:row];
     [_cacheTableView reloadData];
+    [_cacheTableView selectRowIndexes:selection byExtendingSelection:NO];
     [self updateDeleteButton];
 }
 
@@ -293,9 +314,7 @@ using Kind = jl::SettingRow::Kind;
 }
 
 - (void)deleteSelectedTracks:(id)sender {
-    __block std::vector<std::size_t> rows;
-    [_cacheTableView.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger row, BOOL *) { rows.push_back(row); }];
-    _model->deletePlays(std::move(rows));
+    _model->deletePlays([self selectedRows]);
 }
 
 #pragma mark - NSTableViewDataSource

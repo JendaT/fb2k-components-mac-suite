@@ -9,6 +9,7 @@
 #include "../fb2k_sdk.h"
 #include "../../../../shared/PixelSnap.h"
 #include "Bridge.h"
+#include "DesignPanelMac.h"
 #include "wave_seekbar/fb2k/SeekbarHost.h"
 
 using jl::wave_seekbar::settings::Side;
@@ -20,7 +21,8 @@ using jl::wave_seekbar::settings::Side;
 - (void)freeLength:(Side)side;
 - (void)pinAppearance:(NSAppearanceName)name;
 - (void)showBlur:(BOOL)on;
-- (void)startPositionTimer;
+- (BOOL)isInSight;
+- (void)startPositionTimerSlow:(BOOL)slow;
 - (void)stopPositionTimer;
 - (void)raisePreferences;
 @end
@@ -44,9 +46,9 @@ struct ControllerWindow final : jl::wave_seekbar::SessionWindow {
         [controller pinAppearance:mode == ColorModeLight ? NSAppearanceNameAqua : mode == ColorModeDark ? NSAppearanceNameDarkAqua : nil];
     }
     void showBlur(bool on) override { [controller showBlur:on]; }
-    bool inSight() override { return controller.view.window && !controller.view.isHiddenOrHasHiddenAncestor; }
+    bool inSight() override { return [controller isInSight]; }
     void keepOnPixels() override { JLPixelSnapContent(controller.view, controller.waveformView); }
-    void startChecks() override { [controller startPositionTimer]; }
+    void startChecks(bool slow) override { [controller startPositionTimerSlow:slow]; }
     void stopChecks() override { [controller stopPositionTimer]; }
     void raisePreferences() override { [controller raisePreferences]; }
 
@@ -59,11 +61,13 @@ struct ControllerWindow final : jl::wave_seekbar::SessionWindow {
     // Where the host shows the seekbar, from init (before loadView)
     jl::HostSlot _slot;
     std::unique_ptr<ControllerWindow> _window;
+    std::unique_ptr<jl::wave_seekbar::MacDesignPanel> _designs;
     std::unique_ptr<jl::wave_seekbar::SeekbarHost> _host;
     NSTimer *_positionTimer;
     NSLayoutConstraint *_heldWidth, *_heldHeight;   // while the size is locked
     NSVisualEffectView *_glassEffectView;           // Blur background when glass mode is on
-    __weak NSWindow *_observedWindow;               // whose screen changes resize a locked width or height
+    // Whose screen changes resize a locked width or height; covered by others it needs no drawing
+    __weak NSWindow *_observedWindow;
 }
 
 - (instancetype)init {
@@ -85,7 +89,8 @@ struct ControllerWindow final : jl::wave_seekbar::SessionWindow {
     view.delegate = self;
     self.waveformView = view;
     _window = std::make_unique<ControllerWindow>(self);
-    _host = std::make_unique<jl::wave_seekbar::SeekbarHost>(view.scene, *_window, _slot);
+    _designs = std::make_unique<jl::wave_seekbar::MacDesignPanel>(container, view);
+    _host = std::make_unique<jl::wave_seekbar::SeekbarHost>(view.scene, *_window, _slot, _designs.get());
 
     // In a JL Shell slot it clips nothing: the shell's panel has the corners
     const jl::wave_seekbar::SlotPresentation &presentation = _host->session().presentation();
@@ -121,6 +126,7 @@ struct ControllerWindow final : jl::wave_seekbar::SessionWindow {
 - (void)viewDidLayout {
     [super viewDidLayout];
     JLPixelSnapContent(self.view, self.waveformView);
+    if (_host) _host->session().laidOut();
 }
 
 - (void)viewDidAppear {
@@ -130,11 +136,16 @@ struct ControllerWindow final : jl::wave_seekbar::SessionWindow {
         if (_observedWindow) {
             [[NSNotificationCenter defaultCenter] removeObserver:self name:NSWindowDidChangeScreenNotification
                                                           object:_observedWindow];
+            [[NSNotificationCenter defaultCenter] removeObserver:self name:NSWindowDidChangeOcclusionStateNotification
+                                                          object:_observedWindow];
         }
         _observedWindow = self.view.window;
         if (_observedWindow) {
             [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(screenChanged:)
                                                          name:NSWindowDidChangeScreenNotification object:_observedWindow];
+            [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(occlusionChanged:)
+                                                         name:NSWindowDidChangeOcclusionStateNotification
+                                                       object:_observedWindow];
         }
     }
     _host->session().appeared();
@@ -153,6 +164,16 @@ struct ControllerWindow final : jl::wave_seekbar::SessionWindow {
 
 - (void)screenChanged:(NSNotification *)notification {
     _host->session().screenChanged();
+}
+
+- (void)occlusionChanged:(NSNotification *)notification {
+    _host->session().uncovered();
+}
+
+// Someone can see it: not hidden, and its window not covered by others
+- (BOOL)isInSight {
+    NSWindow *window = self.view.window;
+    return window && !self.view.isHiddenOrHasHiddenAncestor && (window.occlusionState & NSWindowOcclusionStateVisible) != 0;
 }
 
 #pragma mark - The Session's Panel
@@ -200,12 +221,13 @@ struct ControllerWindow final : jl::wave_seekbar::SessionWindow {
     held = nil;
 }
 
-- (void)startPositionTimer {
+// Slow: a design runs its own clock and only needs correcting
+- (void)startPositionTimerSlow:(BOOL)slow {
     [_positionTimer invalidate];
 
     // Use block-based timer with weak self to avoid retain cycle
     __weak typeof(self) weakSelf = self;
-    _positionTimer = [NSTimer scheduledTimerWithTimeInterval:1.0/60.0
+    _positionTimer = [NSTimer scheduledTimerWithTimeInterval:slow ? 0.1 : 1.0/60.0
                                                      repeats:YES
                                                        block:^(NSTimer * _Nonnull timer) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -217,6 +239,8 @@ struct ControllerWindow final : jl::wave_seekbar::SessionWindow {
             strongSelf->_host->session().checkPosition();
         }
     }];
+
+    if (slow) _positionTimer.tolerance = 0.02;
 
     // Add to common run loop modes for smooth updates during UI interaction
     [[NSRunLoop currentRunLoop] addTimer:_positionTimer forMode:NSRunLoopCommonModes];
@@ -248,6 +272,19 @@ struct ControllerWindow final : jl::wave_seekbar::SessionWindow {
 
 - (double)waveformSeekbarViewPlaybackTime:(WaveformSeekbarView *)view {
     return _host->playbackTime();
+}
+
+// The view may still say something while the host is made or gone
+- (void)waveformSeekbarView:(WaveformSeekbarView *)view willSeekToTime:(double)time {
+    if (_host) _host->session().willSeek(time);
+}
+
+- (void)waveformSeekbarView:(WaveformSeekbarView *)view mouseAt:(NSPoint)point inside:(BOOL)inside {
+    if (_host) _host->session().mouseAt(inside ? std::optional(jl::point(point)) : std::nullopt);
+}
+
+- (void)waveformSeekbarViewColorsChanged:(WaveformSeekbarView *)view {
+    if (_host) _host->session().coloursChanged();
 }
 
 - (void)waveformSeekbarViewRequestsContextMenu:(WaveformSeekbarView *)view atPoint:(NSPoint)point {

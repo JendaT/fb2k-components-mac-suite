@@ -47,6 +47,7 @@
     self.messageLabel.editable = NO;
     self.messageLabel.selectable = NO;
     self.messageLabel.backgroundColor = [NSColor clearColor];
+    self.messageLabel.lineBreakMode = NSLineBreakByWordWrapping;
 
     [self addSubview:self.iconView];
     [self addSubview:self.messageLabel];
@@ -55,8 +56,8 @@
 - (void)layout {
     [super layout];
 
-    // Size the label to fit
-    [self.messageLabel sizeToFit];
+    const NSRect lines = NSMakeRect(0, 0, jl::biography::messageWidth(self.bounds.size.width), CGFLOAT_MAX);
+    [self.messageLabel setFrameSize:[self.messageLabel.cell cellSizeForBounds:lines]];
 
     const auto layout = jl::biography::pictureAndText(jl::size(self.bounds.size), jl::biography::kEmptyIconSide,
                                                       jl::size(self.messageLabel.frame.size));

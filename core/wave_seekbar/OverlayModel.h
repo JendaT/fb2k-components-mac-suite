@@ -69,10 +69,12 @@ void drawLoop(const Frame &f, const BeatLoop &loop);
 
 // The cursor's place at a position of the track; none when zoomed in on
 // another part
-std::optional<double> cursorX(const Frame &f, double position);
+std::optional<double> cursorX(const ZoomRange &zoom, double scale, const Rect &cursor, double position);
+inline std::optional<double> cursorX(const Frame &f, double position) { return cursorX(f.zoom, f.scale, f.cursor, position); }
 void drawCursorLine(const Frame &f, double x);
-// `text` in a chip beside a line at x, at the top (left of the line towards
-// the right edge); none in a view too short for it
+// Where the chip for `text` goes beside a line at x, at the top of `cursor`
+// (left of the line towards the right edge); none in a view too short for it
+std::optional<Rect> chipRect(TextSizes &sizes, const Rect &cursor, const std::string &text, double x);
 void drawChip(const Frame &f, const std::string &text, double x);
 // Where a click would go with Snap on: a line at the beat closest to the
 // mouse (at any zoom; zoomed out the beats are a few points apart) and its

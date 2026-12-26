@@ -13,13 +13,18 @@ QueueStore::QueueStore(std::shared_ptr<Clock> clock, std::shared_ptr<Executor> e
     : clock_(std::move(clock)), executor_(std::move(executor)), file_(std::move(file)),
       writes_(executor_->makeLane("scrobble.queue", Priority::Default)) {}
 
-void QueueStore::enqueue(const Track& track) {
-    if (!track.isValid(wholeSeconds(clock_->wall()))) return;
+template <class F> void QueueStore::update(F change) {
     {
         const std::lock_guard lock(mutex_);
-        queue_.enqueue(track);
+        change(queue_);
     }
-    notify();
+    executor_->postMain(life_.guard([this] { changed.notify(); }));
+    saveSoon();
+}
+
+void QueueStore::enqueue(const Track& track) {
+    if (!track.isValid(wholeSeconds(clock_->wall()))) return;
+    update([&](ScrobbleQueue& q) { q.enqueue(track); });
 }
 
 std::vector<Track> QueueStore::dequeue(std::size_t count) {
@@ -28,33 +33,23 @@ std::vector<Track> QueueStore::dequeue(std::size_t count) {
 }
 
 void QueueStore::markSubmitted(const std::vector<Track>& tracks) {
-    if (tracks.empty()) return;
-    {
-        const std::lock_guard lock(mutex_);
-        queue_.markSubmitted(tracks, clock_->wall());
-    }
-    notify();
-    saveSoon();
+    if (!tracks.empty()) update([&](ScrobbleQueue& q) { q.markSubmitted(tracks, clock_->wall()); });
 }
 
 void QueueStore::requeue(const std::vector<Track>& tracks) {
-    if (tracks.empty()) return;
-    {
-        const std::lock_guard lock(mutex_);
-        queue_.requeue(tracks);
-    }
-    notify();
-    saveSoon();
+    if (!tracks.empty()) update([&](ScrobbleQueue& q) { q.requeue(tracks); });
+}
+
+void QueueStore::requeueLast(const std::vector<Track>& tracks) {
+    if (!tracks.empty()) update([&](ScrobbleQueue& q) { q.requeueLast(tracks); });
 }
 
 void QueueStore::remove(const std::set<std::string>& submissionIds) {
-    if (submissionIds.empty()) return;
-    {
-        const std::lock_guard lock(mutex_);
-        queue_.remove(submissionIds);
-    }
-    notify();
-    saveSoon();
+    if (!submissionIds.empty()) update([&](ScrobbleQueue& q) { q.remove(submissionIds); });
+}
+
+void QueueStore::discardAll() {
+    update([](ScrobbleQueue& q) { q.discardAll(); });
 }
 
 bool QueueStore::isDuplicate(const Track& track) {
@@ -87,7 +82,7 @@ void QueueStore::load() {
 // Posted under the lock, so an older state is never written over a newer one
 void QueueStore::save() {
     const std::lock_guard lock(mutex_);
-    writes_->post([file = file_, pending = queue_.pending()] { file->save(pending); });
+    writes_->post([file = file_, tracks = queue_.toPersist()] { file->save(tracks); });
 }
 
 void QueueStore::saveNow() {
@@ -95,14 +90,15 @@ void QueueStore::saveNow() {
     writes_->runAndWait([] {});
 }
 
+// A wait isn't started anew: while a long queue drains, changes come every second
 void QueueStore::saveSoon() {
     executor_->postMain(life_.guard([this] {
-        saveTimer_ = executor_->after(kSaveDelay, [this] { save(); }, WhileTracking::Wait);
+        if (saveTimer_) return;
+        saveTimer_ = executor_->after(kSaveDelay, [this] {
+            saveTimer_.reset();
+            save();
+        }, WhileTracking::Wait);
     }));
-}
-
-void QueueStore::notify() {
-    executor_->postMain(life_.guard([this] { changed.notify(); }));
 }
 
 JL_COMPONENT_END

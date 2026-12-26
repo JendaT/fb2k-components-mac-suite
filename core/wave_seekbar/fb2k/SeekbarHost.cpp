@@ -14,12 +14,13 @@ class SeekbarHost::Ears final : public PlaybackListener {
 public:
     explicit Ears(SeekbarHost &host) : _host(host) {}
     void onNewTrack(const metadb_handle_ptr &track, double duration, double bpm) override { _host.newTrack(track, duration, bpm); }
-    void onStop() override {
+    void onStop(bool startingAnother) override {
         _host._track.release();
-        _host._session.stopped();
+        _host._session.stopped(startingAnother);
     }
     void onSeek(double time) override { _host._session.seeked(time); }
     void onPause(bool paused) override { _host._session.paused(paused); }
+    void onQuit() override { _host._session.quit(); }
 
 private:
     SeekbarHost &_host;
@@ -34,12 +35,14 @@ public:
     }
 };
 
-SeekbarHost::SeekbarHost(SeekbarScene &scene, SessionWindow &window, HostSlot slot) : _session(scene, *this, window, slot, services()) {}
+SeekbarHost::SeekbarHost(SeekbarScene &scene, SessionWindow &window, HostSlot slot, DesignPanel *designs)
+    : _session(scene, *this, window, slot, services(), designs) {}
 
 SeekbarHost::~SeekbarHost() {
     PlaybackEvents::instance().remove(this);
     getWaveformService().removeListener(_waveformListener);
     getWaveformService().removeDetailListener(_detailListener);
+    getWaveformService().removeFeaturesListener(_featuresListener);
     if (_gridEars.is_valid()) {
         _gridEars->owner = nullptr;
         _grids->remove_notify(_gridEars);
@@ -50,6 +53,7 @@ void SeekbarHost::begin() {
     _session.begin();
     PlaybackEvents::instance().add(this, std::make_shared<Ears>(*this));
     _settings = settingsChanged().add([this](const SettingsChange &) { _session.settingsChanged(); });
+    _designParams = designParamsChanged().add([this](const SettingsChange &) { _session.designParamsChanged(); });
     _waveformListener = getWaveformService().addListener(_life.guard([this](const metadb_handle_ptr &track, const WaveformData *waveform) {
         if (isCurrent(track)) _session.waveform(waveform);
     }));
@@ -62,6 +66,10 @@ void SeekbarHost::begin() {
         _life.guard([this](const metadb_handle_ptr &track, std::shared_ptr<const WaveformDetail> detail) {
             if (isCurrent(track)) _session.detail(std::move(detail));
         }));
+    // Gathered with the waveform or after it
+    _featuresListener = getWaveformService().addFeaturesListener(_life.guard([this](const metadb_handle_ptr &track, FeaturesPtr features) {
+        if (isCurrent(track)) _session.features(std::move(features));
+    }));
     _session.join();
 }
 
@@ -88,7 +96,7 @@ void SeekbarHost::join() {
         }
         newTrack(track, duration, bpm);
         _session.playbackTime(player->playback_get_position());
-        _session.joined(player->is_paused());
+        _session.paused(player->is_paused());
     } catch (...) {
         // Then the next event tells
     }

@@ -2,7 +2,7 @@
 //  BiographyErrorView.h
 //  foo_jl_biography_mac
 //
-//  Error state view with retry option
+//  A message with a button to try again
 //
 
 #pragma once
@@ -21,11 +21,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, weak, nullable) id<BiographyErrorViewDelegate> delegate;
 
-/// Set the error message to display
-- (void)setErrorMessage:(nullable NSString *)message;
-
-/// Set a detailed error description
-- (void)setErrorDetail:(nullable NSString *)detail;
+/// Set the text above the button
+- (void)setMessage:(NSString *)message;
 
 @end
 

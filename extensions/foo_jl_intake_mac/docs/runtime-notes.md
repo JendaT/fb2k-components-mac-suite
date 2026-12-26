@@ -11,7 +11,7 @@ Settings are in [`hidden-options.md`](hidden-options.md).
 
 ### One call
 
-[`core/intake/IntakeCommandArgs.h`, `src/Core/IntakeProcess.h`, `src/Core/IntakeCliRunner.h`]
+[`core/intake/IntakeCommandArgs.h`, `src/Core/IntakeProcess.h`, `core/intake/IntakeCliRunner.h`]
 
 - **No shell.** The argv goes to `posix_spawn` as given, so a collection
   name like `[A & B]` or a reject reason reaches the CLI byte for byte.
@@ -70,7 +70,7 @@ Calls are classified by command, whatever their flags (except `tag-apply
   dry-run, tag-write and detached calls are left running; their results are
   no longer handled.
 - **Output files** (every class but ReadOnly) go to
-  `~/Library/Caches/foo_jl_intake/` [`src/Core/IntakeCliRunner.h`
+  `~/Library/Caches/foo_jl_intake/` [`src/Core/IntakeCliMac.h`
   `defaultCliOutputDirectory`]. A mutating call writes
   `intake-<pid>-<seq>-<ms>.out` and `.err`. They are read after exit and
   deleted. A runner's first such call into the folder also deletes
@@ -156,7 +156,8 @@ at most one mutating call at a time [`core/intake/IntakeMutationLane.h`]:
 
 ### Detached execute and resume, and the run files
 
-[`src/Core/IntakeExecuteTracker.h`]
+[`core/intake/IntakeExecuteTracker.h`; the Mac's disk and processes:
+`src/Core/IntakeRunFiles.h`, `src/Core/IntakeRunProcesses.h`]
 
 **Files.** Each run uses a stem `execute-YYYYMMDD-HHMMSS-mmm` (local time,
 `-2`, `-3`... if taken) in `~/Library/Caches/foo_jl_intake/`:
@@ -195,7 +196,7 @@ or `[]` is 2; otherwise 1. A truncated or empty output is `E_NO_CLI`.
 
 ### Tag reads and tag writes
 
-[`core/intake/IntakeTagFlowRules.h`, `src/Core/IntakeTagWriteRun.h`,
+[`core/intake/IntakeTagFlowRules.h`, `core/intake/IntakeTagWriteRun.h`,
 `core/intake/IntakeTagReread.h`, `core/intake/IntakeTagAddress.h`, `src/UI/IntakeTagSession.h`,
 `src/Integration/IntakeTagFlow.h`; doc 04 "Tag review"]
 
@@ -232,8 +233,9 @@ or `[]` is 2; otherwise 1. A truncated or empty output is `E_NO_CLI`.
 
 ## Watching for changes (FSEvents)
 
-[`core/intake/IntakeWatchSet.h`, `src/Core/IntakeWatcher.h`, `core/intake/IntakeWatchFilter.h`,
-`core/intake/IntakeDebounce.h`, `src/Core/IntakeLoader.h`]
+[`core/intake/IntakeWatchSet.h`, `core/intake/IntakeWatcher.h`,
+`src/Core/IntakeWatchStreams.h`, `core/intake/IntakeWatchFilter.h`,
+`core/intake/IntakeDebounce.h`, `core/intake/IntakeLoader.h`]
 
 **What is watched.** After every load attempt and every remount the loader
 builds the watch set from:
@@ -308,7 +310,7 @@ empty.
 
 ## Automatic income scan (B12)
 
-[`core/intake/IntakeAutoScan.h`, `src/Core/IntakeAutoScanResult.h`,
+[`core/intake/IntakeAutoScan.h`, `core/intake/IntakeAutoScanResult.h`,
 `src/Integration/IntakeAutoScanDriver.h`, `IntakeActions.h`; doc 04
 "Automatic income scan"]
 
@@ -501,7 +503,7 @@ The measurements are in
 [`docs/intake-mac-paths.md`](../../../docs/intake-mac-paths.md) (the S0
 probe, 2026-11-15). What the component does with them:
 
-- **Converted inline on the decorate path** [`src/Integration/IntakeNativePath.h`]:
+- **Converted inline on the decorate path** [`core/intake/fb2k/IntakeNativePath.h`]:
   - foobar2000 stores share tracks as `mac-volume://<UUID>/<path>`.
     `filesystem::g_get_native_path` turns that into `/Volumes/<mount>/<path>`
     in about 1 µs, with no I/O, and is thread-safe. So each row is
@@ -564,7 +566,7 @@ probe, 2026-11-15). What the component does with them:
 ## Share links
 
 [`core/intake/IntakeWatchSet.h` (readShareLink), `core/intake/IntakeMountAliases.h`,
-`src/Core/IntakeLoader.h`; doc 04 "Share links"]
+`core/intake/IntakeLoader.h`; doc 04 "Share links"]
 
 After the plorg migration ([`docs/shadow-link.md`](../../../docs/shadow-link.md))
 foobar2000 keeps share tracks as `file://<link>/<rel>` under a local

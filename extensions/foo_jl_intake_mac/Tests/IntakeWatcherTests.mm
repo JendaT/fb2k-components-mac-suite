@@ -30,21 +30,22 @@
 //     through its WatchSet entry (autoScanIncomes, autoScanHits); the
 //     handler still gets its sidecar batches, never one for a file that is
 //     no sidecar; nothing reaches the sink after stop().
-//  Every stream is released before the binary exits (liveStreams() == 0).
+//  Every stream is released before the binary exits (liveWatchStreams() == 0).
 //
 // TEST_FRAMEWORKS: CoreServices
+// TEST_DEPS: src/Core/IntakeWatchStreams.mm
+// TEST_DEPS: ../../shared/mac/MacExecutor.mm ../../shared/mac/MacClock.cpp
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>
-#include <CoreServices/CoreServices.h>
 
 #include "../src/Core/IntakeLinkReader.h"
 #include "intake/IntakeAutoScan.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakePath.h"
 #include "intake/IntakeWatchSet.h"
-#include "../src/Core/IntakeWatcher.h"
+#include "../src/Core/IntakeWatchStreams.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 
@@ -121,10 +122,6 @@ bool reportedSince(Collector &c, size_t from, const std::string &dir) {
     return false;
 }
 
-WatchEventId currentEventId() {
-    return static_cast<WatchEventId>(FSEventsGetCurrentEventId());
-}
-
 // No batch arrives within `seconds` (from `from` on).
 bool quietFor(Collector &c, size_t from, double seconds) {
     return !mock::waitUntil([&] { return c.count() > from; }, seconds);
@@ -144,7 +141,7 @@ static void testSidecarWrite() {
     CHECK(ws.streamPaths().size() == 1 && ws.streamPaths()[0] == real, "the stream watches realpath's spelling");
 
     Collector c;
-    IntakeWatcher w(c.handler());  // production: 0.5 s latency, 1 s quiet
+    IntakeWatcher w(watchHostOnMac(), c.handler());  // production: 0.5 s latency, 1 s quiet
     w.setPaths(ws.streamPaths());
     CHECK(waitRunning(w, 1), "the stream starts");
 
@@ -171,7 +168,7 @@ static void testSidecarWrite() {
     g_context = "sidecar-write-mapping";
     std::vector<std::string> keys;
     std::string expected;
-    normalizePath(root + "/B", expected);
+    normalizePath(root + "/B", expected, jl::path::Style::Posix);
     CHECK(!b.directories.empty() && ws.mapEventDirectory(b.directories[0], *MountAliases::none(), keys) &&
               keys.size() == 1 && keys[0] == expected,
           "the reported folder maps back to the key of the folder as the CLI spells it");
@@ -200,16 +197,16 @@ static void testSidecarWrite() {
     w.restart();
     CHECK(waitRunning(w, starts + 1), "restart() replaces the stream");
     CHECK(w.stats().sinceEventId == kWatchSinceNow, "from now by default");
-    CHECK(mock::waitUntil([] { return IntakeWatcher::liveStreams() == 1; }, 3),
+    CHECK(mock::waitUntil([] { return liveWatchStreams() == 1; }, 3),
           "one live stream shortly after the restart (the old one released after its flush)");
     CHECK(quietFor(c, 2, 1.6), "a restart is no batch by itself");
 
-    const WatchEventId id = currentEventId();
+    const WatchEventId id = currentWatchEventId();
     w.restart(id);
     CHECK(waitRunning(w, starts + 2), "restarted again");
     CHECK(w.stats().sinceEventId == id, "from the event id it was given");
     w.stop();
-    CHECK_EQ(IntakeWatcher::liveStreams(), 0, "stop() released the stream and the one still retiring");
+    CHECK_EQ(liveWatchStreams(), 0, "stop() released the stream and the one still retiring");
 }
 
 static void testDirectoryMoves() {
@@ -225,7 +222,7 @@ static void testDirectoryMoves() {
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
 
     Collector c;
-    IntakeWatcher w(c.handler(), fastOptions());
+    IntakeWatcher w(watchHostOnMac(), c.handler(), fastOptions());
     w.setPaths({real + "/income"});
     CHECK(waitRunning(w, 1), "running");
 
@@ -267,7 +264,7 @@ static void testReplacement() {
     WatcherOptions o = fastOptions();
     o.latencySeconds = 0.5;  // production latency: the event waits in the old stream's buffer
     Collector c;
-    IntakeWatcher w(c.handler(), o);
+    IntakeWatcher w(watchHostOnMac(), c.handler(), o);
     w.setPaths({real + "/A"});
     CHECK(waitRunning(w, 1), "running");
 
@@ -276,7 +273,7 @@ static void testReplacement() {
     w.setPaths({real + "/A", real + "/B"});  // at once: well inside the 0.5 s latency
     CHECK(mock::waitUntil([&] { return reportedSince(c, before, real + "/A"); }, 5),
           "a sidecar written just before the stream is replaced is still reported");
-    CHECK(mock::waitUntil([] { return IntakeWatcher::liveStreams() == 1; }, 3), "the old stream is released");
+    CHECK(mock::waitUntil([] { return liveWatchStreams() == 1; }, 3), "the old stream is released");
     std::this_thread::sleep_for(std::chrono::milliseconds(1200));
     bool onlyA = c.count() > before;
     for (size_t i = before; i < c.count(); i++) {
@@ -291,7 +288,7 @@ static void testReplacement() {
     before = c.count();
     size_t starts = w.stats().streamStarts;
     const size_t replays = w.stats().historyDone;
-    w.setPaths({real + "/A", real + "/B", real + "/C"}, currentEventId());
+    w.setPaths({real + "/A", real + "/B", real + "/C"}, currentWatchEventId());
     CHECK(waitRunning(w, starts + 1), "replaced");
     CHECK(mock::waitUntil([&] { return w.stats().historyDone > replays; }, 5), "its replay ran (and found nothing)");
     CHECK(quietFor(c, before, 1.2), "a replacement that adds a folder triggers no reload by itself");
@@ -303,7 +300,7 @@ static void testReplacement() {
     CHECK(waitRunning(w, starts + 1), "replaced");
     CHECK(quietFor(c, before, 1.2), "a replacement that only drops folders triggers no reload");
     w.stop();
-    CHECK_EQ(IntakeWatcher::liveStreams(), 0, "released");
+    CHECK_EQ(liveWatchStreams(), 0, "released");
 }
 
 // The startup gap: a sidecar written after the loader's `status` call (the
@@ -317,8 +314,8 @@ static void testHistoryReplay() {
     std::this_thread::sleep_for(std::chrono::milliseconds(300));  // the mkdirs are history before the id
 
     Collector c;
-    IntakeWatcher w(c.handler(), fastOptions());
-    const WatchEventId statusId = currentEventId();
+    IntakeWatcher w(watchHostOnMac(), c.handler(), fastOptions());
+    const WatchEventId statusId = currentWatchEventId();
     mock::writeFile(root + "/A/.intake.json", "{}");
     std::this_thread::sleep_for(std::chrono::milliseconds(400));  // the stream starts late
     w.setPaths({real}, statusId);
@@ -335,7 +332,7 @@ static void testHistoryReplay() {
     // Without the id (from now): the same write is lost, which is why the
     // loader passes one.
     Collector c2;
-    IntakeWatcher w2(c2.handler(), fastOptions());
+    IntakeWatcher w2(watchHostOnMac(), c2.handler(), fastOptions());
     mock::writeFile(root + "/B/.intake.json", "{}");
     std::this_thread::sleep_for(std::chrono::milliseconds(400));
     w2.setPaths({real + "/B"});
@@ -343,7 +340,7 @@ static void testHistoryReplay() {
     CHECK(quietFor(c2, 0, 1.5), "from now: the earlier write is not reported");
     CHECK_EQ(w2.stats().historyDone, 0, "and no replay ran");
     w2.stop();
-    CHECK_EQ(IntakeWatcher::liveStreams(), 0, "released");
+    CHECK_EQ(liveWatchStreams(), 0, "released");
 }
 
 static void testHistoryDoneIgnored() {
@@ -352,8 +349,8 @@ static void testHistoryDoneIgnored() {
     const std::string real = realPath(root);
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     Collector c;
-    IntakeWatcher w(c.handler(), fastOptions());
-    w.setPaths({real}, currentEventId());
+    IntakeWatcher w(watchHostOnMac(), c.handler(), fastOptions());
+    w.setPaths({real}, currentWatchEventId());
     CHECK(waitRunning(w, 1), "running");
     CHECK(mock::waitUntil([&] { return w.stats().historyDone == 1; }, 5),
           "FSEvents sends the HistoryDone marker (on the watched folder itself)");
@@ -366,7 +363,7 @@ static void testMissingAndRecreated() {
     const std::string root = mock::newDir("watch-missing");
     const std::string real = realPath(root);
     Collector c;
-    IntakeWatcher w(c.handler(), fastOptions());
+    IntakeWatcher w(watchHostOnMac(), c.handler(), fastOptions());
     // An income folder that does not exist yet ("exists": false).
     w.setPaths({real + "/later"});
     CHECK(waitRunning(w, 1), "a stream on a missing folder starts");
@@ -402,12 +399,12 @@ static void testStop() {
     const std::string real = realPath(root);
     Collector c;
     {
-        IntakeWatcher w(c.handler(), fastOptions());
+        IntakeWatcher w(watchHostOnMac(), c.handler(), fastOptions());
         w.setPaths({real});
         CHECK(waitRunning(w, 1), "running");
         w.stop();
         const size_t atStop = c.count();
-        CHECK_EQ(IntakeWatcher::liveStreams(), 0, "released by stop()");
+        CHECK_EQ(liveWatchStreams(), 0, "released by stop()");
         w.stop();  // idempotent
         w.setPaths({real + "/other"});
         w.restart();
@@ -420,19 +417,19 @@ static void testStop() {
 
     g_context = "destructor";
     {
-        IntakeWatcher w(c.handler(), fastOptions());
+        IntakeWatcher w(watchHostOnMac(), c.handler(), fastOptions());
         w.setPaths({real});
         CHECK(waitRunning(w, 1), "running");
-        CHECK_EQ(IntakeWatcher::liveStreams(), 1, "one live stream");
+        CHECK_EQ(liveWatchStreams(), 1, "one live stream");
     }
-    CHECK_EQ(IntakeWatcher::liveStreams(), 0, "the destructor released it");
+    CHECK_EQ(liveWatchStreams(), 0, "the destructor released it");
 
     g_context = "empty-set";
     {
-        IntakeWatcher w(c.handler(), fastOptions());
+        IntakeWatcher w(watchHostOnMac(), c.handler(), fastOptions());
         w.setPaths({});
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
-        CHECK(w.stats().streamStarts == 0 && IntakeWatcher::liveStreams() == 0, "an empty set: no stream");
+        CHECK(w.stats().streamStarts == 0 && liveWatchStreams() == 0, "an empty set: no stream");
     }
 }
 
@@ -505,12 +502,12 @@ static void testAutoScanSink() {
     CHECK(ws.streamPaths().size() == 1 && ws.streamPaths()[0] == real + "/income", "the stream watches it");
 
     Collector c;
-    IntakeWatcher w(c.handler(), fastOptions(), sc.sink());
+    IntakeWatcher w(watchHostOnMac(), c.handler(), fastOptions(), sc.sink());
     w.setPaths(ws.streamPaths());
     CHECK(waitRunning(w, 1), "the stream starts");
 
     const std::string track = "/income/01 - Test Track One.wav";
-    const WatchEventId before = currentEventId();
+    const WatchEventId before = currentWatchEventId();
     mock::writeFile(root + track, "RIFF");
     SinkCall::Event event;
     SinkCall call;
@@ -553,7 +550,7 @@ int main(void) {
         testMissingAndRecreated();
         testStop();
         testAutoScanSink();
-        CHECK_EQ(IntakeWatcher::liveStreams(), 0, "no stream left");
+        CHECK_EQ(liveWatchStreams(), 0, "no stream left");
         mock::removeTempRoot();
     }
     TEST_MAIN_END();

@@ -7,6 +7,8 @@
 
 #include <unordered_set>
 
+#include "common/Text.h"
+
 JL_COMPONENT_BEGIN(intake)
 
 namespace {
@@ -28,7 +30,18 @@ std::string trimmedSetting(std::string_view text) {
     return std::string(trimmed(text, " \t\r\n"));
 }
 
-std::string lexicalAbsolutePath(std::string_view path) {
+bool isRootFolder(std::string_view path, path::Style style) {
+    return style == path::Style::Posix && path == "/";
+}
+
+std::string lexicalAbsolutePath(std::string_view path, path::Style style) {
+    if (style == path::Style::Windows) {
+        if (!path::isAbsolute(path, style)) return std::string();
+        std::string out = path::normalize(path, style);
+        const bool share = out.size() > 3 && out.compare(0, 2, "\\\\") == 0;
+        if (share && out.back() == '\\') out.pop_back();
+        return out;
+    }
     if (path.empty() || path[0] != '/') return std::string();
     std::vector<std::string_view> parts;
     size_t start = 1;
@@ -56,7 +69,7 @@ std::string lexicalAbsolutePath(std::string_view path) {
 
 // --- folder lists ---
 
-std::vector<FolderLine> parseFolderLines(std::string_view text) {
+std::vector<FolderLine> parseFolderLines(std::string_view text, path::Style style) {
     std::vector<FolderLine> out;
     std::unordered_set<std::string> seen;
     size_t lineNumber = 1;
@@ -71,10 +84,10 @@ std::vector<FolderLine> parseFolderLines(std::string_view text) {
             entry.text = std::string(line);
             // Root and duplicates by the lexical form, as the watch set
             // cleans its candidates (watchCandidates).
-            const std::string clean = line[0] == '/' ? lexicalAbsolutePath(line) : std::string();
-            if (line[0] != '/') {
+            const std::string clean = lexicalAbsolutePath(line, style);
+            if (clean.empty()) {
                 entry.problem = FolderLineProblem::NotAbsolute;
-            } else if (clean == "/") {
+            } else if (isRootFolder(clean, style)) {
                 entry.problem = FolderLineProblem::Root;
             } else if (!seen.insert(clean).second) {
                 entry.problem = FolderLineProblem::Duplicate;
@@ -99,9 +112,9 @@ const char *folderLineProblemText(FolderLineProblem problem) {
     return "";
 }
 
-WatchFolderList parseWatchFolders(std::string_view text) {
+WatchFolderList parseWatchFolders(std::string_view text, path::Style style) {
     WatchFolderList out;
-    for (FolderLine &line : parseFolderLines(text)) {
+    for (FolderLine &line : parseFolderLines(text, style)) {
         switch (line.problem) {
             case FolderLineProblem::None:
             case FolderLineProblem::Root:
@@ -117,12 +130,12 @@ WatchFolderList parseWatchFolders(std::string_view text) {
     return out;
 }
 
-ShareLinkList parseShareLinks(std::string_view text) {
+ShareLinkList parseShareLinks(std::string_view text, path::Style style) {
     ShareLinkList out;
-    for (FolderLine &line : parseFolderLines(text)) {
+    for (FolderLine &line : parseFolderLines(text, style)) {
         switch (line.problem) {
             case FolderLineProblem::None:
-                out.links.push_back(lexicalAbsolutePath(line.text));
+                out.links.push_back(lexicalAbsolutePath(line.text, style));
                 break;
             case FolderLineProblem::NotAbsolute:
                 out.ignored.push_back(std::move(line.text));
@@ -158,18 +171,29 @@ bool isScriptCliPath(std::string_view path) {
 
 // --- bun ---
 
-std::optional<std::string> environmentValue(const std::vector<std::string> &environment, std::string_view name) {
+bool isEnvironmentEntryOf(std::string_view entry, std::string_view name, path::Style style) {
+    if (entry.size() <= name.size() || entry[name.size()] != '=') return false;
+    const std::string_view own = entry.substr(0, name.size());
+    return style == path::Style::Windows ? text::equalsAsciiCase(own, name) : own == name;
+}
+
+std::optional<std::string> environmentValue(const std::vector<std::string> &environment, std::string_view name,
+                                            path::Style style) {
     for (const std::string &entry : environment) {
-        if (entry.size() > name.size() && entry.compare(0, name.size(), name) == 0 && entry[name.size()] == '=') {
-            return entry.substr(name.size() + 1);
-        }
+        if (isEnvironmentEntryOf(entry, name, style)) return entry.substr(name.size() + 1);
     }
     return std::nullopt;
 }
 
-std::vector<std::string> defaultBunSearchDirs(const std::vector<std::string> &environment) {
+std::vector<std::string> defaultBunSearchDirs(const std::vector<std::string> &environment, path::Style style) {
     std::vector<std::string> dirs;
-    std::optional<std::string> home = environmentValue(environment, "HOME");
+    if (style == path::Style::Windows) {
+        const std::string profile =
+            lexicalAbsolutePath(environmentValue(environment, "USERPROFILE", style).value_or(""), style);
+        if (!profile.empty()) dirs.push_back(path::join(profile, ".bun\\bin", style));
+        return dirs;
+    }
+    std::optional<std::string> home = environmentValue(environment, "HOME", style);
     if (home && !home->empty() && (*home)[0] == '/') {
         std::string h = *home;
         while (h.size() > 1 && h.back() == '/') h.pop_back();
@@ -180,10 +204,16 @@ std::vector<std::string> defaultBunSearchDirs(const std::vector<std::string> &en
     return dirs;
 }
 
-std::vector<std::string> bunCandidates(const std::vector<std::string> &searchDirs) {
+std::vector<std::string> bunCandidates(const std::vector<std::string> &searchDirs, path::Style style) {
     std::vector<std::string> out;
     std::unordered_set<std::string> seen;
     for (std::string dir : searchDirs) {
+        if (style == path::Style::Windows) {
+            if (!path::isAbsolute(dir, style) || hasNul(dir)) continue;
+            std::string candidate = path::join(dir, "bun.exe", style);
+            if (seen.insert(candidate).second) out.push_back(std::move(candidate));
+            continue;
+        }
         if (dir.empty() || dir[0] != '/' || hasNul(dir)) continue;
         while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
         std::string candidate = (dir == "/" ? std::string() : dir) + "/bun";

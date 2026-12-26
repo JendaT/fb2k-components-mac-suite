@@ -1,30 +1,28 @@
 #include "scrobble/PreferencesModel.h"
 
 #include <algorithm>
+#include <set>
 
 JL_COMPONENT_BEGIN(scrobble)
 
 static constexpr BoolSetting kScrobblingSwitches[] = {Settings::kScrobbling, Settings::kNowPlaying, Settings::kLibraryOnly, Settings::kDynamicSources};
 
 PreferencesModel::PreferencesModel(Scrobbler& scrobbler, std::shared_ptr<LocalCalendar> shortDates, std::shared_ptr<Prompts> prompts, Host host)
-    : scrobbler_(scrobbler), shortDates_(std::move(shortDates)), prompts_(std::move(prompts)), host_(std::move(host)), plays_(scrobbler.queue.pending()) {
+    : scrobbler_(scrobbler), shortDates_(std::move(shortDates)), prompts_(std::move(prompts)), host_(std::move(host)) {
     for (const PlacedRow& placed : page_.rows)
         if (!placed.row.key.empty()) values_[placed.row.key] = storedSetting(placed.row, scrobbler_.settings.store());
-    account_.button = "Sign In with Last.fm";
-    updateAccount();
+    reloadPlays({});
 
-    // Not at once: whoever tells is in the middle of something
-    const auto later = [this](auto f) { return [this, f] { scrobbler_.executor->postMain(life_.guard(f)); }; };
-    accountToken_ = scrobbler_.auth.changed.add(later([this] {
-        updateAccount();
-        host_.accountChanged();
-    }));
-    stateToken_ = scrobbler_.submitter.stateChanged.add(later([this] { host_.linesChanged(); }));
-    queueToken_ = scrobbler_.queue.changed.add(later([this] {
-        plays_ = scrobbler_.queue.pending();
-        host_.linesChanged();
-        host_.queueChanged();
-    }));
+    for (const auto& account : scrobbler_.accounts.all()) {
+        tokens_.push_back(account->changed.add([this] { host_.servicesChanged(); }));
+        tokens_.push_back(account->queue.changed.add([this] {
+            // Not at once: whoever tells is in the middle of something
+            scrobbler_.executor->postMain(life_.guard([this] {
+                host_.servicesChanged();
+                host_.queueChanged();
+            }));
+        }));
+    }
 }
 
 // MARK: Settings
@@ -45,65 +43,52 @@ void PreferencesModel::change(std::string_view key, double value) {
     scrobbler_.settingStored(key);
 }
 
-// MARK: Account
+// MARK: Services
 
-void PreferencesModel::updateAccount() {
-    const AuthFlow& auth = scrobbler_.auth;
-    Account& a = account_;
-    a.buttonEnabled = true;
-    a.busy = false;
-    switch (auth.state()) {
-        case AuthState::NotAuthenticated:
-            a.name = "Not signed in";
-            a.status = "Sign in to scrobble";
-            a.button = "Sign In with Last.fm";
-            break;
-        case AuthState::RequestingToken:
-        case AuthState::ExchangingToken:
-            a.name = "Connecting...";
-            a.status = "";
-            a.buttonEnabled = false;                // with the words it had
-            a.busy = true;
-            break;
-        case AuthState::WaitingForApproval:
-            a.name = "Waiting...";
-            a.status = "Approve in browser";
-            a.button = "Cancel";
-            a.busy = true;
-            break;
-        case AuthState::Authenticated:
-            a.name = auth.session() ? auth.session()->username : "";
-            a.status = "Signed in";
-            a.button = "Sign Out";
-            break;
-        case AuthState::Error:
-            a.name = "Error";
-            a.status = auth.errorMessage().value_or("Authentication failed");
-            a.button = "Try Again";
-            break;
-    }
+PreferencesModel::Service PreferencesModel::service(std::size_t number) const {
+    const Account& a = account(number);
+    Service s;
+    s.canCheck = a.isConnected() || a.needsSignIn();
+    s.checked = s.canCheck && a.isEnabled();
+    s.status = a.statusText();
+    s.button = a.isSigningIn() ? "Cancel" : a.needsSignIn() ? "Reconnect..." : a.isConnected() ? "Disconnect" : "Connect...";
+    s.spokenButton = s.button + " " + a.info().name;
+    if (a.auth()) s.picture = a.auth()->picture();
+    return s;
 }
 
-void PreferencesModel::pressAccountButton() {
-    AuthFlow& auth = scrobbler_.auth;
-    if (auth.state() == AuthState::Authenticated) auth.signOut();
-    else if (auth.state() == AuthState::WaitingForApproval) auth.cancel();
-    else auth.start(nullptr);
+void PreferencesModel::switchService(std::size_t number, bool on) { account(number).setEnabled(on); }
+
+void PreferencesModel::pressServiceButton(std::size_t number) {
+    Account& a = account(number);
+    if (a.isSigningIn()) a.cancelSignIn();
+    else if (a.isConnected()) disconnectService(a, *prompts_);
+    else connectService(a, host_.askConnect, prompts_, scrobbler_.executor);
 }
 
 // MARK: Queue
 
-std::string PreferencesModel::queueLine() const {
-    const std::size_t inFlight = scrobbler_.queue.inFlightCount();
-    return "Queue: " + std::to_string(scrobbler_.queue.pendingCount()) + " pending" + (inFlight > 0 ? ", " + std::to_string(inFlight) + " submitting" : "");
-}
+std::vector<std::size_t> PreferencesModel::reloadPlays(const std::vector<std::size_t>& selected) {
+    std::set<std::pair<const Account*, std::string>> chosen;
+    for (const std::size_t row : selected)
+        if (row < plays_.size()) chosen.emplace(plays_[row].account, plays_[row].track.submissionId);
 
-std::string PreferencesModel::sessionLine() const { return "Session: " + std::to_string(scrobbler_.submitter.sessionCount()) + " scrobbled"; }
+    std::vector<std::size_t> selection;
+    plays_.clear();
+    for (const auto& account : scrobbler_.accounts.all()) {
+        for (Track& track : account->queue.pending()) {
+            if (chosen.contains({account.get(), track.submissionId})) selection.push_back(plays_.size());
+            plays_.push_back({account.get(), std::move(track)});
+        }
+    }
+    return selection;
+}
 
 std::string PreferencesModel::cell(std::size_t row, QueueColumn::What column) const {
     if (row >= plays_.size()) return {};
-    const Track& play = plays_[row];
+    const Track& play = plays_[row].track;
     switch (column) {
+        case QueueColumn::What::Service: return plays_[row].account->info().name;
         case QueueColumn::What::Artist: return play.artist;
         case QueueColumn::What::Title: return play.title;
         case QueueColumn::What::Album: return play.album.value_or("");
@@ -112,22 +97,23 @@ std::string PreferencesModel::cell(std::size_t row, QueueColumn::What column) co
     return {};
 }
 
-void PreferencesModel::deletePlays(std::vector<std::size_t> rows) {
-    if (rows.empty() || rows.front() >= plays_.size()) return;
+void PreferencesModel::deletePlays(const std::vector<std::size_t>& rows) {
+    // By the plays, not the rows: until the answer comes the list can be another one
+    std::vector<std::pair<Account*, std::string>> chosen;
+    for (const std::size_t row : rows)
+        if (row < plays_.size()) chosen.emplace_back(plays_[row].account, plays_[row].track.submissionId);
+    if (chosen.empty()) return;
     Prompt question;
-    question.title = rows.size() == 1 ? "Delete \"" + plays_[rows.front()].displayText() + "\" from the scrobble queue?"
+    question.title = rows.size() == 1 ? "Delete \"" + plays_[rows.front()].track.displayText() + "\" from the scrobble queue?"
                                       : "Delete " + std::to_string(rows.size()) + " tracks from the scrobble queue?";
-    question.message = "These tracks will not be scrobbled to Last.fm.";
+    question.message = "They will not be sent to the service they are queued for.";
     question.buttons = {"Delete", "Cancel"};
     question.cancel = 1;
     question.warning = true;
-    prompts_->ask(std::move(question), life_.guard([this, rows = std::move(rows)](int button) {
+    prompts_->ask(std::move(question), [chosen = std::move(chosen)](int button) {
         if (button != 0) return;
-        std::set<std::string> ids;
-        for (const std::size_t row : rows)          // by now the list can be another one
-            if (row < plays_.size()) ids.insert(plays_[row].submissionId);
-        scrobbler_.queue.remove(ids);
-    }));
+        for (const auto& [account, id] : chosen) account->queue.remove({id});
+    });
 }
 
 JL_COMPONENT_END

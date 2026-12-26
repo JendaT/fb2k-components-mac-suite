@@ -1,0 +1,208 @@
+groups 0 size 0 headers width 520 scale 1: 1935 cover 32
+  title 48+392 columns 452+60 at -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 0 -1
+  0 heading 6 wash (0 0 520 65) round (6 29 32 32)
+  1 heading 6 wash (0 65 520 145) round (6 94 32 32)
+  2 heading 6 wash (0 210 520 505) round (6 239 32 32)
+  3 heading 6 wash (0 715 520 105) round (6 744 32 32)
+  at 0 prepares 0-41 texts 6 from 0 beside covers 0 covers 6 (6 29 32 32) (6 279 32 32) wanted 0-3 0-3
+    redraws (0 0 44 300) (0 0 520 300) outside 1 (0 300 44 1635) / 1 (0 300 520 1635)
+  at 0.31 prepares 0-51 texts 8 from 10 beside covers 0 covers 8 (6 479 32 32) (6 784 32 32) wanted 1-5 2-4
+    redraws (0 506 44 301) (0 506 520 301) outside 2 (0 0 44 506) (0 807 44 1128) / 2 (0 0 520 506) (0 807 520 1128)
+  at 1 prepares 10-51 texts 7 from 37 beside covers 0 covers 7 (6 1609 32 32) (6 1899 32 32) wanted 4-7 4-7
+    redraws (0 1635 44 300) (0 1635 520 300) outside 1 (0 0 44 1635) / 1 (0 0 520 1635)
+groups 1 size 1 width 340 scale 1: 2112 cover 40
+  title 56+244 columns none 312+20 at -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+  0 heading -1 wash (0 0 340 48) round (6 4 40 40)
+  1 heading -1 wash (0 48 340 144) round (6 52 40 40)
+  2 heading -1 wash (0 192 340 576) round (6 196 40 40)
+  3 heading -1 wash (0 768 340 96) round (6 772 40 40)
+  at 0 prepares 0-39 texts 7 from 0 beside covers 0 covers 7 (6 4 40 40) (6 292 40 40) wanted 0-3 0-3
+    redraws (0 0 52 300) (0 0 340 300) outside 1 (0 300 52 1812) / 1 (0 300 340 1812)
+  at 0.31 prepares 0-44 texts 7 from 11 beside covers 0 covers 7 (6 532 40 40) (6 820 40 40) wanted 2-5 2-4
+    redraws (0 561 52 301) (0 561 340 301) outside 2 (0 0 52 561) (0 862 52 1250) / 2 (0 0 340 561) (0 862 340 1250)
+  at 1 prepares 5-44 texts 7 from 37 beside covers 0 covers 7 (6 1780 40 40) (6 2068 40 40) wanted 4-7 4-7
+    redraws (0 1812 52 300) (0 1812 340 300) outside 1 (0 0 52 1812) / 1 (0 0 340 1812)
+groups 2 size 2 headers width 230.5 scale 2: 2688 cover 96
+  title 64+106.5 columns none none 182.5+40 at -1 -1 -1 -1 -1 2 -1
+  0 heading 6 wash (0 0 230.5 88) round (6 36 48 48)
+  1 heading 6 wash (0 88 230.5 200) round (6 124 48 48)
+  2 heading 6 wash (0 288 230.5 704) round (6 324 48 48)
+  3 heading 6 wash (0 992 230.5 144) round (6 1028 48 48)
+  at 0 prepares 0-39 texts 4 from 0 beside covers 0 covers 4 (6 36 48 48) (6 236 48 48) wanted 0-3 0-3
+    redraws (0 0 60 300) (0 0 230.5 300) outside 1 (0 300 60 2388) / 1 (0 300 230.5 2388)
+  at 0.31 prepares 0-51 texts 6 from 11 beside covers 0 covers 6 (6 716 48 48) (6 1028 48 48) wanted 2-5 2-4
+    redraws (0 740 60 300.5) (0 740 230.5 300.5) outside 2 (0 0 60 740) (0 1040.5 60 1647.5) / 2 (0 0 230.5 740) (0 1040.5 230.5 1647.5)
+  at 1 prepares 13-51 texts 5 from 39 beside covers 0 covers 5 (6 2380 48 48) (6 2636 48 48) wanted 4-7 5-7
+    redraws (0 2388 60 300) (0 2388 230.5 300) outside 1 (0 0 60 2388) / 1 (0 0 230.5 2388)
+groups 3 size 0 icons width 120 scale 2: 1760 cover 64
+  title 48+48 columns none at -1 -1 -1 -1
+  0 heading -1 wash (0 0 120 40) round (6 4 32 32)
+  1 heading -1 wash (0 40 120 120) round (6 44 32 32)
+  2 heading -1 wash (0 160 120 480) round (6 164 32 32)
+  3 heading -1 wash (0 640 120 80) round (6 644 32 32)
+  at 0 prepares 0-40 texts 8 from 0 beside covers 0 covers 8 (6 4 32 32) (6 284 32 32) wanted 0-3 0-3
+    redraws (0 0 44 300) (0 0 120 300) outside 1 (0 300 44 1460) / 1 (0 300 120 1460)
+  at 0.31 prepares 0-44 texts 8 from 11 beside covers 0 covers 8 (6 444 32 32) (6 724 32 32) wanted 1-5 2-5
+    redraws (0 452.5 44 300.5) (0 452.5 120 300.5) outside 2 (0 0 44 452.5) (0 753 44 1007) / 2 (0 0 120 452.5) (0 753 120 1007)
+  at 1 prepares 4-44 texts 8 from 36 beside covers 0 covers 8 (6 1444 32 32) (6 1724 32 32) wanted 4-7 4-7
+    redraws (0 1460 44 300) (0 1460 120 300) outside 1 (0 0 44 1460) / 1 (0 0 120 1460)
+groups 4 size 1 headers icons width 520 scale 1.5: 2308 cover 60
+  title 56+408 columns none 492+20 at -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+  0 heading 6 wash (0 0 520 76) round (6 32 40 40)
+  1 heading 6 wash (0 76 520 172) round (6 108 40 40)
+  2 heading 6 wash (0 248 520 604) round (6 280 40 40)
+  3 heading 6 wash (0 852 520 124) round (6 884 40 40)
+  at 0 prepares 0-40 texts 5 from 0 beside covers 0 covers 5 (6 32 40 40) (6 280 40 40) wanted 0-3 0-3
+    redraws (0 0 52 300) (0 0 520 300) outside 1 (0 300 52 2008) / 1 (0 300 520 2008)
+  at 0.31 prepares 0-51 texts 6 from 11 beside covers 0 covers 6 (6 616 40 40) (6 884 40 40) wanted 2-5 2-4
+    redraws (0 622 52 300.666666667) (0 622 520 300.666666667) outside 2 (0 0 52 622) (0 922.666666667 52 1385.33333333) / 2 (0 0 520 622) (0 922.666666667 520 1385.33333333)
+  at 1 prepares 12-51 texts 6 from 38 beside covers 0 covers 6 (6 1996 40 40) (6 2264 40 40) wanted 4-7 5-7
+    redraws (0 2008 52 300) (0 2008 520 300) outside 1 (0 0 52 2008) / 1 (0 0 520 2008)
+groups 5 size 2 width 340 scale 1.5: 2464 cover 72
+  title 64+160 columns none none 236+96 at -1 -1 -1 -1 -1 -1 -1 2 2 -1
+  0 heading -1 wash (0 0 340 56) round (6 4 48 48)
+  1 heading -1 wash (0 56 340 168) round (6 60 48 48)
+  2 heading -1 wash (0 224 340 672) round (6 228 48 48)
+  3 heading -1 wash (0 896 340 112) round (6 900 48 48)
+  at 0 prepares 0-38 texts 6 from 0 beside covers 0 covers 6 (6 4 48 48) (6 284 48 48) wanted 0-3 0-3
+    redraws (0 0 60 300) (0 0 340 300) outside 1 (0 300 60 2164) / 1 (0 300 340 2164)
+  at 0.31 prepares 0-44 texts 7 from 11 beside covers 0 covers 7 (6 620 48 48) (6 956 48 48) wanted 2-5 2-4
+    redraws (0 670.666666667 60 300.666666667) (0 670.666666667 340 300.666666667) outside 2 (0 0 60 670.666666667) (0 971.333333333 60 1492.66666667) / 2 (0 0 340 670.666666667) (0 971.333333333 340 1492.66666667)
+  at 1 prepares 6-44 texts 6 from 38 beside covers 0 covers 6 (6 2132 48 48) (6 2412 48 48) wanted 4-7 5-7
+    redraws (0 2164 60 300) (0 2164 340 300) outside 1 (0 0 60 2164) / 1 (0 0 340 2164)
+groups 6 size 0 headers width 230.5 scale 1: 1935 cover 32
+  title 48+122.5 columns 182.5+40 at -1 -1 -1 -1 -1 0 -1
+  0 heading 6 wash (0 0 230.5 65) round (6 29 32 32)
+  1 heading 6 wash (0 65 230.5 145) round (6 94 32 32)
+  2 heading 6 wash (0 210 230.5 505) round (6 239 32 32)
+  3 heading 6 wash (0 715 230.5 105) round (6 744 32 32)
+  at 0 prepares 0-41 texts 6 from 0 beside covers 0 covers 6 (6 29 32 32) (6 279 32 32) wanted 0-3 0-3
+    redraws (0 0 44 300) (0 0 231 300) outside 1 (0 300 44 1635) / 1 (0 300 230.5 1635)
+  at 0.31 prepares 0-51 texts 8 from 10 beside covers 0 covers 8 (6 479 32 32) (6 784 32 32) wanted 1-5 2-4
+    redraws (0 506 44 301) (0 506 231 301) outside 2 (0 0 44 506) (0 807 44 1128) / 2 (0 0 230.5 506) (0 807 230.5 1128)
+  at 1 prepares 10-51 texts 7 from 37 beside covers 0 covers 7 (6 1609 32 32) (6 1899 32 32) wanted 4-7 4-7
+    redraws (0 1635 44 300) (0 1635 231 300) outside 1 (0 0 44 1635) / 1 (0 0 230.5 1635)
+groups 7 size 1 width 120 scale 1: 2112 cover 40
+  title 56+56 columns none none at -1 -1 -1 -1
+  0 heading -1 wash (0 0 120 48) round (6 4 40 40)
+  1 heading -1 wash (0 48 120 144) round (6 52 40 40)
+  2 heading -1 wash (0 192 120 576) round (6 196 40 40)
+  3 heading -1 wash (0 768 120 96) round (6 772 40 40)
+  at 0 prepares 0-39 texts 7 from 0 beside covers 0 covers 7 (6 4 40 40) (6 292 40 40) wanted 0-3 0-3
+    redraws (0 0 52 300) (0 0 120 300) outside 1 (0 300 52 1812) / 1 (0 300 120 1812)
+  at 0.31 prepares 0-44 texts 7 from 11 beside covers 0 covers 7 (6 532 40 40) (6 820 40 40) wanted 2-5 2-4
+    redraws (0 561 52 301) (0 561 120 301) outside 2 (0 0 52 561) (0 862 52 1250) / 2 (0 0 120 561) (0 862 120 1250)
+  at 1 prepares 5-44 texts 7 from 37 beside covers 0 covers 7 (6 1780 40 40) (6 2068 40 40) wanted 4-7 4-7
+    redraws (0 1812 52 300) (0 1812 120 300) outside 1 (0 0 52 1812) / 1 (0 0 120 1812)
+groups 8 size 2 headers icons width 520 scale 2: 2688 cover 96
+  title 64+160 columns none none 252+260 at -1 -1 -1 -1 -1 -1 -1 2 2 2 2 2 2 2 -1
+  0 heading 6 wash (0 0 520 88) round (6 36 48 48)
+  1 heading 6 wash (0 88 520 200) round (6 124 48 48)
+  2 heading 6 wash (0 288 520 704) round (6 324 48 48)
+  3 heading 6 wash (0 992 520 144) round (6 1028 48 48)
+  at 0 prepares 0-39 texts 4 from 0 beside covers 0 covers 4 (6 36 48 48) (6 236 48 48) wanted 0-3 0-3
+    redraws (0 0 60 300) (0 0 520 300) outside 1 (0 300 60 2388) / 1 (0 300 520 2388)
+  at 0.31 prepares 0-51 texts 6 from 11 beside covers 0 covers 6 (6 716 48 48) (6 1028 48 48) wanted 2-5 2-4
+    redraws (0 740 60 300.5) (0 740 520 300.5) outside 2 (0 0 60 740) (0 1040.5 60 1647.5) / 2 (0 0 520 740) (0 1040.5 520 1647.5)
+  at 1 prepares 13-51 texts 5 from 39 beside covers 0 covers 5 (6 2380 48 48) (6 2636 48 48) wanted 4-7 5-7
+    redraws (0 2388 60 300) (0 2388 520 300) outside 1 (0 0 60 2388) / 1 (0 0 520 2388)
+groups 9 size 0 icons width 340 scale 2: 1760 cover 64
+  title 48+196 columns 272+60 at -1 -1 -1 -1 -1 -1 -1 -1 0 -1
+  0 heading -1 wash (0 0 340 40) round (6 4 32 32)
+  1 heading -1 wash (0 40 340 120) round (6 44 32 32)
+  2 heading -1 wash (0 160 340 480) round (6 164 32 32)
+  3 heading -1 wash (0 640 340 80) round (6 644 32 32)
+  at 0 prepares 0-40 texts 8 from 0 beside covers 0 covers 8 (6 4 32 32) (6 284 32 32) wanted 0-3 0-3
+    redraws (0 0 44 300) (0 0 340 300) outside 1 (0 300 44 1460) / 1 (0 300 340 1460)
+  at 0.31 prepares 0-44 texts 8 from 11 beside covers 0 covers 8 (6 444 32 32) (6 724 32 32) wanted 1-5 2-5
+    redraws (0 452.5 44 300.5) (0 452.5 340 300.5) outside 2 (0 0 44 452.5) (0 753 44 1007) / 2 (0 0 340 452.5) (0 753 340 1007)
+  at 1 prepares 4-44 texts 8 from 36 beside covers 0 covers 8 (6 1444 32 32) (6 1724 32 32) wanted 4-7 4-7
+    redraws (0 1460 44 300) (0 1460 340 300) outside 1 (0 0 44 1460) / 1 (0 0 340 1460)
+groups 10 size 1 headers width 230.5 scale 1.5: 2308 cover 60
+  title 56+134.5 columns none 202.5+20 at -1 -1 -1 -1 -1 -1 -1
+  0 heading 6 wash (0 0 230.5 76) round (6 32 40 40)
+  1 heading 6 wash (0 76 230.5 172) round (6 108 40 40)
+  2 heading 6 wash (0 248 230.5 604) round (6 280 40 40)
+  3 heading 6 wash (0 852 230.5 124) round (6 884 40 40)
+  at 0 prepares 0-40 texts 5 from 0 beside covers 0 covers 5 (6 32 40 40) (6 280 40 40) wanted 0-3 0-3
+    redraws (0 0 52 300) (0 0 230.666666667 300) outside 1 (0 300 52 2008) / 1 (0 300 230.5 2008)
+  at 0.31 prepares 0-51 texts 6 from 11 beside covers 0 covers 6 (6 616 40 40) (6 884 40 40) wanted 2-5 2-4
+    redraws (0 622 52 300.666666667) (0 622 230.666666667 300.666666667) outside 2 (0 0 52 622) (0 922.666666667 52 1385.33333333) / 2 (0 0 230.5 622) (0 922.666666667 230.5 1385.33333333)
+  at 1 prepares 12-51 texts 6 from 38 beside covers 0 covers 6 (6 1996 40 40) (6 2264 40 40) wanted 4-7 5-7
+    redraws (0 2008 52 300) (0 2008 230.666666667 300) outside 1 (0 0 52 2008) / 1 (0 0 230.5 2008)
+groups 11 size 2 width 120 scale 1.5: 2464 cover 72
+  title 64+48 columns none none none at -1 -1 -1 -1
+  0 heading -1 wash (0 0 120 56) round (6 4 48 48)
+  1 heading -1 wash (0 56 120 168) round (6 60 48 48)
+  2 heading -1 wash (0 224 120 672) round (6 228 48 48)
+  3 heading -1 wash (0 896 120 112) round (6 900 48 48)
+  at 0 prepares 0-38 texts 6 from 0 beside covers 0 covers 6 (6 4 48 48) (6 284 48 48) wanted 0-3 0-3
+    redraws (0 0 60 300) (0 0 120 300) outside 1 (0 300 60 2164) / 1 (0 300 120 2164)
+  at 0.31 prepares 0-44 texts 7 from 11 beside covers 0 covers 7 (6 620 48 48) (6 956 48 48) wanted 2-5 2-4
+    redraws (0 670.666666667 60 300.666666667) (0 670.666666667 120 300.666666667) outside 2 (0 0 60 670.666666667) (0 971.333333333 60 1492.66666667) / 2 (0 0 120 670.666666667) (0 971.333333333 120 1492.66666667)
+  at 1 prepares 6-44 texts 6 from 38 beside covers 0 covers 6 (6 2132 48 48) (6 2412 48 48) wanted 4-7 5-7
+    redraws (0 2164 60 300) (0 2164 120 300) outside 1 (0 0 60 2164) / 1 (0 0 120 2164)
+window 12 size 0 headers width 520 scale 1: 13025 cover 32
+  title 48+392 columns 452+60 at -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 0 -1
+  13 heading 6 wash (0 4325 520 65) round (6 4354 32 32)
+  14 heading 6 wash (0 4390 520 145) round (6 4419 32 32)
+  15 heading 6 wash (0 4535 520 505) round (6 4564 32 32)
+  16 heading 6 wash (0 5040 520 105) round (6 5069 32 32)
+  at 0 prepares 0-40 texts 7 from 0 beside covers 0 covers 0 wanted 13-13 13-13
+    redraws (0 0 44 300) (0 0 520 300) outside 1 (0 300 44 12725) / 1 (0 300 520 12725)
+  at 0.31 prepares 71-143 texts 7 from 91 beside covers 0 covers 0 wanted 13-16 13-13
+    redraws (0 3944 44 301) (0 3944 520 301) outside 2 (0 0 44 3944) (0 4245 44 8780) / 2 (0 0 520 3944) (0 4245 520 8780)
+  at 1 prepares 301-341 texts 7 from 293 beside covers 0 covers 0 wanted 23-23 23-23
+    redraws (0 12725 44 300) (0 12725 520 300) outside 1 (0 0 44 12725) / 1 (0 0 520 12725)
+window 13 size 1 icons width 340 scale 1: 14400 cover 40
+  title 56+228 columns none 312+20 at -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+  13 heading -1 wash (0 4800 340 48) round (6 4804 40 40)
+  14 heading -1 wash (0 4848 340 144) round (6 4852 40 40)
+  15 heading -1 wash (0 4992 340 576) round (6 4996 40 40)
+  16 heading -1 wash (0 5568 340 96) round (6 5572 40 40)
+  at 0 prepares 0-39 texts 7 from 0 beside covers 0 covers 0 wanted 13-13 13-13
+    redraws (0 0 52 300) (0 0 340 300) outside 1 (0 300 52 14100) / 1 (0 300 340 14100)
+  at 0.31 prepares 59-130 texts 7 from 91 beside covers 0 covers 0 wanted 13-15 13-13
+    redraws (0 4371 52 300) (0 4371 340 300) outside 2 (0 0 52 4371) (0 4671 52 9729) / 2 (0 0 340 4371) (0 4671 340 9729)
+  at 1 prepares 261-300 texts 7 from 293 beside covers 0 covers 0 wanted 23-23 23-23
+    redraws (0 14100 52 300) (0 14100 340 300) outside 1 (0 0 52 14100) / 1 (0 0 340 14100)
+window 14 size 2 headers icons width 230.5 scale 2: 18112 cover 96
+  title 64+90.5 columns none none 182.5+40 at -1 -1 -1 -1 -1 2 -1
+  13 heading 6 wash (0 6016 230.5 88) round (6 6052 48 48)
+  14 heading 6 wash (0 6104 230.5 200) round (6 6140 48 48)
+  15 heading 6 wash (0 6304 230.5 704) round (6 6340 48 48)
+  16 heading 6 wash (0 7008 230.5 144) round (6 7044 48 48)
+  at 0 prepares 0-38 texts 5 from 0 beside covers 0 covers 0 wanted 13-13 13-13
+    redraws (0 0 60 300) (0 0 230.5 300) outside 1 (0 300 60 17812) / 1 (0 300 230.5 17812)
+  at 0.31 prepares 71-142 texts 6 from 91 beside covers 0 covers 0 wanted 13-15 13-13
+    redraws (0 5521.5 60 300.5) (0 5521.5 230.5 300.5) outside 2 (0 0 60 5521.5) (0 5822 60 12290) / 2 (0 0 230.5 5521.5) (0 5822 230.5 12290)
+  at 1 prepares 303-341 texts 5 from 295 beside covers 0 covers 0 wanted 23-23 23-23
+    redraws (0 17812 60 300) (0 17812 230.5 300) outside 1 (0 0 60 17812) / 1 (0 0 230.5 17812)
+window 15 size 0 width 120 scale 2: 12000 cover 64
+  title 48+64 columns none at -1 -1 -1 -1
+  13 heading -1 wash (0 4000 120 40) round (6 4004 32 32)
+  14 heading -1 wash (0 4040 120 120) round (6 4044 32 32)
+  15 heading -1 wash (0 4160 120 480) round (6 4164 32 32)
+  16 heading -1 wash (0 4640 120 80) round (6 4644 32 32)
+  at 0 prepares 0-40 texts 8 from 0 beside covers 0 covers 0 wanted 13-13 13-13
+    redraws (0 0 44 300) (0 0 120 300) outside 1 (0 300 44 11700) / 1 (0 300 120 11700)
+  at 0.31 prepares 58-131 texts 9 from 90 beside covers 0 covers 0 wanted 13-16 13-13
+    redraws (0 3627 44 300) (0 3627 120 300) outside 2 (0 0 44 3627) (0 3927 44 8073) / 2 (0 0 120 3627) (0 3927 120 8073)
+  at 1 prepares 260-300 texts 8 from 292 beside covers 0 covers 0 wanted 23-23 23-23
+    redraws (0 11700 44 300) (0 11700 120 300) outside 1 (0 0 44 11700) / 1 (0 0 120 11700)
+flat 16 size 1 headers width 520 scale 1.5: 2112 cover 60
+  title 8+472 columns none 492+20 at -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+  at 0 prepares 0-39 texts 7 from 0 beside covers 0 covers 0 wanted 0-0 0-0
+    redraws (0 0 0 0) (0 0 0 0) outside 0 / 0
+  at 0.31 prepares 0-44 texts 7 from 11 beside covers 0 covers 0 wanted 0-0 0-0
+    redraws (0 0 0 0) (0 0 0 0) outside 0 / 0
+  at 1 prepares 5-44 texts 7 from 37 beside covers 0 covers 0 wanted 0-0 0-0
+    redraws (0 0 0 0) (0 0 0 0) outside 0 / 0
+flat 17 size 2 width 340 scale 1.5: 2464 cover 72
+  title 8+160 columns none none 180+152 at -1 -1 -1 -1 -1 2 2 2 2 -1
+  at 0 prepares 0-38 texts 6 from 0 beside covers 0 covers 0 wanted 0-0 0-0
+    redraws (0 0 0 0) (0 0 0 0) outside 0 / 0
+  at 0.31 prepares 0-44 texts 7 from 11 beside covers 0 covers 0 wanted 0-0 0-0
+    redraws (0 0 0 0) (0 0 0 0) outside 0 / 0
+  at 1 prepares 6-44 texts 6 from 38 beside covers 0 covers 0 wanted 0-0 0-0
+    redraws (0 0 0 0) (0 0 0 0) outside 0 / 0

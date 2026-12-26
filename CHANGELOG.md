@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shared preferences UI utilities for consistent styling
 - Distribution packaging scripts
 - **Suite popover**: The download button beside "?" on every component's preferences page lists the suite's released components, installs or updates the ticked ones from GitHub and restarts foobar2000.
+- **Suite popover, component pages**: A click on a component opens its guide with pictures and what is new since the installed version, before installing or updating it. "Open Guide" under "?" goes to the component's own page.
 - **Preferences pages**: Album Art, Biography, BPM Analyzer, Effects DSP and Playback Controls have one, saying where their settings are.
 
 ### Changed
@@ -505,6 +506,23 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 
 ## Waveform Seekbar
 
+### [2.3.0] - 2026-12-25
+
+#### Added
+- **Cosmos**: A seventh category with four designs built from 3D fractals: Basilica, Hollow Moon, Shipyard and Daybreak.
+
+### [2.2.0] - 2026-12-25
+
+#### Added
+- **Render categories**: Classic (the default) or Light, Signal, Matter, Structure, Arcade and Craft, with 20 animated GPU designs that draw waveform and cursor as one.
+- **Design settings**: Own sliders per design; overlays and seeking work on all, zoom, glass and the level scale only in Classic.
+- **Quality**: High (the default) or Normal, which draws half the frames at a slightly lower resolution to save energy.
+- **Suite popover**: A button beside "?" in the settings lists the suite's other components and installs or updates them.
+
+#### Fixed
+- **Full cache**: Making room in a cache at its size limit no longer freezes the window.
+- **Quitting**: Analysis still running at quit can no longer crash foobar2000.
+
 ### [2.1.1] - 2026-12-04
 
 #### Added
@@ -637,22 +655,35 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 
 ## Last.fm Scrobbler
 
-### [Unreleased]
+### [1.5.0] - 2026-12-25
 
 #### Added
+- **More services**: Scrobbles to Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito, Pleroma and compatible servers (Libre.fm, ListenBrainz, Rocksky and Pleroma not yet tested with a real account), any number at once, each with its own queue.
 - **Slideshow**: Header button cycles through Recent Tracks and the top charts; right-click sets interval and screens.
+- **Suite popover**: The download button beside "?" installs or updates the suite's other components.
+- **Chart Type**: New submenu in the widget's context menu.
 - **Component details**: A "?" button next to the preferences title shows the component file, version and layout element names.
 
 #### Changed
+- **Preferences**: A services list with status replaces the Last.fm account section; the queue table shows the service.
+- **Preferences scroll**: The page scrolls when the window is too short for it.
 - **Reload icon**: Now the standard macOS refresh symbol.
 - **Chart arrows**: Soft radial shade around each chevron instead of full-height bands.
 - **Empty and error screens**: Header row stays visible above the message.
+- **Narrow widgets**: Header pills no longer cover the profile image.
+- **Show Stats in Tracks view**: Turning it off no longer empties the recent tracks.
 - **About**: Shows the layout element name and preferences path; MIT license line replaces the copyright notice.
 - **Preferences title**: Same size as foobar2000's own page titles.
 
 #### Fixed
+- **Lost scrobbles**: Scrobbles made while offline, or being sent when foobar2000 quits or crashes, are kept and sent later instead of discarded.
+- **Rejected batch**: One scrobble that Last.fm rejects no longer takes the rest of its batch with it.
+- **Queue selection**: Stays on the selected scrobbles when the queue changes.
+- **Failed chart refresh**: No longer shows the previous chart under the new title.
 - **Glass background**: The widget no longer goes blank once the style-switch animation ends.
 - **Fast switching**: A late reply no longer overwrites the screen now shown.
+- **Refresh in Tracks view**: Refresh Now and Chart Period no longer load charts.
+- **Reload hover**: No longer stays highlighted after the pointer leaves the widget.
 
 ### [1.4.1] - 2026-10-12
 
@@ -730,6 +761,14 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 ---
 
 ## Album Art
+
+### [Unreleased]
+
+#### Fixed
+- **Save, right album**: covers go to the album that was searched for, also when the track changes while the viewer is open.
+- **Save, right picture**: "Save Selected" saves the picture on screen or ticked by hand, never the one shown before it.
+- **Network and external drives**: covers are saved to the album folder and embedded there too; untested in the app.
+- **Replacing a file**: always asks, also with "Remember my choice".
 
 ### [1.2.0] - 2026-12-05
 
@@ -1423,3 +1462,18 @@ First release, contributed by @Scannou (#56).
 
 #### Notes
 - **Hosted components**: The full preview needs Playback Controls 0.2.0, Album Art 1.2.0, Waveform Seekbar 2.1.1, Spectrum 1.1.2, Vectorscope 1.1.2, Spectrogram 0.1.1 and the SimPlaylist release after 1.6.1.
+
+## LAN Remote
+
+### [0.1.0] - 2026-12-25
+
+First release, contributed by @Scannou (#50).
+
+#### Added
+- **Web remote**: Control foobar2000 from a phone's browser on the local network; scan the QR code in Preferences > Tools > LAN Remote.
+- **Pairing**: Off until enabled; phones pair with a code in the QR link.
+- **Playback and volume**: Now playing with tap-to-seek, transport buttons, fine dB volume with a ceiling, mute.
+- **Current List**: The whole playing playlist, opened at the playing track, with a drag handle for long lists.
+- **Playlists**: Playlist browser with Playlist Organizer folders and the playing playlist; a tap plays only the track the phone showed.
+- **Themes**: System, Dark, Light, High contrast, Dim and Red.
+- **Suite popover**: The download button beside "?" installs or updates the suite's other components.

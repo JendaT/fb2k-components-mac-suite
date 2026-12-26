@@ -32,6 +32,7 @@ void SeekbarScene::reloadSettings() {
     _sizes.setSize(_settings.textSize);
     _phrases.configure(_settings.phraseMarkers, _settings.phraseLength, _settings.phraseBreakColours, _settings.phraseFollowGrid);
     _view.configure(_settings.zoomEnabled, _settings.zoomFollow);
+    if (_designActive) _view.reset();
     follow();
     _mixer->configure(_settings.controlsMode == settings::ControlsMixer, _settings.beatSize, _settings.snapToBeat,
                       _settings.phraseFollowGrid);
@@ -48,6 +49,7 @@ void SeekbarScene::reloadColours() {
     _look = { _settings.style, _settings.mono, _settings.split, _settings.gradientBands, _settings.bodyTintStrength,
               theme::deriveTokens(theme::RGB::fromARGB(_colours.wave), background) };
     _picture.recolour();
+    _host.coloursChanged();
 }
 
 void SeekbarScene::setPresentation(const SlotPresentation &presentation) {
@@ -103,6 +105,41 @@ void SeekbarScene::follow() {
     if (_view.following()) _view.follow(_position, wavePixels(), _host.now(), _mixer->shownOutput());
 }
 
+// The zoom belongs to Classic, and so does the glass
+void SeekbarScene::setDesignActive(bool on) {
+    if (on == _designActive) return;
+    _designActive = on;
+    if (on) {
+        _view.reset();
+        _picture.drop();        // not needed until Classic is back
+    }
+    reloadColours();
+    _host.redraw();
+}
+
+void SeekbarScene::setDesignWaiting(bool on) {
+    if (on == _designWaiting) return;
+    _designWaiting = on;
+    _host.redraw();
+}
+
+void SeekbarScene::moveDesignCursor(double position) {
+    const double before = _position;
+    setPosition(position);
+    if (!_settings.cursorTime || !(_duration > 0.0)) return;
+    const Rect cursor = layout::cursorRect(_host.bounds(), waveformRect());
+    const auto placed = [&](double at) { return overlay::cursorX(_view.range(), _host.scale(), cursor, at); };
+    const std::optional<double> x = placed(position);
+    if (!x) return;
+    const bool sameSecond = std::floor(position * _duration) == std::floor(before * _duration);
+    if (sameSecond && x == placed(before)) return;
+    const std::optional<Rect> chip = overlay::chipRect(_sizes, cursor, overlay::formatClock(position * _duration), *x);
+    if (sameSecond && chip == _chipDrawn) return;
+    for (const std::optional<Rect> &r : { _chipDrawn, chip }) {
+        if (r) _host.redrawPart(r->inset(-1.0, -1.0));
+    }
+}
+
 bool SeekbarScene::hasTrack() const { return _data && _data->isValid() && _duration > 0.0; }
 
 const WaveformDetail *SeekbarScene::usableDetail() const {
@@ -112,12 +149,16 @@ const WaveformDetail *SeekbarScene::usableDetail() const {
 // MARK: - Layout
 
 layout::Scales SeekbarScene::scales() const {
-    return { _sizes.scale(), _settings.timeRuler, _settings.levelScale, _presentation };
+    return { _sizes.scale(), _settings.timeRuler, _settings.levelScale, _presentation, _designActive };
 }
 
 // On whole pixels: the picture is built at the pixel size and would be
 // resampled (blurred) into a rect that isn't, e.g. beside a 67.2 pt gutter
 Rect SeekbarScene::waveformRect() { return _host.aligned(layout::waveformRect(_host.bounds(), scales())); }
+
+Rect SeekbarScene::designRect() {
+    return layout::designRect(_host.bounds(), waveformRect(), layout::rulerHeight(_host.bounds(), scales()));
+}
 
 // The summary and the readout show with the analytics controls, as the
 // preferences set them
@@ -155,14 +196,18 @@ bool SeekbarScene::snapLineShown(const Rect &wave) {
 
 // MARK: - Drawing
 
-bool SeekbarScene::opaque() const { return !seeThrough() && (_colours.background >> 24) == 0xFF; }
+bool SeekbarScene::opaque() const { return !_designActive && !seeThrough() && (_colours.background >> 24) == 0xFF; }
 
 void SeekbarScene::draw(Canvas &canvas) {
     const Rect bounds = _host.bounds();
     // Over glass an opaque colour is left out so the blur shows, but a
     // translucent one tints it. A host that shows through gets no fill at all.
     const std::uint32_t alpha = _colours.background >> 24;
-    if (!seeThrough() || (!_presentation.transparent && alpha > 0 && alpha < 0xFF)) {
+    const double ruler = layout::rulerHeight(bounds, scales());
+    if (_designActive) {
+        // The design has its rect; the ruler's strip is ours
+        if (ruler > 0.0 && !seeThrough()) canvas.fill(Shape::of({ 0, 0, bounds.w, ruler }), { themeColour({ _colours.background }) });
+    } else if (!seeThrough() || (!_presentation.transparent && alpha > 0 && alpha < 0xFF)) {
         canvas.fill(Shape::of(bounds), { themeColour({ _colours.background }) });
     }
 
@@ -171,24 +216,29 @@ void SeekbarScene::draw(Canvas &canvas) {
     const overlay::Frame frame{ canvas, _sizes, _look.tokens, bounds, wave, layout::cursorRect(bounds, wave),
                                 _host.scale(), _view.range(), _duration };
     const int lanes = laneCount(_settings.style, _settings.mono, _settings.split, _data);
-    overlay::drawGuides(frame, _settings.style, lanes, hasWaveform);
+    if (!_designActive) overlay::drawGuides(frame, _settings.style, lanes, hasWaveform);
 
     if (hasWaveform) {
         const Size pixels = _host.pixels({ wave.w, wave.h });
         const auto whole = [](double v) { return static_cast<std::size_t>(std::max<std::int64_t>(0, std::llround(v))); };
-        _picture.draw(canvas, { _data, usableDetail(), wave, whole(pixels.w), whole(pixels.h), frame.scale, frame.zoom,
-                                _view.following() && _view.settled(_host.now()), _host.resizing() }, _look);
+        if (!_designActive) {
+            _picture.draw(canvas, { _data, usableDetail(), wave, whole(pixels.w), whole(pixels.h), frame.scale, frame.zoom,
+                                    _view.following() && _view.settled(_host.now()), _host.resizing() }, _look);
+        } else if (_pointer) {
+            _picture.gather(*_data, whole(pixels.w), wave.w);
+        }
         _phrases.draw(frame, *_log);        // under the played part's dimming and the cursor
     } else {
-        overlay::drawPlaceholder(frame, *_text, _analyzing);
+        overlay::drawPlaceholder(frame, *_text, _analyzing || (_designActive && _designWaiting));
     }
+    if (hasWaveform && _designActive && _designWaiting) overlay::drawPlaceholder(frame, *_text, true);
 
-    if (const double ruler = layout::rulerHeight(bounds, scales()); ruler > 0.0) overlay::drawRuler(frame, ruler);
+    if (ruler > 0.0) overlay::drawRuler(frame, ruler);
     if (wave.right() < bounds.right()) {
         overlay::drawLevelScale(frame, _settings.style, lanes, _settings.split && _data && _data->channelCount == 2);
     }
 
-    if (playedShown()) drawPlayed(frame);
+    if (!_designActive && playedShown()) drawPlayed(frame);
     if (hasWaveform && _duration > 0.0 && _mixer->loop().active()) overlay::drawLoop(frame, _mixer->shownLoop());
     if (hasWaveform && _settings.clipMarkers) overlay::drawClipMarkers(frame, *_data, _settings.clipMarkerOpacity, _painter);
     drawCursor(frame);
@@ -249,15 +299,21 @@ void SeekbarScene::drawPlayed(const overlay::Frame &frame) {
 }
 
 void SeekbarScene::drawCursor(const overlay::Frame &frame) {
+    _chipDrawn.reset();
     if (_duration <= 0.0 || (_position <= 0.0 && !_playing)) return;
     const std::optional<double> x = overlay::cursorX(frame, _position);
     if (!x) return;
-    if (playedShown() && CursorEffectModel::drawsCursor(_settings.cursorEffect)) {
+    if (_designActive) {
+        // The design draws the line
+    } else if (playedShown() && CursorEffectModel::drawsCursor(_settings.cursorEffect)) {
         _effects.drawCursor(effectFrame(frame), frame.cursor, *x);
     } else {
         overlay::drawCursorLine(frame, *x);
     }
-    if (_settings.cursorTime) overlay::drawChip(frame, overlay::formatClock(_position * _duration), *x);
+    if (!_settings.cursorTime) return;
+    const std::string time = overlay::formatClock(_position * _duration);
+    _chipDrawn = overlay::chipRect(_sizes, frame.cursor, time, *x);
+    overlay::drawChip(frame, time, *x);
 }
 
 void SeekbarScene::drawOverlays(const overlay::Frame &frame) {
@@ -293,6 +349,7 @@ void SeekbarScene::drawReadout(const overlay::Frame &frame) {
 
 void SeekbarScene::pointerEntered(Point at) {
     _pointer = at;
+    _host.mouseAt(at);
     _mixer->updateLowLatency();
     _host.redraw();
 }
@@ -300,11 +357,17 @@ void SeekbarScene::pointerEntered(Point at) {
 // The bar shows on hover, its segments light under the mouse
 void SeekbarScene::pointerMoved(Point at) {
     _pointer = at;
+    _host.mouseAt(at);
     _host.redraw();
 }
 
-void SeekbarScene::pointerLeft() {
+void SeekbarScene::forgetPointer() {
     _pointer.reset();
+    _host.mouseAt(std::nullopt);
+}
+
+void SeekbarScene::pointerLeft() {
+    forgetPointer();
     _mixer->updateLowLatency();
     _host.redraw();
 }
@@ -343,6 +406,7 @@ void SeekbarScene::press(const PointerInput &input) {
 
 void SeekbarScene::drag(Point at) {
     if (_pointer) _pointer->x = at.x;
+    _host.mouseAt(_host.bounds().contains(at) ? std::optional(at) : std::nullopt);
     if (_mixer->loopDragging()) {
         _mixer->dragLoop(secondsAt(at.x));
         _host.redraw();
@@ -381,10 +445,12 @@ void SeekbarScene::seekTo(double x) {
     // its audio without a seek
     if (_mixer->throughDeck()) {
         _view.holdSpot(across, _host.now());
+        _host.willSeek(click->seconds);
         _mixer->play(*click);
         return;
     }
     if (_view.following()) _view.setSpot(across);
+    _host.willSeek(click->seconds);
     _host.seek(click->seconds);
 }
 
@@ -446,7 +512,7 @@ void SeekbarScene::store(const char *key, int value) {
 
 // MARK: - Zoom
 
-bool SeekbarScene::canZoom() const { return _settings.zoomEnabled && hasTrack(); }
+bool SeekbarScene::canZoom() const { return _settings.zoomEnabled && !_designActive && hasTrack(); }
 
 // About the pointer, within the zoom the track's analysis supports: its
 // blocks, or the fine detail's when there is one

@@ -34,8 +34,16 @@ void PlaylistImports::add(const NodePtr &node, PlaylistNode *folder) {
     else o_.tree.addRoot(node);
 }
 
+void PlaylistImports::warn(const std::string &title, const std::string &message) const {
+    o_.prompts->ask({title, message, {}, -1, true}, nullptr);
+}
+
 PlaylistNode *PlaylistImports::folderFor(const NodePtr &selected) {
     return !selected || selected->isFolder() ? selected.get() : selected->parent();
+}
+
+NodePtr PlaylistImports::selectedFolder(const NodePtr &selected) {
+    return selected && selected->isFolder() ? selected : nullptr;
 }
 
 // --- An exported tree
@@ -95,6 +103,12 @@ void PlaylistImports::addMissing() {
 }
 
 // --- Strawberry
+
+bool PlaylistImports::hasStrawberry(const std::string &database) const {
+    if (o_.exists(database)) return true;
+    warn("Strawberry Not Found", "Could not find Strawberry database at the expected location.");
+    return false;
+}
 
 // Made where it is missing. Nothing if there is no name in the path and no base.
 PlaylistNode *PlaylistImports::folderAt(std::string_view path, PlaylistNode *base) {
@@ -165,7 +179,7 @@ void PlaylistImports::addPlain(const std::string &name, const std::function<std:
 bool PlaylistImports::importDeadbeef(const std::string &folder, const std::string &shown, PlaylistNode *into) {
     const std::string playlists = o_.in(folder, "playlists");
     if (!o_.exists(playlists)) {
-        o_.prompts->ask({"DeaDBeeF Not Found", "Could not find DeaDBeeF playlists at " + o_.in(shown, "playlists"), {}, -1, true}, nullptr);
+        warn("DeaDBeeF Not Found", "Could not find DeaDBeeF playlists at " + o_.in(shown, "playlists"));
         return false;
     }
     const Result<std::string> config = o_.text(o_.in(folder, "config"));
@@ -197,6 +211,29 @@ bool PlaylistImports::importDeadbeef(const std::string &folder, const std::strin
     return true;
 }
 
+bool PlaylistImports::importVox(const std::string &database, PlaylistNode *into) {
+    if (!o_.exists(database)) {
+        warn("Vox Not Found", "Could not find Vox database at ~/Library/Containers/com.coppertino.Vox");
+        return false;
+    }
+    const auto db = Database::open(database, Database::Mode::ReadOnly);
+    if (!db) {
+        o_.note("Failed to open Vox database");
+        return false;
+    }
+    Count count;
+    const Status read = eachVoxPlaylist(*db.value(), *o_.log, [&](int64_t id, const std::string &name) {
+        addPlain(name, [&] { return voxTracks(*db.value(), id); }, into, count);
+    });
+    if (!read) {
+        o_.note("Failed to query Vox playlists");
+        return false;
+    }
+    o_.tree.save();
+    o_.note("Imported " + std::to_string(count.playlists) + " playlists with " + std::to_string(count.tracks) + " tracks from Vox (loading async)");
+    return true;
+}
+
 // --- The old foo_plorg
 
 std::string PlaylistImports::uniqueName(const std::string &name) const {
@@ -219,6 +256,17 @@ std::map<std::string, std::string> PlaylistImports::idsByName(const std::string 
     }
     o_.note("Loaded " + number(out.size()) + " playlists from index.txt");
     return out;
+}
+
+std::string PlaylistImports::oldPlaylists(const std::string &theme) const {
+    const std::string folder = o_.in(path::parent(theme, o_.style), "playlists-v2.0");
+    o_.note("Selected theme file: " + theme);
+    o_.note("Playlists directory: " + folder);
+    return folder;
+}
+
+void PlaylistImports::oldOrganizerCancelled() const {
+    o_.note("Path mapping cancelled");
 }
 
 void PlaylistImports::importOldOrganizer(const std::string &theme, const std::string &playlists, const FolderMapping &mapping, PlaylistNode *folder) {

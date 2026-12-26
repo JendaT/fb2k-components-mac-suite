@@ -57,6 +57,10 @@ public:
     // A text that the field has to show again, if the typed one is no name.
     std::optional<std::string> rename(const NodePtr &node, std::string_view typed);
 
+    // The tree as it is stored, in place of a file or link of that name, also of a read-only one: the user has agreed
+    // to that in the system's panel. How it went is only logged.
+    void exportTree(const std::string &file) const;
+
 private:
     using OldNames = std::vector<std::pair<NodePtr, std::string>>;
     void insertBeside(const NodePtr &clicked, const NodePtr &node);

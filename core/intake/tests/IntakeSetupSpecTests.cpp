@@ -81,23 +81,23 @@ static void testJson() {
     SetupSpec typed = goodSpec();
     typed.library += "/";
     typed.income[0].path += "/";
-    const SetupSpec cleaned = cleanedSetupSpec(typed);
+    const SetupSpec cleaned = cleanedSetupSpec(typed, kPosix);
     CHECK(cleaned.library == goodSpec().library && cleaned.income[0].path == goodSpec().income[0].path,
           "cleanedSetupSpec drops one trailing slash from every path");
 }
 
 static void testLexical() {
     g_context = "lexical";
-    CHECK(lexicalSetupProblems(goodSpec(), kRules).empty(), "a good spec has no problems");
+    CHECK(lexicalSetupProblems(goodSpec(), kRules, kPosix).empty(), "a good spec has no problems");
 
     SetupSpec s = goodSpec();
     s.income.clear();
-    CHECK(hasProblem(lexicalSetupProblems(s, kRules), SetupField::Income, -1, kSetupNoIncomeText), "no income folder");
+    CHECK(hasProblem(lexicalSetupProblems(s, kRules, kPosix), SetupField::Income, -1, kSetupNoIncomeText), "no income folder");
 
     auto rowProblem = [](const std::string &name, const std::string &path = "/Users/x/Music/in") {
         SetupSpec t = goodSpec();
         t.income.push_back({name, path, "web"});
-        return problemsFor(lexicalSetupProblems(t, kRules), SetupField::Income);
+        return problemsFor(lexicalSetupProblems(t, kRules, kPosix), SetupField::Income);
     };
     CHECK(onlyText(rowProblem("")) == kSetupNameEmptyText, "name empty");
     CHECK(rowProblem("")[0].row == 1, "the row of the problem");
@@ -117,7 +117,7 @@ static void testLexical() {
     CHECK(onlyText(rowProblem("fixture-income")) == "Two folders are named \"fixture-income\".", "a repeat");
     SetupSpec nfd = goodSpec();
     nfd.income = {{"Caf\xC3\xA9", "/Users/x/Music/a", "web"}, {"Cafe\xCC\x81", "/Users/x/Music/b", "web"}};
-    std::vector<SetupProblem> dup = lexicalSetupProblems(nfd, kRules);
+    std::vector<SetupProblem> dup = lexicalSetupProblems(nfd, kRules, kPosix);
     CHECK(dup.size() == 1 && dup[0].row == 1 && dup[0].text == "Two folders are named \"Cafe\xCC\x81\".",
           "a repeat after NFC, on the second row");
     CHECK(onlyText(rowProblem("in", "Music/in")) == kSetupPathText, "a relative income path");
@@ -131,26 +131,26 @@ static void testLexical() {
 
     s = goodSpec();
     s.library = "";
-    CHECK(hasProblem(lexicalSetupProblems(s, kRules), SetupField::Library, -1, kSetupPathText), "library required");
+    CHECK(hasProblem(lexicalSetupProblems(s, kRules, kPosix), SetupField::Library, -1, kSetupPathText), "library required");
     s.library = "music.hq";
-    CHECK(onlyText(problemsFor(lexicalSetupProblems(s, kRules), SetupField::Library)) == kSetupPathText,
+    CHECK(onlyText(problemsFor(lexicalSetupProblems(s, kRules, kPosix), SetupField::Library)) == kSetupPathText,
           "a relative library");
     s = goodSpec();
     s.hiresLibrary = "";
-    CHECK(problemsFor(lexicalSetupProblems(s, kRules), SetupField::HiresLibrary).empty(), "hi-res empty: same as library");
+    CHECK(problemsFor(lexicalSetupProblems(s, kRules, kPosix), SetupField::HiresLibrary).empty(), "hi-res empty: same as library");
     s.hiresLibrary = "/Volumes/music/../uhq";
-    CHECK(onlyText(problemsFor(lexicalSetupProblems(s, kRules), SetupField::HiresLibrary)) == kSetupPathText,
+    CHECK(onlyText(problemsFor(lexicalSetupProblems(s, kRules, kPosix), SetupField::HiresLibrary)) == kSetupPathText,
           "a hi-res library with ..");
     s = goodSpec();
     s.journalPath = "";
-    CHECK(onlyText(problemsFor(lexicalSetupProblems(s, kRules), SetupField::Journal)) == kSetupPathText,
+    CHECK(onlyText(problemsFor(lexicalSetupProblems(s, kRules, kPosix), SetupField::Journal)) == kSetupPathText,
           "journal required");
-    CHECK(setupProblemLine(problemsFor(lexicalSetupProblems(s, kRules), SetupField::Journal)[0]) == kSetupPathText,
+    CHECK(setupProblemLine(problemsFor(lexicalSetupProblems(s, kRules, kPosix), SetupField::Journal)[0]) == kSetupPathText,
           "a field's line has no row");
 
     g_context = "lexical-rules";
     auto rulesProblems = [](const SetupSpec &spec, const std::string &rules) {
-        return problemsFor(lexicalSetupProblems(spec, rules), SetupField::Rules);
+        return problemsFor(lexicalSetupProblems(spec, rules, kPosix), SetupField::Rules);
     };
     CHECK(onlyText(rulesProblems(goodSpec(), "")) == kSetupPathText, "no rules folder");
     CHECK(onlyText(rulesProblems(goodSpec(), "/")) == kSetupPathText, "the root folder");
@@ -180,23 +180,23 @@ static void testLexical() {
 
     g_context = "lexical-trees";
     const std::vector<std::string> incomes = {"/Users/x/Music/fixture-income", "/Volumes/music/drop"};
-    CHECK(lexicalTreeProblems({"/Volumes/music/fixture-library/music.hq"}, incomes, kRules).empty(), "a good tree");
-    CHECK(lexicalTreeProblems({"/Volumes/music/fixture-library/music.hq", ""}, incomes, kRules).empty(),
+    CHECK(lexicalTreeProblems({"/Volumes/music/fixture-library/music.hq"}, incomes, kRules, kPosix).empty(), "a good tree");
+    CHECK(lexicalTreeProblems({"/Volumes/music/fixture-library/music.hq", ""}, incomes, kRules, kPosix).empty(),
           "hi-res empty: same as library");
-    CHECK(onlyText(lexicalTreeProblems({""}, incomes, kRules)) == kSetupPathText, "library required");
-    CHECK(onlyText(lexicalTreeProblems({"/"}, incomes, kRules)) == kSetupPathText, "not the root folder");
-    std::vector<SetupProblem> t = lexicalTreeProblems({"/Volumes/music"}, incomes, kRules);
+    CHECK(onlyText(lexicalTreeProblems({""}, incomes, kRules, kPosix)) == kSetupPathText, "library required");
+    CHECK(onlyText(lexicalTreeProblems({"/"}, incomes, kRules, kPosix)) == kSetupPathText, "not the root folder");
+    std::vector<SetupProblem> t = lexicalTreeProblems({"/Volumes/music"}, incomes, kRules, kPosix);
     CHECK(t.size() == 1 && t[0].field == SetupField::Library && t[0].text == kSetupTreeIncomeText,
           "a library folder that holds an income folder");
-    t = lexicalTreeProblems({"/Volumes/music/fixture-library/music.hq", "/Users/x/Music/fixture-income"}, incomes, kRules);
+    t = lexicalTreeProblems({"/Volumes/music/fixture-library/music.hq", "/Users/x/Music/fixture-income"}, incomes, kRules, kPosix);
     CHECK(t.size() == 1 && t[0].field == SetupField::HiresLibrary && t[0].text == kSetupTreeIncomeText,
           "a hi-res folder that is an income folder");
-    t = lexicalTreeProblems({"/Users/x"}, {}, kRules);
+    t = lexicalTreeProblems({"/Users/x"}, {}, kRules, kPosix);
     CHECK(t.size() == 1 && t[0].text ==
                                "The rules folder /Users/x/.config/intake/rules is inside this library folder. Move the "
                                "rules first.",
           "the saved rules folder inside a library folder");
-    CHECK(lexicalTreeProblems({"/Users/x/.config/intake/rules/sub"}, {}, kRules).empty(),
+    CHECK(lexicalTreeProblems({"/Users/x/.config/intake/rules/sub"}, {}, kRules, kPosix).empty(),
           "a tree inside the rules folder is not this check");
 }
 
@@ -209,23 +209,23 @@ static void testDiskFacts() {
         return DiskKind::Missing;
     };
     const auto kind = [](DiskKind k) { return [k](const std::string &) { return k; }; };
-    CHECK(diskFactFor("/Users/x/a", none, kind(DiskKind::Folder)).kind == DiskKind::Folder, "a folder");
-    CHECK(diskFactFor("/Users/x/a", none, kind(DiskKind::Other)).kind == DiskKind::Other, "a file");
-    DiskFact fact = diskFactFor("/Volumes/fixture-share-not-here/music/fixture-library", none, missing);
+    CHECK(diskFactFor("/Users/x/a", none, kind(DiskKind::Folder), kPosix).kind == DiskKind::Folder, "a folder");
+    CHECK(diskFactFor("/Users/x/a", none, kind(DiskKind::Other), kPosix).kind == DiskKind::Other, "a file");
+    DiskFact fact = diskFactFor("/Volumes/fixture-share-not-here/music/fixture-library", none, missing, kPosix);
     CHECK(fact.unmountedVolume == "fixture-share-not-here" && fact.kind == DiskKind::Missing, "an unmounted share");
     CHECK(diskProblemText(SetupField::Library, fact) == "The volume fixture-share-not-here is not mounted.",
           "its text");
     CHECK(asked.empty(), "and nobody looks at the disk");
-    CHECK(unmountedVolumeOf("/volumes/Share/x", none) == "Share", "/Volumes in any case");
-    CHECK(unmountedVolumeOf("/System/Volumes/Data/Volumes/Share/x", none) == "Share", "the Data volume's spelling");
+    CHECK(unmountedVolumeOf("/volumes/Share/x", none, kPosix) == "Share", "/Volumes in any case");
+    CHECK(unmountedVolumeOf("/System/Volumes/Data/Volumes/Share/x", none, kPosix) == "Share", "the Data volume's spelling");
     MountEntry share;
     share.mountPoint = "/Volumes/Share";
-    CHECK(unmountedVolumeOf("/Volumes/Share/x", {share}).empty(), "a mounted share");
-    CHECK(unmountedVolumeOf("/Volumes/Share", {share}).empty(), "the mount point itself");
-    CHECK(unmountedVolumeOf("/Volumes/Share-1/x", {share}) == "Share-1", "another name is another volume");
-    CHECK(unmountedVolumeOf("/Users/x/Volumes/Share", none).empty(), "only at the top");
-    CHECK(unmountedVolumeOf("/Volumes", none).empty(), "/Volumes itself is no volume");
-    DiskFact mounted = diskFactFor("/Volumes/Share/fixture-library", {share}, missing);
+    CHECK(unmountedVolumeOf("/Volumes/Share/x", {share}, kPosix).empty(), "a mounted share");
+    CHECK(unmountedVolumeOf("/Volumes/Share", {share}, kPosix).empty(), "the mount point itself");
+    CHECK(unmountedVolumeOf("/Volumes/Share-1/x", {share}, kPosix) == "Share-1", "another name is another volume");
+    CHECK(unmountedVolumeOf("/Users/x/Volumes/Share", none, kPosix).empty(), "only at the top");
+    CHECK(unmountedVolumeOf("/Volumes", none, kPosix).empty(), "/Volumes itself is no volume");
+    DiskFact mounted = diskFactFor("/Volumes/Share/fixture-library", {share}, missing, kPosix);
     CHECK(mounted.unmountedVolume.empty() && mounted.kind == DiskKind::Missing, "mounted: looked at (and missing here)");
     CHECK(asked == std::vector<std::string>({"/Volumes/Share/fixture-library"}), "once");
 
@@ -248,37 +248,37 @@ static void testDiskFacts() {
 
 static void testDefaults() {
     g_context = "defaults";
-    CHECK(defaultIncomeName("/Users/x/Music/fixture-income") == "fixture-income", "the last component");
-    CHECK(defaultIncomeName("/Users/x/Music/fixture-income/") == "fixture-income", "after a trailing slash");
-    CHECK(defaultIncomeName("/") == "", "the root folder has no name");
-    CHECK(defaultJournalPath("/Volumes/music/fixture-library/music.hq") ==
+    CHECK(defaultIncomeName("/Users/x/Music/fixture-income", kPosix) == "fixture-income", "the last component");
+    CHECK(defaultIncomeName("/Users/x/Music/fixture-income/", kPosix) == "fixture-income", "after a trailing slash");
+    CHECK(defaultIncomeName("/", kPosix) == "", "the root folder has no name");
+    CHECK(defaultJournalPath("/Volumes/music/fixture-library/music.hq", kPosix) ==
               "/Volumes/music/fixture-library/music.meta/intake-journal.ndjson",
           "next to the library");
-    CHECK(defaultJournalPath("/Volumes/music") == "/Volumes/music/music.meta/intake-journal.ndjson",
+    CHECK(defaultJournalPath("/Volumes/music", kPosix) == "/Volumes/music/music.meta/intake-journal.ndjson",
           "a library at a share's root: inside it");
-    CHECK(defaultJournalPath("/volumes/music") == "/volumes/music/music.meta/intake-journal.ndjson",
+    CHECK(defaultJournalPath("/volumes/music", kPosix) == "/volumes/music/music.meta/intake-journal.ndjson",
           "/Volumes in any case");
-    CHECK(defaultJournalPath("/x") == "/x/music.meta/intake-journal.ndjson", "a library at /x: inside it");
-    CHECK(defaultJournalPath("/x/y") == "/x/music.meta/intake-journal.ndjson", "/x/y: next to it");
-    CHECK(defaultJournalPath("/x/y/") == "/x/music.meta/intake-journal.ndjson", "after cleanTypedPath");
-    CHECK(defaultJournalPath("").empty() && defaultJournalPath("/").empty() && defaultJournalPath("lib").empty() &&
-              defaultJournalPath("/x/../y").empty(),
+    CHECK(defaultJournalPath("/x", kPosix) == "/x/music.meta/intake-journal.ndjson", "a library at /x: inside it");
+    CHECK(defaultJournalPath("/x/y", kPosix) == "/x/music.meta/intake-journal.ndjson", "/x/y: next to it");
+    CHECK(defaultJournalPath("/x/y/", kPosix) == "/x/music.meta/intake-journal.ndjson", "after cleanTypedPath");
+    CHECK(defaultJournalPath("", kPosix).empty() && defaultJournalPath("/", kPosix).empty() && defaultJournalPath("lib", kPosix).empty() &&
+              defaultJournalPath("/x/../y", kPosix).empty(),
           "no default for an unusable library");
-    CHECK(defaultRulesDir("/Users/x") == "/Users/x/.config/intake/rules", "the rules folder");
-    CHECK(defaultRulesDir("").empty(), "no home, no default");
+    CHECK(defaultRulesDir("/Users/x", kPosix) == "/Users/x/.config/intake/rules", "the rules folder");
+    CHECK(defaultRulesDir("", kPosix).empty(), "no home, no default");
 
-    CHECK(cleanTypedPath("/a/b/") == "/a/b", "one trailing slash dropped");
-    CHECK(cleanTypedPath("/a/b//") == "/a/b/", "only one");
-    CHECK(cleanTypedPath("/") == "/", "not from / itself");
-    CHECK(cleanTypedPath(" /a ") == " /a ", "nothing else: spaces stay");
-    CHECK(cleanTypedPath("") == "", "empty stays empty");
+    CHECK(cleanTypedPath("/a/b/", kPosix) == "/a/b", "one trailing slash dropped");
+    CHECK(cleanTypedPath("/a/b//", kPosix) == "/a/b/", "only one");
+    CHECK(cleanTypedPath("/", kPosix) == "/", "not from / itself");
+    CHECK(cleanTypedPath(" /a ", kPosix) == " /a ", "nothing else: spaces stay");
+    CHECK(cleanTypedPath("", kPosix) == "", "empty stays empty");
 
     SetupSpec s = goodSpec();
-    CHECK(setupTrees(s) == std::vector<std::string>({s.library}), "one tree without a hi-res library");
+    CHECK(setupTrees(s, kPosix) == std::vector<std::string>({s.library}), "one tree without a hi-res library");
     s.hiresLibrary = s.library + "/";
-    CHECK(setupTrees(s).size() == 1, "a hi-res library equal to the library adds no tree");
+    CHECK(setupTrees(s, kPosix).size() == 1, "a hi-res library equal to the library adds no tree");
     s.hiresLibrary = "/Volumes/music/fixture-library/music.uhq";
-    CHECK(setupTrees(s) == std::vector<std::string>({goodSpec().library, s.hiresLibrary}), "two trees");
+    CHECK(setupTrees(s, kPosix) == std::vector<std::string>({goodSpec().library, s.hiresLibrary}), "two trees");
     CHECK(setupSourceTypes() == std::vector<std::string>({"web", "soulseek", "manual"}) &&
               SetupIncome().sourceType == "web",
           "the types, new rows get web");
@@ -319,19 +319,70 @@ static void testTopLevelNames() {
     }
 }
 
-// Refused today. Whether the CLI takes drive and share paths is not decided.
-static void testDrivePaths() {
+static void testDrivePathsWithPosix() {
     g_context = "drive";
     for (const std::string path : {"D:\\Music", "D:/Music", "\\\\nas\\music"}) {
         SetupSpec s = goodSpec();
         s.income[0].path = s.library = s.hiresLibrary = s.journalPath = path;
-        const std::vector<SetupProblem> problems = lexicalSetupProblems(s, path);
+        const std::vector<SetupProblem> problems = lexicalSetupProblems(s, path, kPosix);
         for (SetupField field : {SetupField::Income, SetupField::Library, SetupField::HiresLibrary, SetupField::Journal,
                                  SetupField::Rules}) {
             CHECK(onlyText(problemsFor(problems, field)) == kSetupPathText, "each field asks for a full path");
         }
-        CHECK(defaultJournalPath(path).empty(), "no journal proposed");
+        CHECK(defaultJournalPath(path, kPosix).empty(), "no journal proposed");
     }
+}
+
+static void testWindowsPaths() {
+    g_context = "windows";
+    CHECK_EQ(cleanTypedPath("D:/Music/", kWindows), "D:\\Music", "one separator at the end goes, and / is written as \\");
+    CHECK_EQ(cleanTypedPath("D:\\", kWindows), "D:\\", "a whole drive keeps its own");
+    CHECK_EQ(cleanTypedPath("\\\\nas\\music\\", kWindows), "\\\\nas\\music", "a whole share has none");
+    CHECK_EQ(cleanTypedPath("Music/x/", kWindows), "Music/x/", "nothing changes in a path that is refused");
+
+    CHECK_EQ(defaultIncomeName("D:\\In\\web\\", kWindows), "web", "the last name");
+    CHECK_EQ(defaultIncomeName("\\\\nas\\income", kWindows), "income", "a share's name");
+    CHECK_EQ(defaultIncomeName("E:\\", kWindows), "", "a drive has none");
+
+    CHECK_EQ(defaultJournalPath("D:/Music", kWindows), "D:\\music.meta\\intake-journal.ndjson", "beside the library");
+    CHECK_EQ(defaultJournalPath("D:\\", kWindows), "D:\\music.meta\\intake-journal.ndjson", "a whole drive: in it");
+    CHECK_EQ(defaultJournalPath("\\\\nas\\music", kWindows), "\\\\nas\\music\\music.meta\\intake-journal.ndjson",
+             "a whole share: in it");
+    CHECK_EQ(defaultJournalPath("\\\\nas\\music\\hq", kWindows), "\\\\nas\\music\\music.meta\\intake-journal.ndjson",
+             "a folder of a share: beside it");
+    CHECK_EQ(defaultJournalPath("/music", kWindows), "", "no drive: none");
+    CHECK_EQ(defaultRulesDir("C:\\Users\\Test", kWindows), "C:\\Users\\Test\\.config\\intake\\rules", "in the profile");
+
+    SetupSpec s;
+    s.income = {{"web", "D:/Income/web", "web"}, {"nas", "\\\\nas\\income", "web"}};
+    s.library = "D:\\Music";
+    s.journalPath = "D:\\music.meta\\intake-journal.ndjson";
+    const std::string rules = "C:\\Users\\Test\\.config\\intake\\rules";
+    CHECK(lexicalSetupProblems(s, rules, kWindows).empty(), "drive and share paths are fine");
+    CHECK(setupSpecJson(cleanedSetupSpec(s, kWindows)).find("\"path\":\"D:\\\\Income\\\\web\"") != std::string::npos,
+          "the spec has them with \\");
+    CHECK(problemsFor(lexicalSetupProblems(s, "d:/Music/rules", kWindows), SetupField::Rules)[0].text ==
+              kSetupRulesInsideText,
+          "rules in the library, whatever the case of the drive");
+    for (const std::string path : {"/Volumes/music", "C:Music", "\\Music", "Music", "D:\\a\\..\\b", "D:\\a\\\\b"}) {
+        SetupSpec bad = s;
+        bad.income.resize(1);
+        bad.income[0].path = bad.library = bad.hiresLibrary = bad.journalPath = path;
+        const std::vector<SetupProblem> problems = lexicalSetupProblems(bad, path, kWindows);
+        for (SetupField field : {SetupField::Income, SetupField::Library, SetupField::HiresLibrary, SetupField::Journal,
+                                 SetupField::Rules}) {
+            CHECK(onlyText(problemsFor(problems, field)) == kSetupPathTextWindows, "each field asks for a full path");
+        }
+    }
+
+    const std::vector<SetupProblem> holds = lexicalTreeProblems({"D:\\", ""}, {"D:\\Income"}, rules, kWindows);
+    CHECK(onlyText(holds) == kSetupTreeIncomeText, "a whole drive holds the income folder");
+    CHECK_EQ(onlyText(lexicalTreeProblems({"C:\\", ""}, {}, rules, kWindows)),
+             "The rules folder " + rules + " is inside this library folder. Move the rules first.", "or the rules");
+
+    int asked = 0;
+    const DiskFact fact = diskFactFor("D:\\Music", {}, [&](const std::string &) { asked++; return DiskKind::Folder; }, kWindows);
+    CHECK(fact.kind == DiskKind::Folder && asked == 1 && fact.unmountedVolume.empty(), "the disk is asked once");
 }
 
 TEST(suite) {
@@ -341,5 +392,6 @@ TEST(suite) {
     testDefaults();
     testSpecFileNames();
     testTopLevelNames();
-    testDrivePaths();
+    testDrivePathsWithPosix();
+    testWindowsPaths();
 }

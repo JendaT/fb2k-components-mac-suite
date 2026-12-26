@@ -1,0 +1,54 @@
+# What a heading says: duration, caption and badge texts and their parts, and the dimmed part of a text in UTF-16 units.
+# kind, title or text, seconds, badge, icon, badge colour, title size, tile or hover, then the answer
+dim	plain							
+dim								
+dim	a (live)							2+6
+dim	(a) b [c]							0+3,6+3
+dim	a (b [c) d] e							2+9
+dim	a) b							1+1
+dim	]x							0+1
+dim	((a) b) c							0+7
+dim	[(])x							0+4
+dim	a (never closed							2+13
+dim	\xC5\xBDlu\xC5\xA5ou\xC4\x8Dk\xC3\xBD (\xF0\x9F\x98\x80 k\xC5\xAF\xC5\x88) x							10+8
+dim	\xE3\x82\xA2\xE3\x83\xAB\xE3\x83\x90\xE3\x83\xA0 (\xE5\xAE\x8C\xE5\x85\xA8\xE7\x89\x88) [2 discs]							5+5,11+9
+dim	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx (tail)							301+6
+dim	a\tb (c\nd) e							4+5
+dim	()[]							0+4
+dim	\xEF\xBC\x89\xEF\xBC\x88							
+caption	Album	0						Album
+caption	Album	-3						Album
+caption	Album	0.4						Album  \xE2\x80\xA2  0:00
+caption	Album	0.5						Album  \xE2\x80\xA2  0:01
+caption	Album	0.05						Album  \xE2\x80\xA2  0:00
+caption	Album	59.4						Album  \xE2\x80\xA2  0:59
+caption	Album	59.5						Album  \xE2\x80\xA2  1:00
+caption	Album	60						Album  \xE2\x80\xA2  1:00
+caption	Album	599.5						Album  \xE2\x80\xA2  10:00
+caption	Album	3599.4						Album  \xE2\x80\xA2  59:59
+caption	Album	3599.5						Album  \xE2\x80\xA2  1:00:00
+caption	Album	3600						Album  \xE2\x80\xA2  1:00:00
+caption	Album	36000						Album  \xE2\x80\xA2  10:00:00
+caption	Album	359999.5						Album  \xE2\x80\xA2  100:00:00
+caption	Album	2147483646						Album  \xE2\x80\xA2  596523:14:06
+caption	Album	2147483647						Album  \xE2\x80\xA2  596523:14:06
+caption	Album	1e300						Album  \xE2\x80\xA2  596523:14:06
+caption	Album	inf						Album  \xE2\x80\xA2  0:00
+caption	Album	nan						Album
+caption	Album	off						Album
+caption		75						  \xE2\x80\xA2  1:15
+caption	\xC3\x85got \xE2\x80\x93 \xC3\x98st (1999)	75						\xC3\x85got \xE2\x80\x93 \xC3\x98st (1999)  \xE2\x80\xA2  1:15
+heading	Album	75		0	0	13		Album  \xE2\x80\xA2  1:15	5 semibold 13 text|9 digits 12 metadata	
+heading	Album	0	Ambient	0	0	13		Album  Ambient	5 semibold 13 text|9 regular 13 secondary	
+heading	\xC5\xBD\xC3\xA1nr \xF0\x9F\x98\x80	3725	Ambient \xE9\x9F\xB3\xE6\xA5\xBD	5	FF8000C0	14		\xC5\xBD\xC3\xA1nr \xF0\x9F\x98\x80  \xE2\x80\xA2  1:02:05  \xE2\x9A\xA0 Ambient \xE9\x9F\xB3\xE6\xA5\xBD	7 semibold 14 text|12 digits 13 metadata|14 regular 14 FF8000C0	
+heading	Album	75		0	0	13	tile	Album\n1:15	5 semibold 13 text|5 digits 12 metadata	
+heading	Album	0	Ambient	0	0	13	tile	Album  Ambient	5 semibold 13 text|9 regular 13 secondary	
+heading	\xC5\xBD\xC3\xA1nr \xF0\x9F\x98\x80	3725	Ambient \xE9\x9F\xB3\xE6\xA5\xBD	5	FF8000C0	14	tile	\xC5\xBD\xC3\xA1nr \xF0\x9F\x98\x80\n1:02:05  \xE2\x9A\xA0 Ambient \xE9\x9F\xB3\xE6\xA5\xBD	7 semibold 14 text|8 digits 13 metadata|14 regular 14 FF8000C0	
+heading	Album	75		0	0	13	hover	Album  \xE2\x80\xA2  1:15	5 semibold 13 text|9 digits 12 metadata	underlined
+heading	Album	0	Ambient	0	0	13	hover	Album  Ambient	5 semibold 13 text|9 regular 13 secondary	underlined
+heading	\xC5\xBD\xC3\xA1nr \xF0\x9F\x98\x80	3725	Ambient \xE9\x9F\xB3\xE6\xA5\xBD	5	FF8000C0	14	hover	\xC5\xBD\xC3\xA1nr \xF0\x9F\x98\x80  \xE2\x80\xA2  1:02:05  \xE2\x9A\xA0 Ambient \xE9\x9F\xB3\xE6\xA5\xBD	7 semibold 14 text|12 digits 13 metadata|14 regular 14 FF8000C0	underlined
+heading	Album	off	Ambient	99	00000001	12		Album  Ambient	5 semibold 12 text|9 regular 12 00000001	
+heading		75		0	0	13		  \xE2\x80\xA2  1:15	9 digits 12 metadata	
+heading	Album	75	x	7	0	9		Album  \xE2\x80\xA2  1:15  \xE2\x9C\x93 x	5 semibold 9 text|9 digits 10 metadata|5 regular 9 secondary	
+heading	Album	75		0	0	11		Album  \xE2\x80\xA2  1:15	5 semibold 11 text|9 digits 10 metadata	
+heading	\xEF\xBB\xBFMarked	75	x	1	0	13		\xEF\xBB\xBFMarked  \xE2\x80\xA2  1:15  \xE2\x97\x8B x	7 semibold 13 text|9 digits 12 metadata|5 regular 13 secondary	

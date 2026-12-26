@@ -2,11 +2,12 @@
 //  ArtistImage.mm
 //  foo_jl_biography_mac
 //
-//  core's image of an artist as an object, for arrays and for the archives of saved galleries, which name this class
+//  core's image of an artist as an object, for arrays
 //
 
 #import "ArtistImage.h"
 #import "Bridge.h"
+#include "biography/GalleryStrip.h"
 
 using CoreImage = jl::biography::ArtistImage;
 
@@ -32,42 +33,24 @@ using CoreImage = jl::biography::ArtistImage;
 }
 
 - (BOOL)isEqual:(id)object {
-    return [object isKindOfClass:[ArtistImage class]] && _core.url == [object core].url;
+    return [object isKindOfClass:[ArtistImage class]] && _core == [object core];
 }
 
 - (NSUInteger)hash {
     return self.url.hash;
 }
 
-#pragma mark - NSSecureCoding
-
-+ (BOOL)supportsSecureCoding {
-    return YES;
-}
-
-- (void)encodeWithCoder:(NSCoder *)coder {
-    [coder encodeObject:self.url forKey:@"url"];
-    [coder encodeObject:_core.thumbnailUrl ? [NSURL URLWithString:jl::ns(*_core.thumbnailUrl)] : nil forKey:@"thumbnailURL"];
-    [coder encodeInteger:static_cast<NSInteger>(_core.type) forKey:@"imageType"];
-    [coder encodeInteger:static_cast<NSInteger>(_core.source) forKey:@"source"];
-    [coder encodeInteger:_core.likes forKey:@"likes"];
-    [coder encodeDouble:_core.originalSize.w forKey:@"originalWidth"];
-    [coder encodeDouble:_core.originalSize.h forKey:@"originalHeight"];
-}
-
-- (nullable instancetype)initWithCoder:(NSCoder *)coder {
-    NSURL *url = [coder decodeObjectOfClass:[NSURL class] forKey:@"url"];
-    if (!url) return nil;
-    NSURL *thumbnailURL = [coder decodeObjectOfClass:[NSURL class] forKey:@"thumbnailURL"];
-
-    return [self initWithCore:{
-        .url = jl::str(url.absoluteString),
-        .thumbnailUrl = jl::optStr(thumbnailURL.absoluteString),
-        .type = static_cast<jl::biography::ArtistImageType>([coder decodeIntegerForKey:@"imageType"]),
-        .source = static_cast<jl::biography::BiographySource>([coder decodeIntegerForKey:@"source"]),
-        .likes = [coder decodeIntegerForKey:@"likes"],
-        .originalSize = {[coder decodeDoubleForKey:@"originalWidth"], [coder decodeDoubleForKey:@"originalHeight"]},
-    }];
-}
-
 @end
+
+BOOL BiographyNeedsLightGround(NSImage *logo) {
+    constexpr std::size_t kSide = 32;
+    std::array<std::uint8_t, kSide * kSide * 4> pixels{};
+    CGImageRef image = [logo CGImageForProposedRect:NULL context:nil hints:nil];
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context = CGBitmapContextCreate(pixels.data(), kSide, kSide, 8, kSide * 4, space, static_cast<CGBitmapInfo>(kCGImageAlphaPremultipliedLast));
+    CGColorSpaceRelease(space);
+    if (!context) return NO;
+    CGContextDrawImage(context, CGRectMake(0, 0, kSide, kSide), image);
+    CGContextRelease(context);
+    return jl::biography::needsLightGround(pixels);
+}

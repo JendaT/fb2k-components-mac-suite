@@ -8,9 +8,11 @@
 #import "BiographyContentView.h"
 #import "../Core/ArtistImage.h"
 #import "ArtistGalleryView.h"
+#import "BiographyCreditView.h"
 #import "Bridge.h"
 #import <QuartzCore/QuartzCore.h>
 #include "biography/BiographyText.h"
+#include "biography/CreditText.h"
 #include "biography/PanelLayout.h"
 
 @interface BiographyContentView () <NSTextViewDelegate, ArtistGalleryViewDelegate>
@@ -24,18 +26,25 @@
 
 // Fixed bottom bar
 @property (nonatomic, strong) NSView *bottomBar;
-@property (nonatomic, strong) NSTextField *sourceLabel;
+@property (nonatomic, strong) BiographyCreditView *creditView;
 @property (nonatomic, strong) NSScrollView *tagsScrollView;
 @property (nonatomic, strong) NSStackView *tagsStack;
 
 @end
 
-@implementation BiographyContentView
+@implementation BiographyContentView {
+    std::string _name, _text;                                      // of the article that is shown
+    std::vector<jl::MenuItem> _texts;
+    std::string _sourcePage;
+    CGFloat _shownSize;                                            // of the text that is shown
+    BOOL _hasStrip, _hasTags;                                      // if there is room for them
+}
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (self) {
         [self setupUI];
+        self.textSize = jl::biography::kNormalTextSize;
     }
     return self;
 }
@@ -65,10 +74,10 @@
 - (void)createBottomBar {
     self.bottomBar = [[NSView alloc] initWithFrame:NSZeroRect];
 
-    self.sourceLabel = [NSTextField labelWithString:@""];
-    self.sourceLabel.font = [NSFont systemFontOfSize:10];
-    self.sourceLabel.textColor = [NSColor tertiaryLabelColor];
-    self.sourceLabel.hidden = YES;
+    self.creditView = [[BiographyCreditView alloc] initWithFrame:NSZeroRect];
+    self.creditView.hidden = YES;
+    __weak typeof(self) weakSelf = self;
+    self.creditView.onTexts = ^{ [weakSelf openTextMenu]; };
 
     // Tags stack inside a horizontal scroll view
     self.tagsStack = [[NSStackView alloc] init];
@@ -84,7 +93,7 @@
     self.tagsScrollView.backgroundColor = [NSColor clearColor];
     self.tagsScrollView.hidden = YES;
 
-    [self.bottomBar addSubview:self.sourceLabel];
+    [self.bottomBar addSubview:self.creditView];
     [self.bottomBar addSubview:self.tagsScrollView];
     [self addSubview:self.bottomBar];
 }
@@ -98,6 +107,7 @@
     self.textView.drawsBackground = NO;
     self.textView.textColor = [NSColor secondaryLabelColor];
     self.textView.font = [NSFont systemFontOfSize:13];
+    self.textView.delegate = self;
     self.textView.textContainerInset = NSMakeSize(12, 12);
     self.textView.autoresizingMask = NSViewWidthSizable;
     [self.textView.textContainer setWidthTracksTextView:YES];
@@ -117,17 +127,27 @@
     [self addSubview:self.scrollView];
 }
 
+- (void)setTextSize:(CGFloat)textSize {
+    _textSize = textSize;
+    [self.creditView setTextColor:NSColor.tertiaryLabelColor linkColor:NSColor.secondaryLabelColor size:jl::biography::creditSize(textSize) alignment:NSTextAlignmentLeft];
+    self.galleryView.captionSize = jl::biography::captionSize(textSize);
+    self.needsLayout = YES;
+}
+
 #pragma mark - Layout
 
 - (void)layout {
     [super layout];
 
-    CGFloat galleryHeight = self.galleryView.hidden ? 0 : self.galleryView.galleryHeight;
-    const auto layout = jl::biography::panelLayout(jl::size(self.bounds.size), !self.sourceLabel.hidden,
-                                                   !self.tagsScrollView.hidden, galleryHeight);
+    const CGFloat galleryHeight = _hasStrip ? self.galleryView.galleryHeight : 0;
+    std::optional<double> credit;
+    if (!self.creditView.hidden) credit = [self.creditView sizeForWidth:jl::biography::creditWidth(self.bounds.size.width)].height;
+    const auto layout = jl::biography::panelLayout(jl::size(self.bounds.size), credit, _hasTags, galleryHeight);
+    self.tagsScrollView.hidden = !layout.tags;
+    self.galleryView.hidden = layout.gallery.h <= 0;
 
     self.bottomBar.frame = jl::cg(layout.bottomBar);
-    [self layoutBottomBar];
+    [self layoutBottomBar:credit];
     self.galleryView.frame = jl::cg(layout.gallery);
     self.scrollView.frame = jl::cg(layout.text);
 
@@ -139,16 +159,9 @@
     [self.textView sizeToFit];
 }
 
-- (void)layoutBottomBar {
-    std::optional<double> sourceHeight;
-    if (!self.sourceLabel.hidden) {
-        [self.sourceLabel sizeToFit];
-        sourceHeight = self.sourceLabel.frame.size.height;
-    }
-
-    const auto layout = jl::biography::bottomBarLayout(jl::size(self.bottomBar.bounds.size), sourceHeight,
-                                                       !self.tagsScrollView.hidden);
-    if (layout.source) self.sourceLabel.frame = jl::cg(*layout.source);
+- (void)layoutBottomBar:(std::optional<double>)credit {
+    const auto layout = jl::biography::bottomBarLayout(jl::size(self.bottomBar.bounds.size), credit, !self.tagsScrollView.hidden);
+    if (layout.credit) self.creditView.frame = jl::cg(*layout.credit);
     if (layout.tags) {
         self.tagsScrollView.frame = jl::cg(*layout.tags);
         // Size the tags stack to fit its content
@@ -165,32 +178,59 @@
 
 #pragma mark - Content
 
-- (void)updateWithBiography:(const jl::biography::Biography &)biography {
+- (void)updateWithPage:(const jl::biography::ArtistPage &)page calendar:(const jl::LocalCalendar &)calendar {
     NSMutableAttributedString *content = [[NSMutableAttributedString alloc] init];
-    for (const auto &run : jl::biography::articleText(biography)) {
-        NSDictionary *attributes = run.font ? @{
-            NSFontAttributeName: jl::font(*run.font),
-            NSForegroundColorAttributeName: jl::colour({run.colour}, nil)
-        } : @{};
+    for (const auto &run : jl::biography::articleText(page, calendar, self.textSize)) {
+        NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
+        if (run.font) {
+            attributes[NSFontAttributeName] = jl::font(*run.font);
+            attributes[NSForegroundColorAttributeName] = jl::colour({run.colour}, nil);
+        }
+        if (run.action != jl::biography::kNoAction) attributes[NSLinkAttributeName] = @(run.action).stringValue;
         [content appendAttributedString:[[NSAttributedString alloc] initWithString:jl::ns(run.text) attributes:attributes]];
     }
-    [self.textView.textStorage setAttributedString:content];
+    // Set only if it changes, for the sake of what is selected.
+    const BOOL isSame = [self.textView.string isEqualToString:content.string];
+    if (!isSame || _shownSize != self.textSize) {
+        const NSRange selected = self.textView.selectedRange;
+        [self.textView.textStorage setAttributedString:content];
+        if (isSame) self.textView.selectedRange = selected;
+        _shownSize = self.textSize;
+    }
 
-    // Update source
-    const std::string source = jl::biography::sourceLine(biography.source);
-    if (!source.empty()) self.sourceLabel.stringValue = jl::ns(source);
-    self.sourceLabel.hidden = source.empty();
+    const auto credit = jl::biography::pageCredit(page);
+    [self.creditView showRuns:credit];
+    self.creditView.hidden = credit.empty();
+    _texts = jl::biography::textMenu(page);
+    _sourcePage = page.texts.empty() ? std::string() : jl::biography::webUrl(page.texts.front().credit.pageUrl);
 
-    // Update tags
-    [self updateTags:jl::ns(biography.tags.value_or(std::vector<std::string>()))];
+    [self updateTags:jl::ns(page.tags)];
+    [self updateImages:page];
 
     // Force layout
     [self setNeedsLayout:YES];
     [self layoutSubtreeIfNeeded];
 
+    const std::string text = page.texts.empty() ? std::string() : page.texts.front().text;
+    if (page.who.name == _name && text == _text) return;
+    _name = page.who.name;
+    _text = text;
     // PERF-11: Force synchronous text layout then scroll once
     [self.textView.layoutManager ensureLayoutForTextContainer:self.textView.textContainer];
     [self scrollToBeginning];
+}
+
+- (void)updateImages:(const jl::biography::ArtistPage &)page {
+    if (page.images.empty()) {
+        if (!page.imagesPending) [self.galleryView clear];
+        else if (!self.galleryView.isLoading) self.galleryView.isLoading = YES;
+        _hasStrip = page.imagesPending;
+        return;
+    }
+    NSMutableArray<ArtistImage *> *images = [NSMutableArray arrayWithCapacity:page.images.size()];
+    for (const auto &image : page.images) [images addObject:[[ArtistImage alloc] initWithCore:image]];
+    if (self.galleryView.isLoading || ![self.galleryView.images isEqualToArray:images]) self.galleryView.images = images;
+    _hasStrip = YES;
 }
 
 - (void)updateTags:(NSArray<NSString *> *)tags {
@@ -200,10 +240,7 @@
         [v removeFromSuperview];
     }
 
-    if (tags.count == 0) {
-        self.tagsScrollView.hidden = YES;
-        return;
-    }
+    _hasTags = tags.count > 0;
 
     // Show more tags since they're scrollable now
     NSUInteger max = MIN(tags.count, jl::biography::kMaxTags);
@@ -218,49 +255,44 @@
         tag.alignment = NSTextAlignmentCenter;
         [self.tagsStack addArrangedSubview:tag];
     }
-    self.tagsScrollView.hidden = NO;
 }
 
-- (void)clear {
-    [self.textView.textStorage setAttributedString:[[NSAttributedString alloc] initWithString:@""]];
-    self.sourceLabel.hidden = YES;
-    self.tagsScrollView.hidden = YES;
-    for (NSView *v in [self.tagsStack.arrangedSubviews copy]) {
-        [self.tagsStack removeArrangedSubview:v];
-        [v removeFromSuperview];
-    }
-
-    // Clear gallery
-    [self.galleryView clear];
-    self.galleryView.hidden = YES;
+- (void)openTextMenu {
+    __weak typeof(self) weakSelf = self;
+    NSMenu *menu = jl::menu(_texts, [weakSelf](int chosen) { [weakSelf pickText:chosen]; });
+    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(NSMinX(self.creditView.frame), NSMaxY(self.creditView.frame)) inView:self.bottomBar];
 }
 
-#pragma mark - Gallery
-
-- (void)updateGalleryImages:(NSArray<ArtistImage *> *)images {
-    if (!images || images.count == 0) {
-        self.galleryView.hidden = YES;
-        [self.galleryView clear];
-    } else {
-        self.galleryView.images = images;
-        self.galleryView.hidden = NO;
+- (void)pickText:(int)chosen {
+    if (chosen == jl::biography::kOpenSourcePage) {
+        [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:jl::ns(_sourcePage)]];
+    } else if ([self.delegate respondsToSelector:@selector(contentView:didPickTextOf:)]) {
+        [self.delegate contentView:self didPickTextOf:static_cast<jl::biography::BiographySource>(chosen)];
     }
-
-    [self setNeedsLayout:YES];
-    [self layoutSubtreeIfNeeded];
 }
 
-- (void)setGalleryLoading:(BOOL)loading {
-    if (loading) {
-        self.galleryView.isLoading = YES;
-        self.galleryView.hidden = NO;
-    } else {
-        self.galleryView.isLoading = NO;
-        // Don't hide here - wait for images to arrive
-    }
+#pragma mark - NSTextViewDelegate
 
-    [self setNeedsLayout:YES];
-    [self layoutSubtreeIfNeeded];
+- (BOOL)textView:(NSTextView *)textView clickedOnLink:(id)link atIndex:(NSUInteger)index {
+    const int action = [link intValue];
+    if (action == jl::biography::kChooseArtist) {
+        if ([self.delegate respondsToSelector:@selector(contentViewWantsChooser:)]) [self.delegate contentViewWantsChooser:self];
+    } else if (action >= 0 && [self.delegate respondsToSelector:@selector(contentView:didPickSimilarAtIndex:)]) {
+        [self.delegate contentView:self didPickSimilarAtIndex:static_cast<NSUInteger>(action)];
+    }
+    return YES;
+}
+
+- (NSMenu *)textView:(NSTextView *)textView menu:(NSMenu *)itsOwn forEvent:(NSEvent *)event atIndex:(NSUInteger)index {
+    if (![self.delegate respondsToSelector:@selector(menuOfContentView:)]) return itsOwn;
+    NSMenu *menu = [self.delegate menuOfContentView:self];
+    if (textView.selectedRange.length > 0) {
+        NSMenuItem *copy = [[NSMenuItem alloc] initWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@""];
+        copy.target = textView;
+        [menu insertItem:copy atIndex:0];
+        [menu insertItem:NSMenuItem.separatorItem atIndex:1];
+    }
+    return menu;
 }
 
 #pragma mark - ArtistGalleryViewDelegate
@@ -270,6 +302,10 @@
     if ([self.delegate respondsToSelector:@selector(contentView:didSelectGalleryImageAtIndex:)]) {
         [self.delegate contentView:self didSelectGalleryImageAtIndex:index];
     }
+}
+
+- (NSMenu *)galleryView:(ArtistGalleryView *)view menuForImageAtIndex:(NSUInteger)index {
+    return [self.delegate respondsToSelector:@selector(contentView:menuForImageAtIndex:)] ? [self.delegate contentView:self menuForImageAtIndex:index] : nil;
 }
 
 - (NSSize)intrinsicContentSize {

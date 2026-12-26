@@ -39,7 +39,6 @@
 //
 // TEST_DEPS: src/UI/IntakeTagReviewWindow.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>

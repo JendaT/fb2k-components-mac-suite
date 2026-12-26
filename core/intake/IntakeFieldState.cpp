@@ -27,10 +27,10 @@ bool sameMembers(const RootMembers &a, const RootMembers &b) {
 
 // The directory key the snapshot files `record` under: its rootKey,
 // normalized again (IntakeSnapshot::build). False when it has none.
-bool directoryKey(const IntakeRecord &record, std::string &out) {
+bool directoryKey(const IntakeRecord &record, path::Style style, std::string &out) {
     out.clear();
     if (record.rootKey.empty()) return false;
-    return normalizePath(record.rootKey, out) == PathStatus::Ok;
+    return normalizePath(record.rootKey, out, style) == PathStatus::Ok;
 }
 
 bool viewShowsValues(const IntakeView *view) {
@@ -107,18 +107,18 @@ bool FieldState::value(uint32_t index, std::string_view itemPath, FieldScratch &
 
 // --- FieldDirtySet ---
 
-FieldDirtySet::Group &FieldDirtySet::groupFor(const std::shared_ptr<const MountAliases> &aliases) {
-    const std::shared_ptr<const MountAliases> table = aliases ? aliases : MountAliases::none();
+FieldDirtySet::Group &FieldDirtySet::groupFor(const IntakeView &view) {
+    const std::shared_ptr<const MountAliases> &table = view.aliasesPtr();
     for (Group &g : groups_) {
-        if (g.aliases == table || g.aliases->sameAs(*table)) return g;
+        if (g.style == view.style() && (g.aliases == table || g.aliases->sameAs(*table))) return g;
     }
-    groups_.push_back(Group{table, PathMap<char>()});
+    groups_.push_back(Group{table, view.style(), PathMap<char>()});
     return groups_.back();
 }
 
-void FieldDirtySet::addKey(const std::shared_ptr<const MountAliases> &aliases, std::string_view key) {
+void FieldDirtySet::addKey(const IntakeView &view, std::string_view key) {
     if (key.empty()) return;
-    Group &g = groupFor(aliases);
+    Group &g = groupFor(view);
     if (g.keys.find(key) != nullptr) return;
     g.keys.insert(key, 0, [](char, char) { return false; });
     keyCount_++;
@@ -127,7 +127,7 @@ void FieldDirtySet::addKey(const std::shared_ptr<const MountAliases> &aliases, s
 void FieldDirtySet::addAllKeys(const IntakeView &view) {
     std::string key;
     for (const IntakeRecord &r : view.snapshot().records()) {
-        if (directoryKey(r, key)) addKey(view.aliasesPtr(), key);
+        if (directoryKey(r, view.style(), key)) addKey(view, key);
     }
 }
 
@@ -146,10 +146,16 @@ void FieldDirtySet::noteVolumeRoot(std::string_view uuid, std::string_view root)
 
 bool FieldDirtySet::keyMatches(std::string_view nativePath, FieldScratch &scratch) const {
     std::string_view key;
-    if (normalizePath(nativePath, scratch.view.normalized, key) != PathStatus::Ok) return false;
     // `key` views `nativePath` or scratch.view.normalized, never
     // scratch.view.aliased.
+    const Group *last = nullptr;
+    PathStatus status = PathStatus::Empty;
     for (const Group &g : groups_) {
+        if (last == nullptr || last->style != g.style) {
+            status = normalizePath(nativePath, scratch.view.normalized, key, g.style);
+        }
+        last = &g;
+        if (status != PathStatus::Ok) continue;
         if (g.keys.findNearest(g.aliases->rewrite(key, scratch.view.aliased)) != nullptr) return true;
     }
     return false;
@@ -206,22 +212,22 @@ void addViewChanges(const IntakeView *before, const IntakeView *after, FieldDirt
     std::string oldKey;
     std::string newKey;
     for (const IntakeRecord &r : b.records()) {
-        const bool hasNew = directoryKey(r, newKey);
+        const bool hasNew = directoryKey(r, after->style(), newKey);
         const IntakeRecord *o = a.recordForId(r.id);
         if (o == nullptr) {
-            if (hasNew) out.addKey(after->aliasesPtr(), newKey);
+            if (hasNew) out.addKey(*after, newKey);
             continue;
         }
-        const bool hasOld = directoryKey(*o, oldKey);
+        const bool hasOld = directoryKey(*o, before->style(), oldKey);
         const bool same = hasOld == hasNew && oldKey == newKey && o->fields == r.fields &&
                           sameMembers(membersOf(a, o->id), membersOf(b, r.id));
         if (same) continue;
-        if (hasOld) out.addKey(before->aliasesPtr(), oldKey);
-        if (hasNew) out.addKey(after->aliasesPtr(), newKey);
+        if (hasOld) out.addKey(*before, oldKey);
+        if (hasNew) out.addKey(*after, newKey);
     }
     for (const IntakeRecord &o : a.records()) {
         if (b.recordForId(o.id) != nullptr) continue;
-        if (directoryKey(o, oldKey)) out.addKey(before->aliasesPtr(), oldKey);
+        if (directoryKey(o, before->style(), oldKey)) out.addKey(*before, oldKey);
     }
 }
 

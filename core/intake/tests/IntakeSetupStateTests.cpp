@@ -45,6 +45,7 @@ RulesCardInput base() {
     in.savedRulesDir = kRules;
     in.maps = {true, true, true};
     in.home = kHome;
+    in.style = kPosix;
     return in;
 }
 
@@ -207,6 +208,15 @@ static void testNoRulesRows() {
           "income.yaml without folders: Show in Finder on the file");
     in = failedWith(noRules(true, kRules, true, {"income.yaml"}));
     CHECK(rulesCardState(in).kind == RulesCardKind::NoIncome, "income.yaml alone");
+    in = failedWith(noRules(true, "/m//rules/", true, {"income.yaml"}));
+    CHECK_EQ(rulesCardState(in).revealPath, "/m//rules//income.yaml", "the CLI's spelling of the folder stays");
+    for (const std::string folder : {"D:\\Music\\rules", "\\\\nas\\music\\rules"}) {
+        in = failedWith(noRules(true, folder, true, {"income.yaml"}));
+        in.style = kWindows;
+        s = rulesCardState(in);
+        CHECK_EQ(s.revealPath, folder + "\\income.yaml", "the file in Windows' spelling");
+        CHECK_EQ(s.text, "No income folders in " + folder + "\\income.yaml.", "in the text too");
+    }
 
     g_context = "row-12";
     in = failedWith(noRules(true, kRules, true, {"structure.yaml", "genre-map.yaml"}));
@@ -297,10 +307,12 @@ static void testLoadedRows() {
 
 static void testDefaultFolder() {
     g_context = "default-folder";
-    CHECK(setupRulesFolderDefault(kRules, "/a", kHome) == kRules, "the saved folder first");
-    CHECK(setupRulesFolderDefault("", "/a", kHome) == "/a", "then the CLI's");
-    CHECK(setupRulesFolderDefault("", "", kHome) == kDefault, "then ~/.config/intake/rules");
-    CHECK(setupRulesFolderDefault("", "", "").empty(), "no home: nothing");
+    CHECK(setupRulesFolderDefault(kRules, "/a", kHome, kPosix) == kRules, "the saved folder first");
+    CHECK(setupRulesFolderDefault("", "/a", kHome, kPosix) == "/a", "then the CLI's");
+    CHECK(setupRulesFolderDefault("", "", kHome, kPosix) == kDefault, "then ~/.config/intake/rules");
+    CHECK(setupRulesFolderDefault("", "", "", kPosix).empty(), "no home: nothing");
+    CHECK(setupRulesFolderDefault("", "", "C:\\Users\\x", kWindows) == "C:\\Users\\x\\.config\\intake\\rules",
+          "in Windows' spelling");
     CHECK(std::string(kSetUpButtonLabel) == "Intake Set Up" && std::string(kBuildMapsButtonLabel) == "Intake Build Maps" &&
               std::string(kShowRulesButtonLabel) == "Intake Show rules in Finder",
           "the accessibility labels");

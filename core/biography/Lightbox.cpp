@@ -3,7 +3,7 @@
 JL_COMPONENT_BEGIN(biography)
 namespace {
 constexpr double kArrowSide = 40, kArrowMargin = 20, kArrowWidth = 10, kArrowHeight = 16;
-constexpr double kSpareWidth = 40, kSpareHeight = 80, kCounterMargin = 16;
+constexpr double kSpareWidth = 40, kSpareHeight = 80, kCounterMargin = 16, kCreditGap = 8, kLeastCreditWidth = 100;
 }
 
 LightboxPosition::LightboxPosition(std::size_t index, std::size_t count)
@@ -30,13 +30,20 @@ std::vector<std::size_t> LightboxPosition::neighbours() const {
     return out;
 }
 
-void LightboxLayout::update(Size area, std::optional<Size> image) {
+static double widthForImages(Size area) { return area.w - (kArrowSide + kArrowMargin) * 2 - kSpareWidth; }
+
+double LightboxLayout::creditWidth(Size area) { return std::max(kLeastCreditWidth, widthForImages(area)); }
+
+void LightboxLayout::update(Size area, std::optional<Size> image, std::optional<Size> credit) {
+    credit_ = {};
     if (image) {
-        const double maxWidth = area.w - (kArrowSide + kArrowMargin) * 2 - kSpareWidth;
-        const double maxHeight = area.h - kSpareHeight;
+        const double below = credit ? credit->h + kCreditGap : 0;
+        const double maxWidth = widthForImages(area);
+        const double maxHeight = std::max(1.0, area.h - kSpareHeight - below);
         const double scale = std::min({maxWidth / image->w, maxHeight / image->h, 1.0});   // never enlarged
         const double w = image->w * scale, h = image->h * scale;
-        image_ = {(area.w - w) / 2, (area.h - h) / 2, w, h};
+        image_ = {(area.w - w) / 2, (area.h - h + below) / 2, w, h};
+        if (credit) credit_ = {(area.w - credit->w) / 2, image_.y - below, credit->w, credit->h};
     }
     const double y = (area.h - kArrowSide) / 2;
     left_ = {kArrowMargin, y, kArrowSide, kArrowSide};
@@ -52,6 +59,7 @@ LightboxAction LightboxLayout::arrowAt(Point p, bool leftShown, bool rightShown)
 LightboxAction LightboxLayout::click(Point p, bool leftShown, bool rightShown) const {
     const LightboxAction arrow = arrowAt(p, leftShown, rightShown);
     if (arrow != LightboxAction::None) return arrow;
+    if (credit_.contains(p)) return LightboxAction::Credit;
     return image_.contains(p) ? LightboxAction::None : LightboxAction::Close;
 }
 
@@ -70,7 +78,7 @@ std::array<Point, 3> arrowPoints(const Rect& arrow, bool left) {
     return {{{c.x + back, c.y - kArrowHeight / 2}, {c.x - back, c.y}, {c.x + back, c.y + kArrowHeight / 2}}};
 }
 
-Point loadingTextAt(Size area, Size text) { return {(area.w - text.w) / 2, (area.h - text.h) / 2}; }
+Point messageAt(Size area, Size text) { return {(area.w - text.w) / 2, (area.h - text.h) / 2}; }
 
 Point counterAt(Size area, Size text) { return {(area.w - text.w) / 2, kCounterMargin}; }
 JL_COMPONENT_END

@@ -37,7 +37,7 @@ public:
     };
     std::map<int, Widget> widgets;
 
-    void settle() override { w.executor->runAll(); }
+    void settle() override { w.executor->advance(Millis(0)); w.executor->runAll(); }
     void open(int n) override {
         Widget& one = widgets[n];
         one.view = std::make_shared<WidgetViewModel>(nullptr, w.clock, nullptr);
@@ -50,6 +50,7 @@ public:
         };
         host.changeBackground = [&one] { lookAtBackground(one); };
         host.openUrl = [this](const std::string& url) { note("browser " + url); };
+        host.isSeen = [this] { return seen; };
         one.model = std::make_unique<WidgetModel>(*made, one.view, std::move(host));
         lookAtBackground(one);
     }
@@ -93,7 +94,7 @@ namespace {
 struct Fixture {
     explicit Fixture(bool account = true) {
         if (account) rig.w.secrets->held = {{"lastfm_session", "k1"}, {"lastfm_username", "quietfox"}};
-        rig.made->submitter.start();
+        rig.made->accounts.start();
         rig.w.settings->setInt("foo_scrobble.widget_refresh_interval", 0);
     }
     CoreRig rig;
@@ -142,7 +143,7 @@ TEST(the_view_has_what_the_model_has) {
     f.rig.widgets.at(1).model.reset();
     auto& view = f.rig.widgets.at(1).view;
     view = std::make_shared<WidgetViewModel>(std::make_shared<FixedTextMeasurer>(6), f.w.clock, std::make_shared<FixedCalendar>());
-    f.rig.widgets.at(1).model = std::make_unique<WidgetModel>(*f.rig.made, view, WidgetModel::Host{[] {}, nullptr, nullptr, nullptr});
+    f.rig.widgets.at(1).model = std::make_unique<WidgetModel>(*f.rig.made, view, WidgetModel::Host{[] {}, nullptr, nullptr, nullptr, nullptr});
     f.rig.show(1);
     f.run("kind", {"artists"});
     CHECK(f.finish("getTopArtists", chartReply("artists", "Vela Norn//12, Ada Rook//3, Sleet//2/http://img.example/s.png")));
@@ -197,7 +198,7 @@ TEST(plays_wait_for_menus) {
     Fixture f;
     f.w.settings->setString("foo_scrobble.widget_view_mode", "tracks");
     f.open();
-    f.rig.made->submitter.scrobbled.notify({.accepted = 1, .ignored = 0});
+    f.rig.made->accounts.lastFm().scrobbled.notify({.accepted = 1, .ignored = 0});
     f.rig.settle();
     f.w.executor->setTracking(true);
     f.w.advance(30);
@@ -229,7 +230,7 @@ TEST(a_closed_widget) {
     f.w.advance(40);
     CHECK_EQ(f.sent("a.png"), 0);
     CHECK_EQ(f.sent("getTopAlbums"), 1);
-    f.rig.made->submitter.stateChanged.notify();
+    f.rig.made->accounts.lastFm().changed.notify();
     f.rig.made->auth.signOut();
     f.rig.settle();
 }
@@ -263,6 +264,12 @@ TEST(time_zone_change) {
     f.w.calendar->offset = std::chrono::hours(9);
     f.rig.show(1);
     CHECK_EQ(looked(), 2);
+}
+
+TEST(the_client_for_pictures) {
+    const HttpClientOptions options = WidgetPictures::httpOptions();
+    CHECK(options.cookies && options.diskCache && options.userAgent.empty());
+    CHECK_EQ(options.connectionsPerHost, 4);
 }
 
 TEST(downloaded_pictures) {
@@ -326,10 +333,11 @@ TEST(slash_in_a_name) {
 TEST(context_menu_actions) {
     using Do = WidgetAction::Do;
     const std::vector<MenuItem> items = itemsOf(WidgetMenu::Context, {});
-    CHECK_EQ(items.size(), 6);
+    CHECK_EQ(items.size(), 7);
     CHECK((actionFor(WidgetMenu::Context, items[0].children[2].id) == WidgetAction{Do::SelectPeriod, 2}));
-    CHECK((actionFor(WidgetMenu::Context, items[1].children[0].id) == WidgetAction{Do::SelectStyle, 0}));
-    CHECK((actionFor(WidgetMenu::Context, items[1].children[1].id) == WidgetAction{Do::SelectStyle, 1}));
-    CHECK((actionFor(WidgetMenu::Context, items[3].id) == WidgetAction{Do::RefreshNow}));
-    CHECK((actionFor(WidgetMenu::Context, items[5].id) == WidgetAction{Do::ToggleStats}));
+    CHECK((actionFor(WidgetMenu::Context, items[1].children[1].id) == WidgetAction{Do::SelectKind, 1}));
+    CHECK((actionFor(WidgetMenu::Context, items[2].children[0].id) == WidgetAction{Do::SelectStyle, 0}));
+    CHECK((actionFor(WidgetMenu::Context, items[2].children[1].id) == WidgetAction{Do::SelectStyle, 1}));
+    CHECK((actionFor(WidgetMenu::Context, items[4].id) == WidgetAction{Do::RefreshNow}));
+    CHECK((actionFor(WidgetMenu::Context, items[6].id) == WidgetAction{Do::ToggleStats}));
 }

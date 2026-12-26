@@ -22,6 +22,7 @@ public:
         std::function<void(DisplayStyle)> changeStyle;                  // WidgetViewModel::setStyle, animated
         std::function<void()> changeBackground;                         // to glassBackground() and background(). redraw() follows.
         std::function<void(const std::string& url)> openUrl;
+        std::function<bool()> isSeen;                                   // not behind other windows, minimised or with the display off
     };
     /// With the stored settings. It loads nothing until show(). `view` is the platform view's, too.
     WidgetModel(Scrobbler& scrobbler, std::shared_ptr<WidgetViewModel> view, Host host);
@@ -76,6 +77,7 @@ private:
     void selectPeriod(ChartPeriod period);
     void selectKind(ChartKind kind);
     void selectMode(WidgetMode mode);
+    void chooseMode(WidgetMode mode);                                   // the user's choice, unlike a slideshow step, is what the next launch shows
     void selectTrackCount(std::int64_t count);
     void showRefreshing();
 
@@ -115,6 +117,7 @@ private:
 
     bool visible_ = false;
     ChartPtr chart_ = std::make_shared<std::vector<ChartItem>>();
+    std::optional<Screen> loaded_;                                      // whose chart that is
     std::vector<RecentPlay> plays_;
     Pictures pictures_;
     SharedBytes profilePicture_;

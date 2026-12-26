@@ -369,7 +369,8 @@ struct Painter {
 }
 
 - (void)mouseDown:(NSEvent *)event {
-    if (const auto action = _model->press([self pointOfEvent:event])) [self perform:*action];
+    const bool control = (event.modifierFlags & NSEventModifierFlagControl) != 0;
+    if (const auto action = _model->press([self pointOfEvent:event], control)) [self perform:*action];
 }
 
 - (void)rightMouseDown:(NSEvent *)event {

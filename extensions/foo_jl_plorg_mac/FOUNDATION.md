@@ -914,8 +914,10 @@ A link ties a foobar2000 playlist (the **hub**) to a playlist of another program
 | `core/plorg/LinkStore` | `plorg_links.json` |
 | `core/plorg/TraktorNml`, `core/plorg/TraktorCollectionFile`, `Core/XMLCheck` | Reads, edits, checks and replaces `collection.nml` |
 | `core/plorg/TraktorPathMap`, `core/plorg/TraktorSync` | Which track is which, where a track can go on the other side, the edit for a playlist |
-| `Integration/LinkService` | Runs it all on the main thread; what the UI talks to |
-| `Integration/TraktorRemote`, `TraktorWatcher` | Traktor's side, on one background queue; whether Traktor runs |
+| `core/plorg/LinkEngine` | Runs it all on the main thread; what the UI talks to, on the Mac through `Integration/LinkService` |
+| `core/plorg/TraktorRemote`, `core/plorg/TraktorWatch` | Traktor's side, on one background lane; whether Traktor runs |
+| `core/plorg/fb2k/FoobarLinks`, `Integration/MacTraktorHost` | foobar2000's tracks and Media Library; Traktor's processes, disks and the XML check on the Mac |
+| `core/plorg/tests/EngineCases.h` | Seeded runs of all of it on fakes; `fixtures/engine.txt` says what came out before the engine moved to core and isn't recorded again |
 
 **One run**
 
@@ -937,7 +939,7 @@ Only jobs that wait for each other run, one at a time, so two collections are ne
 - `preWrite*` in a link remembers what the remote held before plorg's last write. If it reads like that again, or Traktor was open during the write, the write was lost: the old bases are used and the user is asked.
 - `sessionRunning` in the file is cleared at a clean quit. Found set, foobar2000 may have come back with older playlists: nothing that is missing counts as removed, and the user is asked.
 
-**A second remote** implements `PlorgLinkRemote` (`Integration/LinkTypes.h`). `LinkService` has only one so far.
+**A second remote** implements `LinkRemote` (`core/plorg/LinkRemote.h`). `LinkEngine` has only one so far.
 
 ---
 

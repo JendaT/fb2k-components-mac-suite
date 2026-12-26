@@ -7,6 +7,7 @@
 #pragma once
 
 #include "fb2k/tests/FakeHost.h"
+#include "plorg/fb2k/FoobarLinks.h"
 #include "plorg/fb2k/MirrorField.h"
 #include "plorg/fb2k/PlaylistCallbacks.h"
 
@@ -14,6 +15,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -32,6 +34,7 @@ namespace {
 
 struct Handle : metadb_handle {
     playable_location_impl location;
+    metadb_info_container::ptr info;  // null: foobar2000 has not read it
     const playable_location &get_location() const override { return location; }
     bool format_title(titleformat_hook *, pfc::string_base &, const service_ptr_t<titleformat_object> &, titleformat_text_filter *) override { return false; }
     void metadb_lock() override {}
@@ -40,7 +43,7 @@ struct Handle : metadb_handle {
     bool is_info_loaded() const override { return false; }
     bool get_info(file_info &) const override { return false; }
     bool get_info_locked(const file_info *&) const override { return false; }
-    bool is_info_loaded_async() const override { return false; }
+    bool is_info_loaded_async() const override { return info.is_valid(); }
     bool get_info_async(file_info &) const override { return false; }
     bool get_info_async_locked(const file_info *&) const override { return false; }
     void format_title_from_external_info(const file_info &, titleformat_hook *, pfc::string_base &, const service_ptr_t<titleformat_object> &, titleformat_text_filter *) override {}
@@ -48,7 +51,10 @@ struct Handle : metadb_handle {
     void format_title_from_external_info_nonlocking(const file_info &, titleformat_hook *, pfc::string_base &, const service_ptr_t<titleformat_object> &, titleformat_text_filter *) override {}
     bool get_browse_info(file_info &, t_filetimestamp &) const override { return false; }
     bool get_browse_info_locked(const file_info *&, t_filetimestamp &) const override { return false; }
-    bool get_info_ref(metadb_info_container::ptr &) const override { return false; }
+    bool get_info_ref(metadb_info_container::ptr &out) const override {
+        out = info;
+        return info.is_valid();
+    }
     bool get_async_info_ref(metadb_info_container::ptr &) const override { return false; }
     void get_browse_info_ref(metadb_info_container::ptr &, metadb_info_container::ptr &) const override {}
     metadb_info_container::ptr get_info_ref() const override { return {}; }
@@ -56,7 +62,7 @@ struct Handle : metadb_handle {
 };
 
 // One for each location, as foobar2000 has it.
-metadb_handle_ptr handle(const playable_location &at) {
+service_ptr_t<service_impl_t<Handle>> handleImpl(const playable_location &at) {
     static std::map<std::pair<std::string, unsigned>, service_ptr_t<service_impl_t<Handle>>> all;
     auto &out = all[{at.get_path(), at.get_subsong()}];
     if (out.is_empty()) {
@@ -65,6 +71,7 @@ metadb_handle_ptr handle(const playable_location &at) {
     }
     return out;
 }
+metadb_handle_ptr handle(const playable_location &at) { return handleImpl(at); }
 metadb_handle_ptr handle(const std::string &path) { return handle(make_playable_location(path.c_str(), 0)); }
 
 struct Database : metadb {
@@ -78,12 +85,14 @@ struct Playlist {
     Strings tracks;
     std::vector<bool> selected;
     GUID id = pfc::guid_null;
+    std::optional<t_uint32> lock = {};
 };
 
 struct Manager : playlist_manager_v5 {
     std::vector<Playlist> all;
     t_size activeOne = pfc_infinite, playingOne = pfc_infinite;
     bool refuses = false;
+    std::string undo;         // what a backup was made of
     bool withIds = true;  // false: a foobar2000 whose playlists have none
 
     template <class T> static bool handle_service_query(service_ptr &out, const GUID &id, T *in) {
@@ -123,6 +132,7 @@ struct Manager : playlist_manager_v5 {
         return true;
     }
     t_size playlist_insert_items(t_size i, t_size at, const pfc::list_base_const_t<metadb_handle_ptr> &items, const bit_array &selection) override {
+        if (refuses) return pfc_infinite;
         for (size_t n = 0; n < items.get_count(); n++) {
             const auto &track = items[n]->get_location();
             std::string text = track.get_path();
@@ -137,18 +147,35 @@ struct Manager : playlist_manager_v5 {
         all[i].name.assign(name, strnlen(name, length));
         return true;
     }
+    bool playlist_remove_items(t_size i, const bit_array &mask) override {
+        if (refuses) return false;
+        Playlist &list = all.at(i);
+        for (size_t row = list.tracks.size(); row-- > 0;) {
+            if (!mask.get(row)) continue;
+            list.tracks.erase(list.tracks.begin() + static_cast<std::ptrdiff_t>(row));
+            list.selected.resize(list.tracks.size());
+        }
+        return true;
+    }
+    bool playlist_reorder_items(t_size i, const t_size *order, t_size count) override {
+        Playlist &list = all.at(i);
+        if (refuses || count != list.tracks.size()) return false;
+        const Strings before = list.tracks;
+        for (size_t row = 0; row < count; row++) list.tracks[row] = before.at(order[row]);
+        return true;
+    }
+    void playlist_undo_backup(t_size i) override { undo += all.at(i).name; }
+    bool playlist_lock_is_present(t_size i) override { return all.at(i).lock.has_value(); }
+    t_uint32 playlist_lock_get_filter_mask(t_size i) override { return all.at(i).lock.value_or(0); }
 
     // Not asked for.
     void set_playing_playlist(t_size) override {}
     bool reorder(const t_size *, t_size) override { return false; }
     t_size playlist_get_focus_item(t_size) override { return pfc_infinite; }
-    bool playlist_reorder_items(t_size, const t_size *, t_size) override { return false; }
     void playlist_set_selection(t_size, const bit_array &, const bit_array &) override {}
-    bool playlist_remove_items(t_size, const bit_array &) override { return false; }
     bool playlist_replace_item(t_size, t_size, const metadb_handle_ptr &) override { return false; }
     void playlist_set_focus_item(t_size, t_size) override {}
     void playlist_ensure_visible(t_size, t_size) override {}
-    void playlist_undo_backup(t_size) override {}
     bool playlist_undo_restore(t_size) override { return false; }
     bool playlist_redo_restore(t_size) override { return false; }
     bool playlist_is_undo_available(t_size) override { return false; }
@@ -161,10 +188,8 @@ struct Manager : playlist_manager_v5 {
     void on_files_moved_sorted(const pfc::list_base_const_t<const char *> &, const pfc::list_base_const_t<const char *> &) override {}
     bool playlist_lock_install(t_size, const service_ptr_t<playlist_lock> &) override { return false; }
     bool playlist_lock_uninstall(t_size, const service_ptr_t<playlist_lock> &) override { return false; }
-    bool playlist_lock_is_present(t_size) override { return false; }
     bool playlist_lock_query_name(t_size, pfc::string_base &) override { return false; }
     bool playlist_lock_show_ui(t_size) override { return false; }
-    t_uint32 playlist_lock_get_filter_mask(t_size) override { return 0; }
     t_size playback_order_get_count() override { return 0; }
     const char *playback_order_get_name(t_size) override { return ""; }
     GUID playback_order_get_guid(t_size) override { return pfc::guid_null; }
@@ -229,6 +254,73 @@ struct Playback : playback_control {
     }
 };
 
+struct Library : library_manager_v4 {
+    Strings tracks;
+    bool initialized = true;
+    void get_all_items(pfc::list_base_t<metadb_handle_ptr> &out) override {
+        out.remove_all();
+        for (const std::string &track : tracks) out.add_item(handle(track));
+    }
+    bool is_initialized() override { return initialized; }
+
+    // Not asked for.
+    bool is_item_in_library(const metadb_handle_ptr &) override { return false; }
+    bool is_item_addable(const metadb_handle_ptr &) override { return false; }
+    bool is_path_addable(const char *) override { return false; }
+    bool get_relative_path(const metadb_handle_ptr &, pfc::string_base &) override { return false; }
+    void enum_items(enum_callback &) override {}
+    void add_items(const pfc::list_base_const_t<metadb_handle_ptr> &) override {}
+    void remove_items(const pfc::list_base_const_t<metadb_handle_ptr> &) override {}
+    void add_items_async(const pfc::list_base_const_t<metadb_handle_ptr> &) override {}
+    void on_files_deleted_sorted(const pfc::list_base_const_t<const char *> &) override {}
+    bool is_library_enabled() override { return true; }
+    void show_preferences() override {}
+    void rescan() override {}
+    void check_dead_entries(const pfc::list_base_t<metadb_handle_ptr> &) override {}
+    bool is_rescan_running() override { return false; }
+    void rescan_async(fb2k::hwnd_t, completion_notify_ptr) override {}
+    void check_dead_entries_async(const pfc::list_base_const_t<metadb_handle_ptr> &, fb2k::hwnd_t, completion_notify_ptr) override {}
+    bool get_new_file_pattern_tracks(pfc::string_base &, pfc::string_base &) override { return false; }
+    bool get_new_file_pattern_images(pfc::string_base &, pfc::string_base &) override { return false; }
+    void register_callback(library_callback_dynamic *) override {}
+    void unregister_callback(library_callback_dynamic *) override {}
+    void register_callback_v2(library_callback_v2_dynamic *) override {}
+    void unregister_callback_v2(library_callback_v2_dynamic *) override {}
+};
+
+struct TagReader : metadb_io_v2 {
+    std::string asked;                // "<flags> <path>..."
+    std::vector<Strings> refreshed;  // sorted
+    void load_info_async(metadb_handle_list_cref tracks, t_load_info_type, fb2k::hwnd_t, t_uint32 flags, completion_notify_ptr) override {
+        asked += std::to_string(flags);
+        for (size_t i = 0; i < tracks.get_count(); i++) asked += std::string(" ") + tracks[i]->get_path();
+    }
+    void dispatch_refresh(metadb_handle_list_cref tracks) override {
+        Strings paths;
+        for (size_t i = 0; i < tracks.get_count(); i++) paths.push_back(tracks[i]->get_path());
+        std::ranges::sort(paths);
+        refreshed.push_back(paths);
+    }
+
+    // Not asked for.
+    bool is_busy() override { return false; }
+    bool is_updating_disabled() override { return false; }
+    bool is_file_updating_blocked() override { return false; }
+    void highlight_running_process() override {}
+    t_load_info_state load_info_multi(metadb_handle_list_cref, t_load_info_type, fb2k::hwnd_t, bool) override { return load_info_aborted; }
+    t_update_info_state update_info_multi(metadb_handle_list_cref, const pfc::list_base_const_t<file_info *> &, fb2k::hwnd_t, bool) override { return update_info_aborted; }
+    t_update_info_state rewrite_info_multi(metadb_handle_list_cref, fb2k::hwnd_t, bool) override { return update_info_aborted; }
+    t_update_info_state remove_info_multi(metadb_handle_list_cref, fb2k::hwnd_t, bool) override { return update_info_aborted; }
+    void hint_multi(metadb_handle_list_cref, const pfc::list_base_const_t<const file_info *> &, const pfc::list_base_const_t<t_filestats> &, const bit_array &) override {}
+    void hint_multi_async(metadb_handle_list_cref, const pfc::list_base_const_t<const file_info *> &, const pfc::list_base_const_t<t_filestats> &, const bit_array &) override {}
+    void hint_reader(service_ptr_t<input_info_reader>, const char *, abort_callback &) override {}
+    void path_to_handles_simple(const char *, metadb_handle_list_ref) override {}
+    void update_info_async(metadb_handle_list_cref, service_ptr_t<file_info_filter>, fb2k::hwnd_t, t_uint32, completion_notify_ptr) override {}
+    void rewrite_info_async(metadb_handle_list_cref, fb2k::hwnd_t, t_uint32, completion_notify_ptr) override {}
+    void remove_info_async(metadb_handle_list_cref, fb2k::hwnd_t, t_uint32, completion_notify_ptr) override {}
+    metadb_hint_list::ptr create_hint_list() override { return {}; }
+};
+
 template <typename T, typename Api>
 T &service() {
     static const service_ptr_t<service_impl_t<T>> only = [] {
@@ -258,6 +350,10 @@ T &registered() {
 } // namespace
 
 // What each platform defines for the callbacks and the field.
+static jl::plorg::LinkEngine *links = nullptr;
+jl::plorg::LinkEngine &jl::plorg::linkEngine() {
+    return *links;
+}
 static jl::plorg::PlaylistListeners *listeners = nullptr;
 static std::shared_ptr<const jl::plorg::MirrorSnapshot> published;
 jl::plorg::PlaylistListeners &jl::plorg::playlistListeners() {

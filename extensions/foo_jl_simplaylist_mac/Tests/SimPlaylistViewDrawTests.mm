@@ -87,6 +87,35 @@ using namespace fixtures;
 }
 @end
 
+// A window that is key or not as the test says, never shown, and a view that takes it for its own.
+@interface KeyedWindow : NSWindow
+@property (nonatomic) BOOL key;
+@end
+@implementation KeyedWindow
+- (BOOL)isKeyWindow {
+    return _key;
+}
+@end
+@interface KeyedView : CountingPlaylistView
+@property (nonatomic, strong) KeyedWindow *keyed;
+@end
+@implementation KeyedView
+- (NSWindow *)window {
+    return _keyed ?: super.window;
+}
+@end
+
+// Every row tinted in opaque green.
+@interface TintSource : FakeViewDataSource
+@end
+@implementation TintSource
+- (RowDecoration *)playlistView:(SimPlaylistView *)view rowDecorationForIndex:(NSInteger)index {
+    RowDecoration *decoration = [[RowDecoration alloc] init];
+    decoration.tintRGBA = 0x00FF00FF;
+    return decoration;
+}
+@end
+
 // The view's own drag state, for a drag between two views with no session.
 @interface SimPlaylistView (DragStartForTests)
 - (void)installDragStart:(SimPlaylistDragStart *)start;
@@ -145,6 +174,60 @@ void testGroupColumnSelectionAndPlaying() {
               "the playing track's content area carries the yellow tint");
         CHECK(sameRGB(bitmap.at(2, trackMidY(4)), background, 1), "and its group column doesn't");
     }
+}
+
+// A selected row in a window that isn't key: the system's grey fill as it is, and its text. In the key one as with none.
+void testSelectionByWindow() {
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        for (const BOOL key : {YES, NO}) {
+            g_context = std::string(key ? "key window, " : "another window, ") + appearanceLabel(appearance);
+            HostedView host = hostedView(kVisible, settings(), KeyedView.class);
+            KeyedWindow *window = [[KeyedWindow alloc] initWithContentRect:NSMakeRect(0, 0, 10, 10)
+                                                                 styleMask:NSWindowStyleMaskBorderless
+                                                                   backing:NSBackingStoreBuffered
+                                                                     defer:YES];
+            window.releasedWhenClosed = NO;
+            window.key = key;
+            [(KeyedView *)host.view setKeyed:window];
+            [host.view applyDisplayLayout:groupedLayout(40, 8)];
+            [host.view applySelection:[NSIndexSet indexSetWithIndex:2]];
+            const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+            const RGBA fill = key ? refinedSelection(appearance)
+                                  : resolved([NSColor unemphasizedSelectedContentBackgroundColor], appearance);
+            CHECK(sameRGB(bitmap.at(kEmptyX, trackMidY(2)), fill, 1), "the fill");
+            const RGBA wanted = resolved(key ? [NSColor selectedMenuItemTextColor] : [NSColor unemphasizedSelectedTextColor], appearance);
+            int like = 0;
+            for (CGFloat y = trackMidY(2) - 8; y < trackMidY(2) + 8; y++) {
+                for (CGFloat x = kGroupColumn; x < 290; x++) like += sameRGB(bitmap.at(x, y), wanted, 60);
+            }
+            CHECK(like > 5, "the text");
+        }
+    }
+}
+
+// Find's fill goes over a decoration's tint, and the playing row's takes the place of both.
+void testFillsOverATint() {
+    const NSAppearanceName appearance = NSAppearanceNameAqua;
+    g_context = "fills over a tint";
+    HostedView host = hostedView(kVisible);
+    TintSource *source = [[TintSource alloc] init];
+    host.view.dataSource = source;
+    host.view.decorationsEnabled = YES;
+    [host.view applyDisplayLayout:groupedLayout(40, 8)];
+    host.view.playingIndex = 4;
+    [host.view setFindMatches:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(4, 3)] current:6];
+    const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+    const RGBA find = resolved([NSColor findHighlightColor], appearance), yellow = resolved([NSColor systemYellowColor], appearance);
+    const auto over = [&](double alpha) {
+        return RGBA{(int)std::lround(find.r * alpha), (int)std::lround(find.g * alpha + 255 * (1 - alpha)),
+                    (int)std::lround(find.b * alpha), 255};
+    };
+    CHECK(sameRGB(bitmap.at(kEmptyX, trackMidY(3)), {0, 255, 0, 255}, 1), "the tint");
+    CHECK(sameRGB(bitmap.at(kEmptyX, trackMidY(5)), over(0.28), 3), "a match");
+    CHECK(sameRGB(bitmap.at(kEmptyX, trackMidY(6)), over(0.55), 3), "the current one, stronger");
+    const RGBA playing = bitmap.at(kEmptyX, trackMidY(4));
+    CHECK(sameRGB(playing, {(int)std::lround(yellow.r * 0.15), (int)std::lround(yellow.g * 0.15), (int)std::lround(yellow.b * 0.15), 0}, 2) &&
+              std::abs(playing.a - 38) <= 2, "the playing row holds its own fill alone");
 }
 
 // Whether two draws of one slice have the same bytes in [x0, x1) x [y0, y1), view coordinates.
@@ -730,6 +813,8 @@ int main() {
     @autoreleasepool {
         startAppKitWithNoWindow();
         testGroupColumnSelectionAndPlaying();
+        testSelectionByWindow();
+        testFillsOverATint();
         testEcho();
         testHeaderStyles();
         testEmptyPlaylistNoFill();

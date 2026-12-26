@@ -61,7 +61,7 @@ public:
         rig = nullptr;
     }
 
-    void settle() override { @autoreleasepool { w.executor->runAll(); } }
+    void settle() override { @autoreleasepool { w.executor->advance(jl::Millis(0)); w.executor->runAll(); } }
 
     void open(int n) override {
         ScrobbleWidgetController* c = [[ScrobbleWidgetController alloc] initWithParameters:nil];
@@ -143,11 +143,15 @@ jl::scrobble::Scrobbler& jl::scrobble::scrobbler() { return *theScrobbler; }
 /// Only for the pictures: the scrobbler has its own
 std::shared_ptr<jl::HttpClient> jl::makeHttpClient(const HttpClientOptions& options) {
     CHECK_EQ(options.connectionsPerHost, 4);
+    CHECK(options.cookies && options.diskCache && options.userAgent.empty());
     return rig->w.network;
 }
 
 static void takeOver() {
     [NSApplication sharedApplication];
+    static NSWindow* const window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 10, 10) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:YES];
+    replace(ScrobbleWidgetView.class, @selector(window), ^NSWindow*(id) { return window; });
+    replace(NSWindow.class, @selector(occlusionState), ^NSWindowOcclusionState(id) { return rig && rig->seen ? NSWindowOcclusionStateVisible : 0; });
     replace(NSWorkspace.class, @selector(openURL:), ^BOOL(id, NSURL* url) { rig->note("browser " + jl::str(url.absoluteString)); return YES; });
     replace(NSMenu.class, @selector(popUpMenuPositioningItem:atLocation:inView:), ^BOOL(NSMenu* menu, NSMenuItem*, NSPoint, NSView*) { rig->popped(menu); return YES; });
 

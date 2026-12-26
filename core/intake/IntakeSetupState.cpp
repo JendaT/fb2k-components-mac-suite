@@ -33,10 +33,10 @@ bool holds(const std::vector<std::string> &found, const char *name) {
 } // anonymous namespace
 
 std::string setupRulesFolderDefault(const std::string &savedRulesDir, const std::string &noRulesPath,
-                                    const std::string &home) {
+                                    const std::string &home, path::Style style) {
     if (!savedRulesDir.empty()) return savedRulesDir;
     if (!noRulesPath.empty()) return noRulesPath;
-    return defaultRulesDir(home);
+    return defaultRulesDir(home, style);
 }
 
 RulesCardState rulesCardState(const RulesCardInput &in) {
@@ -68,7 +68,7 @@ RulesCardState rulesCardState(const RulesCardInput &in) {
                                 "Set Up writes new rules and turns on the bundled CLI. Already have rules? Turn on "
                                 "\"Use the bundled CLI\" above and choose their folder under Rules folder.",
                                 RulesCardButton::SetUp);
-        s.setUpFolder = setupRulesFolderDefault(in.savedRulesDir, "", in.home);
+        s.setUpFolder = setupRulesFolderDefault(in.savedRulesDir, "", in.home, in.style);
         return s;
     }
 
@@ -93,7 +93,7 @@ RulesCardState rulesCardState(const RulesCardInput &in) {
                      "Set Up writes new rules to a folder you choose. Already have rules? Choose their folder under "
                      "Rules folder.",
                      RulesCardButton::SetUp);
-            s.setUpFolder = setupRulesFolderDefault(in.savedRulesDir, "", in.home);
+            s.setUpFolder = setupRulesFolderDefault(in.savedRulesDir, "", in.home, in.style);
             return s;
         }
         // 9. The folder is not there.
@@ -101,21 +101,24 @@ RulesCardState rulesCardState(const RulesCardInput &in) {
             s = card(RulesCardKind::FolderNotFound, "Rules folder not found: " + e.path,
                      "On a share? Mount it, then click Reload now. Set Up can also write new rules there.",
                      RulesCardButton::SetUp);
-            s.setUpFolder = setupRulesFolderDefault(in.savedRulesDir, e.path, in.home);
+            s.setUpFolder = setupRulesFolderDefault(in.savedRulesDir, e.path, in.home, in.style);
             return s;
         }
         // 10. Empty.
         if (m.found.empty()) {
             s = card(RulesCardKind::FolderEmpty, "Rules folder " + e.path + " is empty.", "Set Up writes new rules there.",
                      RulesCardButton::SetUp);
-            s.setUpFolder = setupRulesFolderDefault(in.savedRulesDir, e.path, in.home);
+            s.setUpFolder = setupRulesFolderDefault(in.savedRulesDir, e.path, in.home, in.style);
             return s;
         }
         // 11. income.yaml is there but names no income folder.
         if (holds(m.found, "income.yaml")) {
-            s = card(RulesCardKind::NoIncome, "No income folders in " + e.path + "/income.yaml.",
+            // The Mac shows the CLI's spelling of the folder as it is.
+            const std::string file = in.style == path::Style::Windows ? path::join(e.path, "income.yaml", in.style)
+                                                                      : e.path + "/income.yaml";
+            s = card(RulesCardKind::NoIncome, "No income folders in " + file + ".",
                      "Add an income folder to it, then click Reload now.", RulesCardButton::ShowInFinder);
-            s.revealPath = e.path + "/income.yaml";
+            s.revealPath = file;
             return s;
         }
         // 12. Some rules, but no income.yaml.
@@ -130,7 +133,7 @@ RulesCardState rulesCardState(const RulesCardInput &in) {
         // 13. Only collection maps.
         s = card(RulesCardKind::MapsWithoutRules, "Rules folder " + e.path + " has collection maps but no rules.",
                  "Set Up writes the rules there and keeps the maps.", RulesCardButton::SetUp);
-        s.setUpFolder = setupRulesFolderDefault(in.savedRulesDir, e.path, in.home);
+        s.setUpFolder = setupRulesFolderDefault(in.savedRulesDir, e.path, in.home, in.style);
         return s;
     }
 

@@ -10,7 +10,7 @@ namespace {
 constexpr int kFirstScreenId = 1'000'000;
 
 // In the context menu a period has its own number
-enum ContextId { kFirstStyleId = 10, kRefreshId = 20, kStatsId };
+enum ContextId { kFirstStyleId = 10, kRefreshId = 20, kStatsId, kFirstKindId = 30 };
 
 MenuItem item(int id, std::string title, bool checked, bool enabled = true) {
     MenuItem made;
@@ -67,8 +67,11 @@ std::vector<MenuItem> slideshowItems(const WidgetChoices& now) {
 
 std::vector<MenuItem> contextItems(const WidgetChoices& now) {
     const auto style = [&](DisplayStyle s, const char* title) { return item(kFirstStyleId + static_cast<int>(s), title, now.style == s); };
+    std::vector<MenuItem> kinds = choices(kChartKinds, now.kind);
+    for (MenuItem& kind : kinds) kind.id += kFirstKindId;
     return {
         submenu("Chart Period", choices(kChartPeriods, now.period)),
+        submenu("Chart Type", kinds),                           // narrow widgets have no room for its button
         submenu("Display Style", {style(DisplayStyle::Grid, "Grid (Default)"), style(DisplayStyle::Bubbles, "Bubbles (Playback 2025)")}),
         separator(),
         item(kRefreshId, "Refresh Now", false),
@@ -106,6 +109,7 @@ WidgetAction actionFor(WidgetMenu menu, int id) {
         case WidgetMenu::Context:
             if (id == kRefreshId) return {Do::RefreshNow};
             if (id == kStatsId) return {Do::ToggleStats};
+            if (id >= kFirstKindId) return {Do::SelectKind, id - kFirstKindId};
             if (id >= kFirstStyleId) return {Do::SelectStyle, id - kFirstStyleId};
             return {Do::SelectPeriod, id};
     }

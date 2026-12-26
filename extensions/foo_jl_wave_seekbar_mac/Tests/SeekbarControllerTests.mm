@@ -7,12 +7,13 @@
 //  fine detail and beat grids that come, are late or belong to another track,
 //  position checks, the watchdog, locked sizes, JL Shell's slots, the context
 //  menu, and what is asked of foobar2000. foobar2000, the waveform service and
-//  BPM Analyzer are stand-ins; no timer runs by itself.
+//  BPM Analyzer are stand-ins; no timer runs by itself. With a GPU design:
+//  DesignScenario.h against designs.txt.
 //
 //  WAVESEEK_RECORD=1 build/tests/SeekbarControllerTests records anew.
 //
 // TEST_SDK: yes
-// TEST_DEPS: src/UI/SeekbarPainter.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacText.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm
+// TEST_DEPS: src/UI/SeekbarPainter.mm src/UI/DesignPanelMac.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacText.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm
 // TEST_LIBS: -framework Cocoa -framework QuartzCore -framework Accelerate -framework ImageIO -lz
 //
 
@@ -20,6 +21,7 @@
 #include "ReferenceView.h"
 #include "wave_seekbar/fb2k/PlaybackEvents.cpp"
 #include "wave_seekbar/fb2k/SeekbarHost.cpp"
+#include "FakeDesigns.h"
 #include "../src/UI/WaveformSeekbarController.mm"
 
 #import <objc/runtime.h>
@@ -54,13 +56,19 @@ struct TestTimer {
 };
 std::vector<TestTimer> g_timers;
 
+// The watchdog, or a design's view that isn't shown: both wait 10 s
 bool isWatchdog(const TestTimer &t) { return t.interval > 1.0; }
+bool isCheck(const TestTimer &t) { return t.interval < 1.0; }
 bool timerOn(bool watchdog) {
-    return std::ranges::any_of(g_timers, [&](const TestTimer &t) { return isWatchdog(t) == watchdog && t.on(); });
+    return std::ranges::any_of(g_timers, [&](const TestTimer &t) { return (watchdog ? isWatchdog(t) : isCheck(t)) && t.on(); });
 }
 void fire(bool watchdog) {
     const std::vector<TestTimer> now = g_timers;
-    for (const TestTimer &t : now) if (isWatchdog(t) == watchdog && t.on()) t.fire();
+    for (const TestTimer &t : now) if ((watchdog ? isWatchdog(t) : isCheck(t)) && t.on()) t.fire();
+}
+double checksEvery() {
+    for (const TestTimer &t : g_timers) if (isCheck(t) && t.on()) return t.interval;
+    return 0;
 }
 
 struct TestExecutor final : jl::Executor {
@@ -111,9 +119,11 @@ static NSSize g_screen = { 1600, 1000 };
     return screen;
 }
 @end
+static bool g_covered = false;
 @interface TestWindow : NSWindow
 @end
 @implementation TestWindow
+- (NSWindowOcclusionState)occlusionState { return g_covered ? 0 : NSWindowOcclusionStateVisible; }
 - (NSScreen *)screen { return [NSScreen jlt_mainScreen]; }
 - (CGFloat)backingScaleFactor { return 2.0; }
 - (NSRect)convertRectToBacking:(NSRect)r { return NSMakeRect(r.origin.x * 2, r.origin.y * 2, r.size.width * 2, r.size.height * 2); }
@@ -301,6 +311,8 @@ WaveformData waveform(double seconds) {
 
 }  // namespace
 
+jl::wave_seekbar::WaveformScanner::WaveformScanner() = default;
+jl::wave_seekbar::WaveformScanner::~WaveformScanner() {}
 WaveformService::WaveformService() : m_scanner(unused<jl::wave_seekbar::WaveformScanner>()), m_cache(unused<WaveformStore>()) {}
 WaveformService::~WaveformService() {}
 WaveformService &jl::wave_seekbar::getWaveformService() {
@@ -328,6 +340,17 @@ ListenerId WaveformService::addDetailListener(DetailListener listener) {
     return m_nextListenerId++;
 }
 void WaveformService::removeDetailListener(ListenerId id) { std::erase_if(m_detailListeners, [&](const auto &l) { return l.id == id; }); }
+static bool g_featuresWanted = false;
+void WaveformService::featuresWanted(bool wanted) { g_featuresWanted = wanted; }
+void WaveformService::requestFeatures(const metadb_handle_ptr &track) { note("  service: features of %s", nameOf(track).c_str()); }
+ListenerId WaveformService::addFeaturesListener(FeaturesListener listener) {
+    m_featuresListeners.push_back({ m_nextListenerId, std::move(listener) });
+    return m_nextListenerId++;
+}
+void WaveformService::removeFeaturesListener(ListenerId id) { std::erase_if(m_featuresListeners, [&](const auto &l) { return l.id == id; }); }
+void WaveformService::deliverFeatures(const metadb_handle_ptr &track, std::shared_ptr<const jl::wave_seekbar::TrackFeatures> features) {
+    for (const auto &l : std::vector(m_featuresListeners)) l.callback(track, features);
+}
 void WaveformService::notifyListeners(const metadb_handle_ptr &track, const WaveformData *waveform) {
     for (const auto &l : std::vector(m_listeners)) l.callback(track, waveform);
 }
@@ -339,10 +362,14 @@ void WaveformService::notifyDetail(const metadb_handle_ptr &track, std::shared_p
 template <class Tag, auto Member> struct Reach { friend auto reach(Tag) { return Member; } };
 struct ListenersTag { friend auto reach(ListenersTag); };
 struct DetailListenersTag { friend auto reach(DetailListenersTag); };
+struct FeaturesListenersTag { friend auto reach(FeaturesListenersTag); };
+struct FeaturesTag { friend auto reach(FeaturesTag); };
 struct WaveformTag { friend auto reach(WaveformTag); };
 struct DetailTag { friend auto reach(DetailTag); };
 template struct Reach<ListenersTag, &WaveformService::m_listeners>;
 template struct Reach<DetailListenersTag, &WaveformService::m_detailListeners>;
+template struct Reach<FeaturesListenersTag, &WaveformService::m_featuresListeners>;
+template struct Reach<FeaturesTag, &WaveformService::deliverFeatures>;
 template struct Reach<WaveformTag, &WaveformService::notifyListeners>;
 template struct Reach<DetailTag, &WaveformService::notifyDetail>;
 
@@ -360,6 +387,7 @@ namespace {
 // MARK: - What is noted
 
 void store(const char *key, int64_t value) { config::settingsStore().setInt(key, value); }
+void designParamsChanged() { jl::wave_seekbar::designParamsChanged().notify({}); }
 void settingsChanged() { jl::wave_seekbar::settingsChanged().notify({}); }
 
 // What waits on the main thread
@@ -415,6 +443,15 @@ jl::wave_seekbar::PlaybackEvents &events() { return jl::wave_seekbar::PlaybackEv
 WaveformService &service() { return getWaveformService(); }
 void deliver(const metadb_handle_ptr &track, const WaveformData *data) { (service().*reach(WaveformTag{}))(track, data); }
 void deliverDetail(const metadb_handle_ptr &track, std::shared_ptr<const WaveformDetail> detail) { (service().*reach(DetailTag{}))(track, detail); }
+
+using FeaturesOfTrack = std::shared_ptr<const jl::wave_seekbar::TrackFeatures>;
+void deliverFeatures(const metadb_handle_ptr &track, FeaturesOfTrack f) { (service().*reach(FeaturesTag{}))(track, f); }
+size_t featuresListeners() { return (service().*reach(FeaturesListenersTag{})).size(); }
+// The timers of that length are due
+void fireAfter(double seconds) {
+    const std::vector<TestTimer> now = g_timers;
+    for (const TestTimer &t : now) if (t.interval == seconds && t.on()) t.fire();
+}
 
 // Everything as at the start
 void fresh(const char *title) {
@@ -514,14 +551,14 @@ void tracks() {
         p.step("seek without a length");
         events().newTrack(fakehost::track(kOne, 0, 1, 1));
         p.step("a track without info");
-        events().stop();
+        events().stop(false);
         p.step("stop");
         deliver(one, &a);
         p.step("late, after the stop");
         g_cached["One.flac"] = a;
         events().newTrack(one);
         p.step("a cached one");
-        events().stop();
+        events().stop(false);
         p.step("stop");
     }
 
@@ -562,7 +599,7 @@ void tracks() {
         deliverDetail(two, detail);
         deliver(two, &b);
         p.step("the detail first");
-        events().stop();
+        events().stop(false);
         p.step("stop");
     }
 }
@@ -634,7 +671,7 @@ void grids() {
         g_grids.gone = false;
         g_grids.tell(two);
         p.step("given");
-        events().stop();
+        events().stop(false);
         p.step("stop");
         g_grids.tell(two);
         p.step("ready after the stop");
@@ -732,7 +769,7 @@ void positions() {
         p.step("paused");
         events().pause(false);
         p.step("goes on: checks");
-        events().stop();
+        events().stop(false);
         p.step("stop");
         p.check("nothing to check");
     }
@@ -798,13 +835,13 @@ void watchdog() {
         p.step("the next track");
         fire(true);
         p.step("has its own retry");
-        events().stop();
+        events().stop(false);
         p.step("stop");
         events().newTrack(nullptr);
         p.step("no track has none");
         events().newTrack(one);
         turn();
-        events().stop();
+        events().stop(false);
         turn();
         [p.c viewDidAppear];
         p.step("appears after a stop");
@@ -965,6 +1002,8 @@ void lifetime() {
     turn();
 }
 
+#include "DesignScenario.h"
+
 void swap(Class type, SEL a, SEL b) {
     method_exchangeImplementations(class_getInstanceMethod(type, a), class_getInstanceMethod(type, b));
 }
@@ -994,6 +1033,10 @@ int main() {
         requests();
         lifetime();
         referencelines::compare("controller.txt", g_log);
+        g_log.clear();
+        fakedesigns::note = [](const std::string &line) { g_log += line + "\n"; };
+        designs();
+        referencelines::compare("designs.txt", g_log);
     }
     return testsupport::summarize("SeekbarControllerTests");
 }

@@ -18,6 +18,12 @@ inline jl::Json json(std::string_view text) {
     CHECK(read);
     return read ? read.value() : jl::Json();
 }
+// Live replies of 25 December 2026 by service and artist, without what isn't read.
+inline jl::Json recordedReplies() {
+    std::ifstream file(JL_FIXTURES "/replies.json", std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(file), {}};
+    return json(text);
+}
 inline jl::Json textOrNull(const std::optional<std::string>& s) { return s ? jl::Json::string(*s) : jl::Json(); }
 // A biography as the record has it.
 inline jl::Json described(const jl::biography::Biography& b) {

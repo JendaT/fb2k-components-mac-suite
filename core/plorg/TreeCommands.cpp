@@ -221,4 +221,23 @@ std::optional<std::string> TreeCommands::rename(const NodePtr &node, std::string
     return std::nullopt;
 }
 
+void TreeCommands::exportTree(const std::string &file) const {
+    const std::string yaml = o_.tree.text();
+    const ByteView data(reinterpret_cast<const uint8_t *>(yaml.data()), yaml.size());
+    // Written beside it and moved there.
+    const auto replace = [&]() -> Status {
+        const std::string temporary = o_.in(path::parent(file, o_.style), ".jl-" + Uuid::random().text(false) + ".tmp");
+        Status done = o_.files->write(temporary, data, {.atomic = false, .createNew = true});
+        if (done) done = o_.files->replaceFile(temporary, file);
+        if (!done) (void)o_.files->remove(temporary);
+        return done;
+    };
+    const Result<FileInfo> old = o_.files->stat(file, false);
+    const bool isLink = old && old.value().type == FileInfo::Type::Link;
+    Status saved = isLink ? replace() : o_.files->write(file, data);
+    // The folder may refuse it as well; then the first reason is the one to tell.
+    if (!isLink && old && !saved && saved.error().kind == ErrorKind::Denied && replace()) saved = std::monostate{};
+    o_.note(saved ? "Tree exported successfully" : "Failed to export tree: " + saved.error().message);
+}
+
 JL_COMPONENT_END

@@ -4,7 +4,7 @@
 //
 //  What lets a role panel's band skip its order hash (W18b): for up to two playlists, the list each holds as its origin
 //  records it (the Show's generation, count and order hash) and the layout store's mark sequence when that was known.
-//  The band's label check (Core/RoleReads.h's heldLabel, K18) hashes every track to tell whether the playlist still holds
+//  The band's label check (RoleReads.h's heldLabel, K18) hashes every track to tell whether the playlist still holds
 //  its origin's list: 200,000 paths at a 200k Browser, twice a Show. An entry says it does without the hash, as long as
 //  the store has marked no item event on the playlist since: every item event on every playlist marks it, synchronously,
 //  in the host's callback (fb2k/ProfileLayouts.h's markDirty), and a live playlist's marks only grow.

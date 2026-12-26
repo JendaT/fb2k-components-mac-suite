@@ -83,6 +83,8 @@ rm -f "$ticket"
 # The wait may have been long.
 check_disk
 
+# Someone works on this machine meanwhile: builds and their tests give way.
+renice 10 $$ > /dev/null 2>&1 || true
 export JL_BUILD_SLOT=$slot
 export CTEST_PARALLEL_LEVEL="${JL_SLOT_TESTS:-2}" SPL_TEST_JOBS="${JL_SLOT_TESTS:-2}" JL_COMPILE_JOBS="${JL_COMPILE_JOBS:-4}"
 "$@" 9>&- <&0 &
