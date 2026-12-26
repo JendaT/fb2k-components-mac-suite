@@ -41,14 +41,14 @@ static NSButton *pushButton(NSString *title, id target, SEL action) {
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 8;
-    stack.edgeInsets = NSEdgeInsetsMake(kMargin, kMargin, kMargin, kMargin);
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     [self addSubview:stack];
+    // Not the stack's edgeInsets: inside foobar2000 those at the sides have no effect
     [NSLayoutConstraint activateConstraints:@[
-        [stack.topAnchor constraintEqualToAnchor:self.topAnchor],
-        [stack.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
-        [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-        [stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [stack.topAnchor constraintEqualToAnchor:self.topAnchor constant:kMargin],
+        [stack.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-kMargin],
+        [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:kMargin],
+        [stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-kMargin],
     ]];
 }
 

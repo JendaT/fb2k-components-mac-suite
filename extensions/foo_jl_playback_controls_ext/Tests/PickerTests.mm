@@ -111,6 +111,18 @@ static NSTextView *type(NSString *text) {
     return editor;
 }
 
+// At the size the popover gets: 12 pt around what is in it
+static void checkMargins() {
+    NSView *view = picker(), *stack = view.subviews.firstObject;
+    view.frame = {NSZeroPoint, g_popover.contentSize};
+    [view layoutSubtreeIfNeeded];
+    NSRect inside = NSZeroRect;
+    for (NSView *part in stack.subviews) inside = NSUnionRect(inside, [part convertRect:[part alignmentRectForFrame:part.bounds] toView:view]);
+    const NSEdgeInsets around = {NSHeight(view.bounds) - NSMaxY(inside), NSMinX(inside), NSMinY(inside), NSWidth(view.bounds) - NSMaxX(inside)};
+    CHECK(std::abs(around.left - 12) <= 1 && std::abs(around.right - 12) <= 1, "margins at the sides");
+    CHECK(std::abs(around.top - 12) <= 1.5 && std::abs(around.bottom - 12) <= 1.5, "above and below");
+}
+
 #pragma mark -
 
 static void checkCommands() {
@@ -120,6 +132,7 @@ static void checkCommands() {
     click(button(t.palette, @"Menu Command..."));
     CHECK([picker() isKindOfClass:PlaybackControlsCommandPicker.class], "it opens");
     CHECK(t.items().size() == 2, "and adds nothing yet");
+    checkMargins();
     [g_host.contentView layoutSubtreeIfNeeded];
     NSTableView *table = find<NSTableView>(picker(), NSTableView.class, ^BOOL(NSTableView *) { return YES; });
     CHECK_EQ(table.numberOfRows, 3, "all of them");
@@ -169,6 +182,7 @@ static void checkSymbols() {
     CHECK([symbol.title isEqual:@"Default"] && symbol.image, "the usual one");
     click(symbol);
     CHECK([picker() isKindOfClass:PlaybackControlsSymbolPicker.class], "it opens");
+    checkMargins();
     click(labelled(picker(), @"hifispeaker"));
     CHECK(!g_popover && t.items().at(0).symbol == "hifispeaker", "from the grid");
     CHECK([symbol.title isEqual:@"hifispeaker"] && symbol.image, "the inspector shows it");
