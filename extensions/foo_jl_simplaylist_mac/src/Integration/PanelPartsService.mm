@@ -6,6 +6,7 @@
 #include "PanelPartsService.h"
 
 #import "../Core/AlbumArtCache.h"
+#include "../Core/BackgroundBuildClock.h"
 #import "../Core/ColumnDefinitionStore.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Core/ShutdownGate.h"
@@ -16,7 +17,13 @@
 #include "PlayRouterService.h"
 #include "SdkPlaylistHost.h"
 #include "Services.h"
+#include "SimPlaylistSettingsLoader.h"
+#include "simplaylist/ComponentNames.h"
+#include "simplaylist/SettingsReader.h"
 #include "fb2k/SdkServices.h"
+#include "simplaylist/fb2k/LocalCorpus.h"
+
+#include <unistd.h>
 
 namespace simplaylist {
 
@@ -31,6 +38,7 @@ std::shared_ptr<T> held(T &lasting) {
 jl::Services services() {
     jl::Services made;
     made.clock = jl::makeClock();
+    made.calendar = jl::makeCalendar();
     made.executor = held(hostExecutor());
     made.files = jl::makeFiles();
     made.settings = held(hostSettings());
@@ -50,12 +58,18 @@ std::shared_ptr<const jl::simplaylist::PanelParts> panelParts() {
         made->closing = &hostQuitGate();
         made->notices = &simplaylistNotices();
         made->columns = &columnStore();
-        made->covers = &artCacheEngine();
+        made->covers = &coverSource();
         made->callbacks = &panelCallbacks();
         made->browsing = &browsingVerbs();
         made->kinds = &playlistKindsReader();
         made->layouts = &profileLayouts();
         made->host = [] { return std::make_shared<SdkPlaylistHost>(); };
+        made->activity = &backgroundBuildActivity();
+        made->buildClock = buildClockSeconds;
+        made->grouping = activeGroupingPatterns;
+        made->findText = search::ownSearchText;
+        made->mayWrite = [](const std::string &path) { return access(path.c_str(), W_OK) == 0; };
+        made->component = componentGuidText();
         return new std::shared_ptr<const jl::simplaylist::PanelParts>(std::move(made));
     }();
     return *parts;

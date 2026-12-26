@@ -550,6 +550,10 @@ bool SdkPlaylists::sortByFormat(const PlaylistRef &ref, const char *patternOrNul
     return index != SIZE_MAX && playlist_manager::get()->playlist_sort_by_format(index, patternOrNull, selectionOnly);
 }
 
+TrackListPtr trackListOf(metadb_handle_list_cref tracks) {
+    return std::make_shared<SdkTrackList>(metadb_handle_list(tracks), false);
+}
+
 TrackListPtr SdkPlaylists::tracksFromLocations(const std::vector<std::string> &paths,
                                                   const std::vector<uint32_t> &subsongs) {
     if (paths.size() != subsongs.size()) return nullptr;

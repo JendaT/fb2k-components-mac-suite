@@ -96,6 +96,9 @@ struct contextmenu_item_node {
     enum t_type { TYPE_SEPARATOR, TYPE_COMMAND, TYPE_POPUP };
     enum { FLAG_CHECKED = 1, FLAG_DISABLED = 2 };
 };
+struct contextmenu_item {
+    static constexpr GUID caller_active_playlist_selection = {0xCA11, 0, 0, {}};
+};
 struct contextmenu_node {
     size_t get_num_children() const { return 0; }
     contextmenu_node *get_child(size_t) const { return nullptr; }

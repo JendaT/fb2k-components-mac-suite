@@ -66,7 +66,7 @@ ColumnMenu columnMenu(const ColumnMenuFacts &facts) {
     // The header shows only in List, so this is where List switches from without a track to right-click.
     if (!facts.style.empty()) {
         items.push_back(kSeparator);
-        items.push_back({.kind = MenuItem::Kind::Submenu, .title = kStyleMenuTitle, .children = facts.style});
+        items.push_back({.kind = MenuItem::Kind::Submenu, .id = kStyleSubmenuId, .title = kStyleMenuTitle, .children = facts.style});
     }
     return menu;
 }

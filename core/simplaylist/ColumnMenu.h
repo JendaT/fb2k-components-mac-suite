@@ -20,7 +20,7 @@ JL_COMPONENT_BEGIN(simplaylist)
 // The items' ids. Undo Sort stands for the host's undo and is shown with its key. A column to choose has kColumnChoiceId
 // and its index in ColumnMenu::choices; the Display Style items keep theirs (StyleMenu.h), which are below it.
 inline constexpr int kSortAscendingId = 1, kSortDescendingId = 2, kUndoSortId = 3, kStretchColumnId = 4,
-                     kEditCustomColumnsId = 5, kColumnChoiceId = 0x1000;
+                     kEditCustomColumnsId = 5, kStyleSubmenuId = 6, kColumnChoiceId = 0x1000;
 
 struct ColumnMenuFacts {
     columns::ColumnPtr column;         // the shown one under the pointer, nullptr beside them

@@ -246,6 +246,11 @@ inline GUID GUID_from_text(const char *text) {
     for (size_t i = 0; i < 8; i++) guid.Data4[i] = (uint8_t)d[i];
     return guid;
 }
+// The same few bytes and a number, so that each is another one.
+inline GUID createGUID() {
+    static uint32_t made = 0;
+    return GUID{0x5150, 1, 1, {(uint8_t)++made, 0, 0, 0, 0, 0, 0, 1}};
+}
 inline string8 print_guid(const GUID &guid) {
     const uint8_t *d = guid.Data4;
     char text[40];
@@ -586,6 +591,7 @@ struct State {
     std::string profile;  // a file:// URL, as the host's
     std::vector<std::string> imported;  // the last import's paths, in order
     std::shared_ptr<void> import;       // its notify
+    std::function<void()> changed;      // told of each change of a playlist, where foobar2000 tells its callbacks
 };
 // Main thread.
 inline State &state() {
@@ -613,7 +619,10 @@ struct playlist_manager {
     }
 
     static fake_host::Playlist &at(t_size i) { return fake_host::state().playlists.at(i); }
-    static void log(const std::string &what) { fake_host::state().log.push_back(what); }
+    static void log(const std::string &what) {
+        fake_host::state().log.push_back(what);
+        if (const auto changed = fake_host::state().changed) changed();
+    }
 
     t_size get_playlist_count() { return in("get_playlist_count").playlists.size(); }
     t_size get_active_playlist() { return in("get_active_playlist").active; }
@@ -770,9 +779,10 @@ struct playlist_manager {
             left.push_back(at(i).items[n]);
             selected.push_back(at(i).selected[n]);
         }
-        log("remove " + std::to_string(at(i).items.size() - left.size()));
+        const size_t gone = at(i).items.size() - left.size();
         at(i).items = std::move(left);
         at(i).selected = std::move(selected);
+        log("remove " + std::to_string(gone));
         return true;
     }
     bool playlist_reorder_items(t_size i, const t_size *order, t_size count) {
