@@ -19,6 +19,9 @@
 #import "../fb2k_sdk.h"
 #import "../Core/DecorationStore.h"
 
+#include "simplaylist/PanelDecorations.h"
+#include "../Core/CoreNames.h"
+
 NS_ASSUME_NONNULL_BEGIN
 
 @interface DecorationCoordinator : NSObject
@@ -30,24 +33,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, readonly) DecorationStore *store;
 
-// Batch-resolve decorations for playlist indices entering the visible range.
-// Unresolved items are queried off-main; cached items are no-ops.
-- (void)prepareTrackIndices:(NSIndexSet *)indices inPlaylist:(t_size)playlist;
-
-// Resolve a group header decoration (no-op when already resolved/in flight).
-- (void)prepareGroup:(NSInteger)groupIndex
-              header:(NSString *)header
-          indexRange:(NSRange)indexRange
-          inPlaylist:(t_size)playlist;
-
-// Playlist content, order or grouping changed: index bindings and group
-// decorations are stale. Drops all cached state (cache re-warms in one
-// batch per visible screen).
-- (void)noteIndexMappingChanged;
-
-// The groups changed and the tracks didn't: group decorations are stale, per-track ones
-// aren't. Answers in flight are dropped, and the next draw asks again.
-- (void)noteGroupsChanged;
+// What the panel's rows and groups are prepared through, and told of a change (PanelDecorations.h).
+@property (nonatomic, readonly) simplaylist::DecorationAsks &asks;
 
 // foobar2000 reported metadata changes for these handles.
 - (void)handleMetadbChanged:(metadb_handle_list_cref)changed;

@@ -177,10 +177,10 @@ struct Panel {
     }
     ~Panel() { [coordinator shutdown]; }
     void draw(NSUInteger from, NSUInteger count) {
-        [coordinator prepareTrackIndices:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(from, count)] inPlaylist:0];
+        coordinator.asks.prepareTracks({{from, from + count}}, 0);
     }
     void drawGroup(NSInteger group, NSRange tracks) {
-        [coordinator prepareGroup:group header:@"H" indexRange:tracks inPlaylist:0];
+        coordinator.asks.prepareGroup(group, "H", {tracks.location, NSMaxRange(tracks)}, 0);
     }
     uint32_t tintAt(NSInteger row) { return [coordinator.store decorationForIndex:row].tintRGBA; }
     bool answered(NSInteger row) {
@@ -248,8 +248,8 @@ int main() {
             panel.first->rows = {{"t0", tint(1)}, {"t1", tint(1)}};
             const std::vector<std::pair<const char *, std::function<void()>>> changes{
                 {"tags", [&] { [panel.coordinator handleMetadbChanged:panel.tracks({4})]; }},
-                {"other content", [&] { [panel.coordinator noteIndexMappingChanged]; }},
-                {"other groups", [&] { [panel.coordinator noteGroupsChanged]; }},
+                {"other content", [&] { panel.coordinator.asks.mappingChanged(); }},
+                {"other groups", [&] { panel.coordinator.asks.groupsChanged(); }},
                 {"the provider's state", [&] {
                      const int before = panel.redraws;
                      panel.first->callback->on_decorations_invalidated(metadb_handle_list());
@@ -257,7 +257,7 @@ int main() {
                  }}};
             for (const auto &[what, change] : changes) {
                 g_context = what;
-                [panel.coordinator noteIndexMappingChanged];
+                panel.coordinator.asks.mappingChanged();
                 panel.first->hold(true);
                 const int asked = panel.first->batches;
                 panel.draw(0, 2);
@@ -286,7 +286,7 @@ int main() {
             panel.drawGroup(3, NSMakeRange(10, 150));
             CHECK(waitFor([&] { return panel.first->groups == 1; }), "asked once");
             CHECK_EQ(panel.first->members, 64, "with so many of its tracks");
-            [panel.coordinator noteGroupsChanged];
+            panel.coordinator.asks.groupsChanged();
             panel.drawGroup(3, NSMakeRange(10, 5));
             panel.first->hold(false);
             CHECK(waitFor([&] { return [panel.coordinator.store isGroupResolved:3]; }), "another group has that number: asked at once");
@@ -317,7 +317,7 @@ int main() {
             Panel panel;
             panel.draw(0, 2);
             CHECK(waitFor([&] { return panel.answered(0) && panel.holders(0) == 1; }), "as long as their answers");
-            [panel.coordinator noteIndexMappingChanged];
+            panel.coordinator.asks.mappingChanged();
             CHECK_EQ(panel.holders(0), 0, "and no longer");
         }
         {

@@ -157,7 +157,22 @@ NSImage *simplaylist::art::imageOf(const ArtPicturePtr &picture) {
 namespace panel_fixture {
 inline bool g_decorators = false;
 inline void (^g_decorationsChanged)(void) = nil;
-}
+struct Asks final : DecorationAsks {
+    void prepareTracks(const std::vector<IndexRange> &places, size_t playlist) override {
+        std::string line = "decorate tracks";
+        for (const IndexRange &run : places) {
+            for (size_t i = run.begin; i < run.end; i++) line += " " + std::to_string(i);
+        }
+        note(line + " of " + std::to_string(playlist));
+    }
+    void prepareGroup(int64_t group, const std::string &header, IndexRange places, size_t playlist) override {
+        note("decorate group " + std::to_string(group) + " " + header + " " + std::to_string(places.begin) + "+" +
+             std::to_string(places.end - places.begin));
+    }
+    void mappingChanged() override { note("decorations: rows moved"); }
+    void groupsChanged() override { note("decorations: groups changed"); }
+};
+}  // namespace panel_fixture
 
 @implementation DecorationCoordinator
 + (instancetype)coordinatorWithInvalidationHandler:(void (^)(void))handler {
@@ -169,17 +184,10 @@ inline void (^g_decorationsChanged)(void) = nil;
     static DecorationStore *store = [[DecorationStore alloc] init];
     return store;
 }
-- (void)prepareTrackIndices:(NSIndexSet *)indices inPlaylist:(t_size)playlist {
-    std::string line = "decorate tracks";
-    for (NSUInteger i = indices.firstIndex; i != NSNotFound; i = [indices indexGreaterThanIndex:i]) line += " " + std::to_string(i);
-    panel_fixture::note(line + " of " + std::to_string(playlist));
+- (DecorationAsks &)asks {
+    static panel_fixture::Asks asks;
+    return asks;
 }
-- (void)prepareGroup:(NSInteger)group header:(NSString *)header indexRange:(NSRange)range inPlaylist:(t_size)playlist {
-    panel_fixture::note("decorate group " + std::to_string(group) + " " + header.UTF8String + " " + std::to_string(range.location) + "+" +
-                        std::to_string(range.length));
-}
-- (void)noteIndexMappingChanged { panel_fixture::note("decorations: rows moved"); }
-- (void)noteGroupsChanged { panel_fixture::note("decorations: groups changed"); }
 - (void)handleMetadbChanged:(metadb_handle_list_cref)changed {
     panel_fixture::note("decorations: changed" + fake_host::pathsOf(changed));
 }

@@ -27,9 +27,12 @@
 #import "../Integration/DecorationCoordinator.h"
 #include "../Integration/HostServices.h"
 #include "../Integration/SdkPlaylistHost.h"
+#include "Bridge.h"
 #include "Services.h"
 #include "simplaylist/PanelCovers.h"
+#include "simplaylist/PanelDecorations.h"
 #include "simplaylist/fb2k/RowSources.h"
+#include "simplaylist/fb2k/SDKGuard.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
 #endif
@@ -74,6 +77,24 @@ private:
     const simplaylist::PlaylistViewportSession &session_;
 };
 
+// The coordinator's, with the probe's note of each group.
+class JL_HIDDEN ProviderAsks final : public simplaylist::DecorationAsks {
+public:
+    ProviderAsks(simplaylist::DecorationAsks &asks, SimPlaylistView *view) : asks_(asks), view_(view) {}
+
+    void prepareTracks(const std::vector<IndexRange> &places, size_t playlist) override { asks_.prepareTracks(places, playlist); }
+    void prepareGroup(int64_t group, const std::string &header, IndexRange places, size_t playlist) override {
+        SPL_NOTE_GROUP_PREPARE(view_, (NSInteger)group);
+        asks_.prepareGroup(group, header, places, playlist);
+    }
+    void mappingChanged() override { asks_.mappingChanged(); }
+    void groupsChanged() override { asks_.groupsChanged(); }
+
+private:
+    simplaylist::DecorationAsks &asks_;
+    [[maybe_unused]] __weak SimPlaylistView *view_;
+};
+
 }  // namespace
 
 @implementation SimPlaylistRowProvider {
@@ -86,13 +107,12 @@ private:
     // -detach has run: every hop, delayed perform, answer and decoration callback checks it.
     BOOL _detached;
 
-    // Last row range handed to the coordinator; only newly entered rows are
-    // index-mapped each draw. Reset on invalidation/mapping changes.
-    NSRange _decorPreparedRange;
-
     // Gone with -detach.
     std::unique_ptr<ProviderCovers> _coverView;
     std::unique_ptr<art::PanelCovers> _covers;
+    // None with no provider.
+    std::unique_ptr<ProviderAsks> _asks;
+    std::unique_ptr<simplaylist::PanelDecorations> _decorations;
 }
 
 - (instancetype)initWithView:(SimPlaylistView *)view
@@ -125,15 +145,27 @@ private:
         // init. With zero providers the coordinator is nil, decorationsEnabled
         // stays NO and the draw path is untouched.
         __weak typeof(self) weakSelf = self;
-        _decorPreparedRange = NSMakeRange(NSNotFound, 0);
         _decorationCoordinator = [DecorationCoordinator coordinatorWithInvalidationHandler:^{
             typeof(self) strongSelf = weakSelf;
             if (!strongSelf || strongSelf->_detached) return;
-            strongSelf->_decorPreparedRange = NSMakeRange(NSNotFound, 0);
+            strongSelf->_decorations->prepareAgain();
             // All of it: a provider's change is everywhere, a layer keeps what it drew, and a hidden panel has no
             // visible rect. What's out of view draws when it comes back, and nothing draws before that.
             [strongSelf->_view setNeedsDisplay:YES];
         }];
+        if (_decorationCoordinator) {
+            _asks = std::make_unique<ProviderAsks>(_decorationCoordinator.asks, view);
+            _decorations = std::make_unique<simplaylist::PanelDecorations>(simplaylist::PanelDecorations::Host{
+                *_asks,
+                [weakSelf]() -> std::optional<size_t> {
+                    const NSInteger current = [weakSelf currentPlaylistIndex];
+                    return weakSelf && current >= 0 ? std::optional<size_t>((size_t)current) : std::nullopt;
+                },
+                [weakView = _view](int64_t group) -> std::string {
+                    NSArray<NSString *> *headers = weakView.groupHeaders;
+                    return group < (int64_t)headers.count ? jl::str(headers[(NSUInteger)group]) : "";
+                }});
+        }
     }
     return self;
 }
@@ -176,38 +208,32 @@ private:
 #pragma mark - What the panel tells it
 
 - (void)groupsChanged {
-    [_decorationCoordinator noteGroupsChanged];
+    if (_decorations) _decorations->groupsChanged();
 }
 
 - (void)rowsReplaced {
-    _decorPreparedRange = NSMakeRange(NSNotFound, 0);
+    if (_decorations) _decorations->prepareAgain();
 }
 
 // Incremental invalidation of the formatted values is in BACKLOG.md.
 - (void)rowsMayHaveMoved {
     [_view clearFormattedValuesCache];
     [_columns invalidateQueueMap];
-    [_decorationCoordinator noteIndexMappingChanged];
+    if (_decorations) _decorations->rowsMayHaveMoved();
 }
 
 - (void)editFinished {
     [_view clearFormattedValuesCache];
     [_columns invalidateQueueMap];
-    [_decorationCoordinator noteIndexMappingChanged];
-    _decorPreparedRange = NSMakeRange(NSNotFound, 0);
+    if (_decorations) _decorations->editFinished();
 }
 
 - (void)tracksChanged:(const simplaylist::TrackList &)tracks
           atPositions:(const std::vector<simplaylist::IndexRange> &)positions
               byTrack:(BOOL)byTrack {
-    if (_decorationCoordinator && byTrack) {
-        const metadb_handle_list &all = simplaylist::handlesOf(tracks);
-        metadb_handle_list found;
-        for (const simplaylist::IndexRange &range : positions) {
-            for (size_t i = range.begin; i < range.end; i++) found.add_item(all[i]);
-        }
-        [_decorationCoordinator handleMetadbChanged:found];
-        _decorPreparedRange = NSMakeRange(NSNotFound, 0);
+    if (_decorations && byTrack) {
+        [_decorationCoordinator handleMetadbChanged:simplaylist::handlesAt(tracks, positions)];
+        _decorations->prepareAgain();
     }
     [_view clearFormattedValuesCache];
     [_view setNeedsDisplay:YES];
@@ -249,43 +275,25 @@ private:
 #pragma mark - Column values
 
 - (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForIndex:(NSInteger)playlistIndex {
-    // Runs per row in the draw path, so a plain try rather than a block per row. An
-    // NSException lands in catch (...) too. The view caches the empty result, so a
-    // throwing row isn't formatted and thrown again on every frame.
-    try {
-        // Lazy load column values for a track - only called when drawing visible rows
-        t_size activePlaylist = [self textPlaylist];
-        if (activePlaylist == SIZE_MAX) return nil;
-
+    // The view keeps the empty answer, so a throwing row isn't formatted and thrown again on every frame.
+    NSArray<NSString *> *values = @[];
+    simplaylist::runGuarded("Column formatting", [&] {
+        const t_size playlist = [self textPlaylist];
         // The view caches this setting (refreshed on settings-changed notification);
         // avoid a configStore round-trip per formatted row.
-        return [_columns valuesForIndex:playlistIndex
-                             inPlaylist:activePlaylist
-                             queueStyle:_view.queueDisplayStyle];
-    } catch (const std::exception &e) {
-        FB2K_console_formatter() << "[SimPlaylist] Column formatting failed: " << e.what();
-    } catch (...) {
-        FB2K_console_formatter() << "[SimPlaylist] Column formatting failed: unknown exception";
-    }
-    return @[];
+        values = playlist == SIZE_MAX ? nil : [_columns valuesForIndex:playlistIndex inPlaylist:playlist queueStyle:_view.queueDisplayStyle];
+    });
+    return values;
 }
 
-#pragma mark - Rows text
-
-// The Rows style's title, artist and column texts (p6-design Y5, K3), in the column values' shape: the panel's text
-// playlist (the active one, or a bound panel's), a plain try, and on a throw an answer the view caches, so a throwing row
-// isn't formatted and thrown again on every frame: no strings at all, and the view takes one that isn't there as empty.
+// The Rows style's title, artist and column texts, in the column values' shape.
 - (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex {
-    try {
-        t_size activePlaylist = [self textPlaylist];
-        if (activePlaylist == SIZE_MAX) return nil;
-        return [_columns rowsTextForIndex:playlistIndex inPlaylist:activePlaylist queueStyle:_view.queueDisplayStyle];
-    } catch (const std::exception &e) {
-        FB2K_console_formatter() << "[SimPlaylist] Rows text formatting failed: " << e.what();
-    } catch (...) {
-        FB2K_console_formatter() << "[SimPlaylist] Rows text formatting failed: unknown exception";
-    }
-    return @[];
+    NSArray<NSString *> *texts = @[];
+    simplaylist::runGuarded("Rows text formatting", [&] {
+        const t_size playlist = [self textPlaylist];
+        texts = playlist == SIZE_MAX ? nil : [_columns rowsTextForIndex:playlistIndex inPlaylist:playlist queueStyle:_view.queueDisplayStyle];
+    });
+    return texts;
 }
 
 #pragma mark - Row decorations
@@ -304,78 +312,11 @@ private:
 }
 
 - (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange {
-    if (!_decorationCoordinator) return;
-    if (NSEqualRanges(rowRange, _decorPreparedRange)) return;  // Steady state: no scroll
-    const NSInteger current = [self currentPlaylistIndex];
-    if (current < 0) return;
-
-    NSArray<NSNumber *> *groupStarts = view.groupStarts;
-    NSArray<NSString *> *groupHeaders = view.groupHeaders;
-    NSInteger itemCount = view.itemCount;
-    NSMutableIndexSet *trackIndices = [NSMutableIndexSet indexSet];
-
-    // Only rows that newly entered the range need index mapping; rows kept
-    // from the previous range are already bound (bindings reset together
-    // with _decorPreparedRange on any invalidation).
-    for (NSInteger row = (NSInteger)rowRange.location; row < (NSInteger)NSMaxRange(rowRange); row++) {
-        if (NSLocationInRange((NSUInteger)row, _decorPreparedRange)) continue;
-
-        if ([view isRowGroupHeader:row]) {
-            // An estimated group has no members to ask a provider about, and no badge to show.
-            NSInteger groupIndex = [view groupIndexForRow:row];
-            if ([view isGroupDetected:groupIndex] && groupIndex < (NSInteger)groupStarts.count) {
-                NSInteger start = [groupStarts[groupIndex] integerValue];
-                NSInteger end = (groupIndex + 1 < (NSInteger)groupStarts.count)
-                    ? [groupStarts[groupIndex + 1] integerValue] : itemCount;
-                NSString *header = (groupIndex < (NSInteger)groupHeaders.count)
-                    ? groupHeaders[groupIndex] : @"";
-                SPL_NOTE_GROUP_PREPARE(view, groupIndex);
-                [_decorationCoordinator prepareGroup:groupIndex
-                                              header:header
-                                          indexRange:NSMakeRange(start, end - start)
-                                          inPlaylist:(t_size)current];
-            }
-        } else {
-            NSInteger playlistIndex = [view playlistIndexForRow:row];
-            if (playlistIndex >= 0) {
-                [trackIndices addIndex:(NSUInteger)playlistIndex];
-            }
-        }
-    }
-
-    _decorPreparedRange = rowRange;
-    if (trackIndices.count > 0) {
-        [_decorationCoordinator prepareTrackIndices:trackIndices
-                                         inPlaylist:(t_size)current];
-    }
+    if (_decorations) _decorations->prepareRows(view.layout.model, {rowRange.location, NSMaxRange(rowRange)});
 }
 
-// Grid's captions and open header, and List's badges in header style 3 (the view's doc comment): each detected group
-// prepared as a header row's is above. No prepared range is kept: the coordinator passes over a group it has resolved or
-// has in flight, so a draw that asks again costs a lookup a group, and a change that clears the group decorations needs
-// nothing here.
 - (void)playlistView:(SimPlaylistView *)view prepareDecorationsForGroupRange:(NSRange)groupRange {
-    if (!_decorationCoordinator) return;
-    const NSInteger current = [self currentPlaylistIndex];
-    if (current < 0) return;
-
-    NSArray<NSNumber *> *groupStarts = view.groupStarts;
-    NSArray<NSString *> *groupHeaders = view.groupHeaders;
-    const NSInteger itemCount = view.itemCount;
-    const NSInteger groupCount = (NSInteger)groupStarts.count;
-    if (groupRange.location >= (NSUInteger)groupCount) return;
-    const NSInteger last = MIN((NSInteger)NSMaxRange(groupRange), groupCount);
-    for (NSInteger groupIndex = (NSInteger)groupRange.location; groupIndex < last; groupIndex++) {
-        if (![view isGroupDetected:groupIndex]) continue;
-        const NSInteger start = [groupStarts[groupIndex] integerValue];
-        const NSInteger end = groupIndex + 1 < groupCount ? [groupStarts[groupIndex + 1] integerValue] : itemCount;
-        NSString *header = groupIndex < (NSInteger)groupHeaders.count ? groupHeaders[groupIndex] : @"";
-        SPL_NOTE_GROUP_PREPARE(view, groupIndex);
-        [_decorationCoordinator prepareGroup:groupIndex
-                                      header:header
-                                  indexRange:NSMakeRange(start, end - start)
-                                  inPlaylist:(t_size)current];
-    }
+    if (_decorations) _decorations->prepareGroups(view.layout.model, {groupRange.location, NSMaxRange(groupRange)});
 }
 
 @end

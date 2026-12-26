@@ -83,27 +83,8 @@ public:
     if (_decorators) _decorators->shutdown();
 }
 
-- (void)prepareTrackIndices:(NSIndexSet *)indices inPlaylist:(t_size)playlist {
-    __block std::vector<IndexRange> places;
-    [indices enumerateRangesUsingBlock:^(NSRange range, BOOL *) {
-        places.push_back({range.location, NSMaxRange(range)});
-    }];
-    _decorators->prepareTracks(places, playlist);
-}
-
-- (void)prepareGroup:(NSInteger)groupIndex
-              header:(NSString *)header
-          indexRange:(NSRange)indexRange
-          inPlaylist:(t_size)playlist {
-    _decorators->prepareGroup(groupIndex, header.UTF8String ?: "", {indexRange.location, NSMaxRange(indexRange)}, playlist);
-}
-
-- (void)noteIndexMappingChanged {
-    _decorators->mappingChanged();
-}
-
-- (void)noteGroupsChanged {
-    _decorators->groupsChanged();
+- (DecorationAsks &)asks {
+    return *_decorators;
 }
 
 - (void)handleMetadbChanged:(metadb_handle_list_cref)changed {
