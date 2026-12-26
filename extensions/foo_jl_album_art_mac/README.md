@@ -294,6 +294,9 @@ Everything is in `fb2k::configStore` under the prefix `foo_jl_album_art.`:
 | `source.caa`, `source.tidal`, `source.itunes`, `source.deezer` | 0 off, otherwise on | Whether the source is asked |
 | `save.name` | 0, 1, 2 | Name of a saved front cover: `cover` (also if absent), `front`, `folder` |
 
+Going back to version 1.2: it uses the save choice it had before the update, and it doesn't see a `cover.jpg` or `cover.png` that
+1.3 saved, so it writes `front.jpg` beside it without asking.
+
 Classic's artwork type picked from the menu lasts for the panel's session and is not stored: after a restart or layout reload the panel starts from its `type=` parameter again. Earlier builds wrote an `instance.<GUID>.type` entry for each pick, under an id made fresh for every panel, and never read it back; those entries are harmless and can be left.
 
 ### Quit
