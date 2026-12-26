@@ -81,7 +81,8 @@ std::shared_ptr<const VolumeTable> VolumeTable::make(std::vector<VolumeEntry> en
 }
 
 std::shared_ptr<const VolumeTable> VolumeTable::empty() {
-    static const std::shared_ptr<const VolumeTable> none = std::make_shared<VolumeTable>(Token{});
+    // Never destroyed: the loader's lane may ask for it while exit() runs.
+    static const auto &none = *new std::shared_ptr<const VolumeTable>(std::make_shared<VolumeTable>(Token{}));
     return none;
 }
 
