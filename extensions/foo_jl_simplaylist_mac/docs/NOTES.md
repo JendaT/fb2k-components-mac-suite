@@ -1,8 +1,8 @@
 # Note rows
 
 A note is a line of the user's own between the tracks of a playlist, in List and Rows. It isn't a playlist item: foobar2000,
-other components, playback, counts, exports and drags never see it. Unit tests cover the places, the format, the store and the
-rows. What foobar2000 itself does, below, is untested in the app.
+other components, playback, counts, exports and drags never see it. Unit tests cover the places, the format, the store, the
+rows, the view and the dialog. What foobar2000 itself does, below, is untested in the app.
 
 ## The parts
 
@@ -13,9 +13,10 @@ rows. What foobar2000 itself does, below, is untested in the app.
 | Every playlist's notes: load, events, snapshots, saving | `core/simplaylist/PlaylistNotesStore.{h,cpp}`, on an interface |
 | The same on `playlist_manager` | `core/simplaylist/fb2k/PlaylistNotesService.{h,cpp}`, told by `PanelCallbacks.cpp` |
 | Notes as rows | `core/simplaylist/LayoutModel.h`, `LayoutModelCode.h`, an overlay on the finished rows |
-
-The panel, the drawing, the menus and the dialog still have to move here from `dev/simplaylist`: until then nothing makes or
-shows a note.
+| What a note looks like | `core/simplaylist/NoteLook.{h,cpp}`, planned by `RowPaintPlan.cpp`, drawn on the Mac by `UI/SimPlaylistPlanPainter.h` |
+| The menus, the questions, what the dialog shows | `core/simplaylist/NoteMenu.{h,cpp}` |
+| The mouse, the refresh, what a menu item does | `core/simplaylist/fb2k/PanelControllerNotes.cpp`, `ListInput.h` |
+| The dialog itself | `UI/SimPlaylistNoteEditor.{h,mm}`, `UI/SimPlaylistNoteDialogs.{h,mm}` |
 
 ## A row number is not a playlist index
 

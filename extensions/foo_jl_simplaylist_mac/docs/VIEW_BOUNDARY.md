@@ -19,7 +19,7 @@ Elsewhere:
 
 | File | What it does |
 |---|---|
-| `core/simplaylist/fb2k/PanelController*.{h,cpp}` | The panel: opening and closing, the list, the band, find, links, menus, styles, the status pill, tag editing |
+| `core/simplaylist/fb2k/PanelController*.{h,cpp}` | The panel: opening and closing, the list, the band, find, links, menus, styles, the status pill, tag editing, notes |
 | `core/simplaylist/ListInput.h`, `ListGeometry.h`, `RowsViewModel.h`, `GridViewModel.h` | Presses, keys, geometry and what is drawn, by style |
 | `core/simplaylist/PanelCommands.{h,cpp}` | What a panel does to the host's playlist when the user acts on the list |
 | `core/simplaylist/fb2k/PanelAccess.h` | The controller's models, for the tests and the probe |
@@ -27,6 +27,7 @@ Elsewhere:
 | `UI/SimPlaylistPanelWindow.{h,mm}` | `PanelView` on AppKit: the scroll view, the parts' places, focus, tag field, drags, alerts |
 | `UI/SimPlaylistPanelList.{h,mm}` | The list, and the header, band and pill: AppKit events to `PanelInput`, plans to drawing |
 | `UI/SimPlaylistPanelMenu.{h,mm}` | Core's menu items as an `NSMenu`, with the host's commands in it |
+| `UI/SimPlaylistNoteDialogs.{h,mm}`, `UI/SimPlaylistNoteEditor.{h,mm}` | The dialogs of note rows (`docs/NOTES.md`), which belong to no panel: `NoteDialogs` in `core/simplaylist/NoteMenu.h` |
 | `UI/SimPlaylistPlanPainter.h`, `UI/SimPlaylistHeaderBar.mm`, `UI/SimPlaylistRoleBand.mm`, `UI/SimPlaylistStatusPill.mm` | Drawing a plan |
 | `UI/SimPlaylistDropPayload.{h,mm}`, `UI/SimPlaylistDragItem.{h,mm}`, `Integration/DragSourceBuilder.{h,mm}` | What lies on a pasteboard, in and out |
 | `Integration/PanelPartsService.{h,mm}` | The component's other parts, handed to each controller |

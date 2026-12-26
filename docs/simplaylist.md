@@ -129,6 +129,20 @@ In List and Rows, click the text of a track that is already the only one selecte
 
 Where a text is a link (see "Go to an album, artist, year, genre or BPM" under Search), a click opens the link and **Option-click** edits the tag. **Click on a linked tag** under **Preferences > Display > SimPlaylist > Behavior** swaps the two; those texts are then no longer underlined under the mouse. Tag editing is untested in the app.
 
+### Notes in a Playlist
+
+In List and Rows you can put your own notes between the tracks, for example why two tracks follow each other. Right-click a track and choose **Add Note > Above This Track...**, **Above This Album...** or **At End of Playlist...**. A note above an album's first track stands between the album's header and the track; one above the album stands above the header.
+
+- **Styles** - Plain, Sticky Note, Heading, Highlight, Important and Quiet, chosen in the dialog or in the note's own menu.
+- **Change it** - Double-click a note to edit it. Right-click it for its style, Move Up, Move Down and Delete Note. Moving takes a note past one track, note or album header at a time. Deleting a note, or any other change of one, can't be undone with Cmd+Z.
+- **One line** - A longer note is cut at the panel's edge, and a sticky note after three lines; the tooltip and the dialog show all of it. In the dialog, Return saves and Option+Return starts a new line. A note holds up to 2,000 characters, a playlist up to 500 notes.
+- **A note stays above its track** - Sorting the playlist or moving the track takes the note along. Tracks dropped at a note go above it. A note at the end stays at the end. When its track is removed, it stays where it was.
+- **A warning sign before the text** - The tracks next to the note are gone and others took their place, so its position is only its old number. Move or edit the note to clear the sign.
+- Notes aren't tracks: they can't be selected, played, dragged or searched, and they aren't copied with tracks to another playlist. They are stored with the playlist in foobar2000, and nothing is written to your music files.
+- Grid shows no notes but keeps them. The Browser and Now Playing take none.
+
+Notes are untested in the app.
+
 ### Status Line
 
 Components that report progress, such as Intake, show one line of status in a small pill at the bottom right of a playlist panel; a click on it lists their operations. With no such component installed, nothing changes.
@@ -162,7 +176,7 @@ Reorder tracks within the playlist using drag and drop.
 
 ### Context Menu
 
-Right-click or Ctrl+click for the standard foobar2000 context menu with all playback and metadata options, plus Remove, Sort, Reload Info and Focus Playing Now.
+Right-click or Ctrl+click for the standard foobar2000 context menu with all playback and metadata options, plus Remove, Sort, Add Note, Reload Info and Focus Playing Now.
 
 ### Keep Playback in Its Playlist
 
