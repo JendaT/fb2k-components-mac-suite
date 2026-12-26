@@ -8,6 +8,9 @@
 #include "ColumnStore.h"
 
 #include "ConfigKeys.h"
+#include "common/Text.h"
+
+#include <algorithm>
 
 JL_COMPONENT_BEGIN(simplaylist)
 namespace columns {
@@ -90,10 +93,15 @@ CatalogueEdit Store::customColumns() {
     return catalogueForEditing(m_io);
 }
 
+std::string Store::newCustomId() const { return kCustomPrefix + m_host.newUuid(); }
+
 bool Store::saveCustomColumns(CatalogueEdit &edit) {
     ensureMigrated();
+    const bool storable = std::all_of(edit.columns.begin(), edit.columns.end(), [](const ColumnPtr &column) {
+        return text::isValidUtf8(column->id()) && text::isValidUtf8(column->name) && text::isValidUtf8(column->pattern());
+    });
     DocumentState prior = DocumentState::Whole;
-    const Outcome outcome = saveCatalogueEdit(edit, m_io, prior);
+    const Outcome outcome = storable ? saveCatalogueEdit(edit, m_io, prior) : Outcome::StoppedCatalogueWrite;
     logState(prior, "custom column list", simplaylist_config::kCustomColumnsCorrupt);
     if (outcome == Outcome::Saved) return true;
     m_host.config.log(std::string("Custom columns not saved: ") + describe(outcome));

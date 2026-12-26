@@ -16,6 +16,7 @@
 //    neither, whether or not it had seen them; a column that has gone drops the change.
 //  - A field being edited keeps its editor through a post, and its edit lands on its own column.
 //    So do two edits in a row of columns stored with no ids. Escape drops the text and reads what waited.
+//  - Every edit keeps ids and a later version's fields. The selection follows its column.
 //  - Laid out: nothing overlaps, lies outside or is cut, with the hints and with the line; light and dark renders for eyes.
 //  Run by Scripts/build.sh.
 //
@@ -26,6 +27,9 @@
 
 #import <AppKit/AppKit.h>
 #import "ColumnsOverCore.h"
+#include "Services.h"
+#include "common/Codec.h"
+#include "common/Text.h"
 #include "simplaylist/PrefsText.h"
 #include "../src/Core/CoreNames.h"
 #import "../src/Core/SimPlaylistNotifications.h"
@@ -33,6 +37,7 @@
 #import "../src/UI/SimPlaylistPrefsPage.h"
 #import "TestHarness.h"
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <string>
@@ -74,45 +79,39 @@ struct Documents {
     }
 };
 
-// What the Preferences' store does, over those.
-@interface DocumentStore : NSObject <SimPlaylistColumnsPageStore>
-@property (nonatomic) Documents *documents;
-@property (nonatomic, copy) NSArray<ColumnDefinition *> *components;
-@end
-
 static ColumnDefinition *made(NSString *identifier, NSString *name, NSString *pattern, CGFloat width = 100) {
     ColumnDefinition *column = [ColumnDefinition columnWithName:name pattern:pattern width:width alignment:ColumnAlignmentLeft];
     column.identifier = identifier;
     return column;
 }
 
-@implementation DocumentStore
-- (ColumnLayoutLoad *)loadColumnsOfSet:(ColumnSet)set {
-    return [ColumnMigration loadLayout:set
-                                withIO:_documents->io()
-                              builtins:[ColumnDefinition availableColumnTemplates]
-                                   sdk:_components ?: @[]
-                              defaults:(set == ColumnSetRows
-                                            ? [ColumnDefinition defaultRowsColumns]
-                                            : @[made(@"builtin.title", @"Title", @"%title%", 250),
-                                                made(@"builtin.duration", @"Duration", @"%length%", 50)])
-                              readOnly:NO];
+// What the Preferences' store does, over those, but with other defaults for List and without the launch's move to ids.
+static ColumnsPageStore storeOver(Documents &documents, NSArray<ColumnDefinition *> *components) {
+    return {
+        .load = [&documents, components](columns::Set set) {
+            return columns::loadLayout(set, documents.io().core(), columns::templates(), coreColumns(components),
+                                       set == columns::Set::Rows
+                                           ? columns::defaultRowsColumns()
+                                           : coreColumns(@[made(@"builtin.title", @"Title", @"%title%", 250),
+                                                           made(@"builtin.duration", @"Duration", @"%length%", 50)]),
+                                       false);
+        },
+        .save = [&documents](const columns::Columns &columns, columns::Set set) {
+            return columns::saveLayout(columns, set, documents.io().core()) == columns::Outcome::Saved;
+        },
+        .customColumns = [&documents] { return columns::catalogueForEditing(documents.io().core()); },
+        .saveCustomColumns = [&documents](columns::CatalogueEdit &edit) {
+            for (const columns::ColumnPtr &column : edit.columns) {
+                // As the product's store, before it writes
+                if (!jl::text::isValidUtf8(column->name) || !jl::text::isValidUtf8(column->pattern())) return false;
+            }
+            columns::DocumentState prior{};
+            return columns::saveCatalogueEdit(edit, documents.io().core(), prior) == columns::Outcome::Saved;
+        },
+        .provided = [components] { return coreColumns(components); },
+        .newId = [] { return columns::kCustomPrefix + jl::Uuid::random().text(true); },
+    };
 }
-- (BOOL)saveColumns:(NSArray<ColumnDefinition *> *)columns ofSet:(ColumnSet)set {
-    return [ColumnMigration saveLayout:columns ofSet:set withIO:_documents->io()] == ColumnMigrationSaved;
-}
-- (ColumnCatalogueEdit *)customColumnEdit {
-    return [ColumnMigration catalogueForEditingWithIO:_documents->io()];
-}
-- (BOOL)saveCustomColumnEdit:(ColumnCatalogueEdit *)edit {
-    return [ColumnMigration saveCatalogueEdit:edit withIO:_documents->io() priorState:NULL] == ColumnMigrationSaved;
-}
-- (NSArray<ColumnDefinition *> *)componentColumns {
-    return _components ?: @[];
-}
-- (void)showComponentInfo:(NSButton *)sender {
-}
-@end
 
 // Counts the posts by who and about which set, as "list", "rows" and "both".
 @interface PostLog : NSObject
@@ -177,15 +176,15 @@ void drainMain() {
 }
 
 struct Page {
-    DocumentStore *store = nil;
+    std::shared_ptr<jl::Executor> executor = jl::makeExecutor();
     SimPlaylistColumnsPage *page = nil;
     NSWindow *window = nil;
 
     Page(Documents &documents, bool lists, NSArray<ColumnDefinition *> *components = nil) {
-        store = [[DocumentStore alloc] init];
-        store.documents = &documents;
-        store.components = components;
-        page = [[SimPlaylistColumnsPage alloc] initWithStore:store showsLists:lists];
+        page = [[SimPlaylistColumnsPage alloc] initWithStore:storeOver(documents, components)
+                                                    executor:*executor
+                                                  showsLists:lists
+                                                    showInfo:^(NSButton *) {}];
         window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 700, 900)
                                              styleMask:NSWindowStyleMaskBorderless
                                                backing:NSBackingStoreBuffered
@@ -740,6 +739,157 @@ void testEditsOfColumnsWithNoIds() {
     CHECK([Page::field(page.custom(), @"name", 1).stringValue isEqualToString:@"Due"], "and shown");
 }
 
+// A later version's fields and the ids, through every edit the pages make.
+void testWhatEditsKeep() {
+    g_context = "a custom column's id and fields of a later version";
+    Documents documents;
+    documents.values[Cat] = R"({"later":1,"schema":9,"columns":[)"
+                            R"({"id":"custom.1","name":"One","pattern":"%one%","width":77,"alignment":"left","glow":"warm"},)"
+                            R"({"id":"custom.2","name":"Two","pattern":"%two%","width":50,"alignment":"center"}]})";
+    documents.values[Rows] = R"({"later":2,"columns":[)"
+                             R"({"id":"custom.1","name":"One","pattern":"%one%","width":60,"alignment":"left","frame":3},)"
+                             R"({"id":"builtin.codec","name":"Codec","pattern":"%codec%","width":60,"alignment":"left"}]})";
+    Page page(documents, true);
+    const auto has = [&](Slot slot, const char *part) {
+        std::string stored = documents.values[slot];
+        stored.erase(std::remove_if(stored.begin(), stored.end(), [](char c) { return c == ' ' || c == '\n'; }), stored.end());
+        return stored.find(part) != std::string::npos;
+    };
+    page.type(page.custom(), @"name", 0, @"Uno");
+    page.type(page.custom(), @"pattern", 0, @"%uno%");
+    NSPopUpButton *popup = Page::cell(page.custom(), @"align", 0).subviews.firstObject;
+    CHECK([popup.itemTitles isEqualToArray:(@[@"Left", @"Center", @"Right"])] && popup.indexOfSelectedItem == 0, "the alignments");
+    [popup selectItemAtIndex:1];
+    [popup sendAction:popup.action to:popup.target];
+    drainMain();
+    CHECK(idsIn(documents.values[Cat]) == "custom.1 custom.2", "the ids stay");
+    CHECK(has(Cat, "\"glow\":\"warm\"") && has(Cat, "\"later\":1") && has(Cat, "\"schema\":9"), "and so do the fields");
+    ColumnDefinition *one = storedIn(documents.values[Cat], @"custom.1");
+    CHECK([one.name isEqualToString:@"Uno"] && [one.pattern isEqualToString:@"%uno%"] && one.alignment == ColumnAlignmentCenter,
+          "beside the edits");
+    CHECK_FLOAT_EQ(one.width, 77, "its width isn't the page's");
+
+    page.type(page.rows(), @"width", Page::rowNamed(page.rows(), @"Uno"), @"120");
+    CHECK(page.drag(page.rows(), @"Codec", 3), "a width and a drag in Rows");
+    CHECK(idsIn(documents.values[Rows]) == "builtin.codec custom.1" && has(Rows, "\"frame\":3") && has(Rows, "\"later\":2"),
+          "keep them as well");
+    CHECK_FLOAT_EQ(storedIn(documents.values[Rows], @"custom.1").width, 120, "with the width");
+    CHECK_FLOAT_EQ(storedIn(documents.values[Cat], @"custom.1").width, 77, "which is that list's alone");
+
+    g_context = "a new column";
+    page.addRemove(0);
+    ColumnDefinition *added = [ColumnDefinition columnsFromJSON:@(documents.values[Cat].c_str())].lastObject;
+    CHECK([added.name isEqualToString:@"New Column"] && [added.pattern isEqualToString:@"%field%"] &&
+              added.alignment == ColumnAlignmentLeft && !added.autoResize,
+          "its texts");
+    CHECK_FLOAT_EQ(added.width, 100, "and width");
+    CHECK([added.identifier hasPrefix:@"custom."] && [[NSUUID alloc] initWithUUIDString:[added.identifier substringFromIndex:7]] &&
+              [added.identifier.uppercaseString hasSuffix:[added.identifier substringFromIndex:7]],
+          "an id of its own");
+    page.addRemove(0);
+    CHECK(![[ColumnDefinition columnsFromJSON:@(documents.values[Cat].c_str())].lastObject.identifier isEqualToString:added.identifier],
+          "each its own");
+}
+
+void testSelection() {
+    g_context = "the selection";
+    Documents documents;
+    documents.values[Cat] = json(@[made(@"custom.1", @"One", @"%1%"), made(@"custom.2", @"Two", @"%2%"), made(@"custom.3", @"Three", @"%3%")]);
+    Page page(documents, true);
+    NSSegmentedControl *control = page.page.controls.addRemoveControl;
+    CHECK(page.custom().selectedRow == -1 && ![control isEnabledForSegment:1], "none at first");
+    const int writes = documents.writes;
+    page.addRemove(1);
+    CHECK_EQ(documents.writes, writes, "with none, - does nothing");
+    [page.custom() selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+    CHECK([control isEnabledForSegment:1], "- can be used");
+    documents.values[Cat] = json(@[made(@"custom.2", @"Two", @"%2%"), made(@"custom.3", @"Three", @"%3%")]);
+    [page.page viewWillAppear];
+    CHECK_EQ(page.custom().selectedRow, (NSInteger)0, "follows its column");
+    page.type(page.custom(), @"name", 0, @"Zwei");
+    CHECK_EQ(page.custom().selectedRow, (NSInteger)0, "through a rename");
+    page.addRemove(1);
+    CHECK(idsIn(documents.values[Cat]) == "custom.3", "which is what - takes");
+    CHECK(page.custom().selectedRow == -1 && ![control isEnabledForSegment:1], "and nothing is selected then");
+
+    g_context = "the selected last row, in a table that got shorter";
+    documents.values[Cat] = json(@[made(@"custom.1", @"One", @"%1%"), made(@"custom.2", @"Two", @"%2%"), made(@"custom.3", @"Three", @"%3%")]);
+    [page.page viewWillAppear];
+    [page.custom() selectRowIndexes:[NSIndexSet indexSetWithIndex:2] byExtendingSelection:NO];
+    documents.values[Cat] = json(@[made(@"custom.3", @"Three", @"%3%")]);
+    [page.page viewWillAppear];
+    CHECK(page.custom().selectedRow == 0 && [control isEnabledForSegment:1], "still selected");
+    page.addRemove(1);
+    CHECK(idsIn(documents.values[Cat]).empty(), "and what - takes");
+}
+
+void testHowRowsLook() {
+    g_context = "how the rows look";
+    Documents documents;
+    documents.values[Rows] = json(@[codec(), bpm()]);
+    Page page(documents, true);
+    NSTableView *rows = page.rows();
+    const auto dim = [&](NSString *column, NSInteger row) {
+        return [Page::field(rows, column, row).textColor isEqual:[NSColor disabledControlTextColor]];
+    };
+    CHECK(dim(@"name", 0) && dim(@"width", 0), "one Rows always shows is dim");
+    CHECK(!dim(@"name", 3) && !dim(@"width", 3) && !dim(@"name", 6), "the others aren't");
+    CHECK([Page::check(rows, 3).accessibilityLabel isEqualToString:@"Codec"], "a box is spoken by its column");
+    CHECK([Page::field(rows, @"width", 3).accessibilityLabel isEqualToString:@"Codec width"], "and a width too");
+    CHECK(!Page::field(rows, @"name", 3).editable && Page::field(rows, @"width", 3).alignment == NSTextAlignmentRight, "the fields");
+    page.click(rows, @"Codec");
+    page.click(rows, @"BPM");
+    page.click(rows, @"Duration");
+    CHECK(dim(@"width", 3) && !dim(@"name", 3), "Auto is dim, its name isn't");
+    documents.unreadable.insert(Rows);
+    [page.page viewWillAppear];
+    CHECK(dim(@"name", 3) && dim(@"width", 3) && dim(@"name", 6), "and all are when the table can't be used");
+    CHECK([page.page.controls.rowsColumns.hintLabel.textColor isEqual:[NSColor systemOrangeColor]] &&
+              [page.page.controls.listColumns.hintLabel.textColor isEqual:[NSColor secondaryLabelColor]],
+          "under a line in orange");
+}
+
+void testTextsThatCantBeKept() {
+    g_context = "half a character";
+    Documents documents;
+    documents.values[Cat] = json(@[made(@"custom.1", @"One", @"%one%")]);
+    const auto before = documents.values;
+    Page page(documents, true);
+    const unichar half = 0xD83D;
+    page.type(page.custom(), @"name", 0, [@"One" stringByAppendingString:[NSString stringWithCharacters:&half length:1]]);
+    CHECK(documents.values == before, "isn't stored, nor another text for it");
+    CHECK(!page.custom().enabled && [Page::field(page.custom(), @"name", 0).stringValue isEqualToString:@"One"],
+          "the table says so and shows what is");
+    [page.page viewWillAppear];
+    CHECK(page.custom().enabled, "until the page is opened again");
+
+    g_context = "a name that begins with U+FEFF";
+    documents.values[Cat] = json(@[made(@"custom.1", @"\uFEFFOne", @"%one%")]);
+    [page.page viewWillAppear];
+    CHECK([Page::field(page.custom(), @"name", 0).stringValue characterAtIndex:0] == 0xFEFF, "keeps it in its field");
+}
+
+void testRefusedThenAPostDuringAnEdit() {
+    g_context = "a post during an edit, after a refused save";
+    Documents documents;
+    documents.values[Cat] = json(@[made(@"custom.1", @"One", @"%one%")]);
+    documents.values[List] = json(@[title(), album()]);
+    Page page(documents, true);
+    documents.refused.insert(List);
+    page.click(page.list(), @"Codec");
+    CHECK(!page.list().enabled, "List's table is disabled");
+    documents.refused.clear();
+    NSTextField *field = Page::field(page.custom(), @"name", 0);
+    CHECK([page.window makeFirstResponder:field] && field.currentEditor, "a field being edited");
+    headerEdit(documents, @[title()]);
+    [page.window makeFirstResponder:nil];
+    drainMain();
+    drainMain();
+    CHECK(Page::shown(page.list()) == "Title*" && !page.list().enabled, "it's read again and stays disabled");
+    headerEdit(documents, @[title(), album()]);
+    CHECK(page.list().enabled, "until the next post");
+}
+
 bool writePNG(NSView *page, NSAppearanceName name, const char *file) {
     page.appearance = [NSAppearance appearanceNamed:name];
     NSBitmapImageRep *rep = [page bitmapImageRepForCachingDisplayInRect:page.bounds];
@@ -776,6 +926,8 @@ void testLayout() {
     CHECK(NSMinY(list) > NSMaxY(c.addRemoveControl.frame), "both under the custom columns");
     for (SimPlaylistColumnListControls *one in @[c.listColumns, c.rowsColumns]) {
         NSTableView *table = one.tableView;
+        CHECK_DOUBLE_EQ(NSHeight(one.hintLabel.frame), 28, "two lines for its hint");
+        CHECK_DOUBLE_EQ(NSMinY(table.enclosingScrollView.frame), NSMaxY(one.hintLabel.frame) + 8, "and the table 8 under it");
         CGFloat wide = 0;
         for (NSTableColumn *column in table.tableColumns) wide += column.width;
         CHECK(wide <= NSWidth(table.enclosingScrollView.contentView.bounds) + 0.5, "its columns fit it");
@@ -809,7 +961,12 @@ int main(int argc, char **argv) {
         testDocumentsThatCantBeKept();
         testTheStalePage();
         testAnEditUnderWay();
-    testEditsOfColumnsWithNoIds();
+        testEditsOfColumnsWithNoIds();
+        testWhatEditsKeep();
+        testSelection();
+        testHowRowsLook();
+        testTextsThatCantBeKept();
+        testRefusedThenAPostDuringAnEdit();
         testLayout();
     }
     TEST_MAIN_END();

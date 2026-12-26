@@ -1378,7 +1378,7 @@ inline bool prefsDriveSkips(const simplaylist::PrefsControl &row) {
 }
 
 // The keys a control's drive must write, joined by commas: its row's key; Album Art's size also group_column_width when
-// the art column's fit changed it (saveAlbumArtSize writes that key only then, N14).
+// the art column's fit changed it (storeAlbumArtSize writes that key only then, N14).
 inline std::string prefsDriveExpectedKeys(const simplaylist::PrefsControl &row, bool groupColumnWidthChanged) {
     std::string keys = row.key;
     if (std::string(row.key) == "album_art_size" && groupColumnWidthChanged) keys += ",group_column_width";

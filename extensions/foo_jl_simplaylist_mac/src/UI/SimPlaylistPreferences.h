@@ -10,10 +10,6 @@
 
 #import <Cocoa/Cocoa.h>
 
-#if defined(__cplusplus)
-#include "simplaylist/PatternWarnings.h"
-#include "../Core/CoreNames.h"
-#endif
 #if SIMPLAYLIST_PROBE && defined(__cplusplus)
 #include "../Core/ShellTrialCard.h"
 #endif
@@ -23,14 +19,6 @@ NS_ASSUME_NONNULL_BEGIN
 @class SimPlaylistPrefsControls;
 
 @interface SimPlaylistPreferencesController : NSViewController
-
-// What a pattern field's line and note row say of its pattern (core/simplaylist/PatternWarnings.h), for this page's fields and the
-// Behavior page's: the typo warning, the note for that use, the replace button's title. nil for none.
-+ (nullable NSString *)warningForPattern:(NSString *)pattern;
-+ (nullable NSString *)replaceTitleForPattern:(NSString *)pattern;
-#if defined(__cplusplus)
-+ (nullable NSString *)noteForPattern:(NSString *)pattern use:(simplaylist::PatternUse)use;
-#endif
 
 #if SIMPLAYLIST_PROBE
 // The page's controls as laid out (UI/SimPlaylistPrefsPage.h), for the probe's prefs trial: nil until the view loads.

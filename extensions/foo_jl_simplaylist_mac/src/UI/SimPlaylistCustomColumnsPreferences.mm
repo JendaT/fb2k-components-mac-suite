@@ -7,49 +7,21 @@
 
 #import "SimPlaylistCustomColumnsPreferences.h"
 #import "../Core/ColumnDefinitionStore.h"
-#import "../Core/ColumnMigration.h"
 #include "simplaylist/PrefsText.h"
 #include "../Core/CoreNames.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
+#include "../Integration/HostServices.h"
 #import "SimPlaylistColumnsPage.h"
 
-// The pages' store: ColumnDefinitionStore.h, which says in the console why something wasn't saved.
-@interface SimPlaylistColumnsPreferencesStore : NSObject <SimPlaylistColumnsPageStore>
-@end
-
-@implementation SimPlaylistColumnsPreferencesStore
-
-- (ColumnLayoutLoad *)loadColumnsOfSet:(ColumnSet)set {
-    return [ColumnDefinition loadColumnsOfSet:set readOnly:NO];
-}
-
-- (BOOL)saveColumns:(NSArray<ColumnDefinition *> *)columns ofSet:(ColumnSet)set {
-    return [ColumnDefinition persistColumns:columns ofSet:set reason:"Preferences"];
-}
-
-- (ColumnCatalogueEdit *)customColumnEdit {
-    return [ColumnDefinition customColumnEdit];
-}
-
-- (BOOL)saveCustomColumnEdit:(ColumnCatalogueEdit *)edit {
-    return [ColumnDefinition saveCustomColumnEdit:edit];
-}
-
-- (NSArray<ColumnDefinition *> *)componentColumns {
-    return [ColumnDefinition columnsFromSDKProviders];
-}
-
-- (void)showComponentInfo:(NSButton *)sender {
-    JLShowComponentInfo(sender, JLComponentInfoRows());
-}
-
-@end
-
 SimPlaylistColumnsPage *SimPlaylistMakeColumnsPage(BOOL showsLists) {
-    return [[SimPlaylistColumnsPage alloc] initWithStore:[[SimPlaylistColumnsPreferencesStore alloc] init]
-                                              showsLists:showsLists];
+    return [[SimPlaylistColumnsPage alloc] initWithStore:columnsPageStore(columnStore())
+                                                executor:simplaylist::hostExecutor()
+                                              showsLists:showsLists
+                                                showInfo:^(NSButton *sender) {
+        JLShowComponentInfo(sender, JLComponentInfoRows());
+    }];
 }
 
 // ==================== PREFERENCES PAGE REGISTRATION ====================

@@ -9,18 +9,9 @@
 #include "../Core/CoreNames.h"
 #import "../Core/GroupPreset.h"
 #import "../Core/GroupPresetStore.h"
-#import "../Core/SimPlaylistNotifications.h"
 #import "../../../../shared/UIStyles.h"
 
 namespace simplaylist {
-
-namespace {
-
-void postSettingsChanged() {
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
-}
-
-}  // namespace
 
 void storeDisplayStyleKeyWrite(const DisplayStyleKeyWrite &write) {
     jl::simplaylist::storeDisplayStyleKeyWrite(hostSettings(), write);
@@ -34,28 +25,8 @@ DisplayStyle loadDisplayStyle() {
     return readDisplayStyle(hostSettings());
 }
 
-SearchMode loadSearchMode() {
-    return readSearchMode(hostSettings());
-}
-
-void storeSearchMode(SearchMode mode) {
-    if (jl::simplaylist::storeSearchMode(hostSettings(), mode)) postSettingsChanged();
-}
-
-bool loadSearchSplitLocal() {
-    return readSearchSplitLocal(hostSettings());
-}
-
-void storeSearchSplitLocal(bool split) {
-    if (jl::simplaylist::storeSearchSplitLocal(hostSettings(), split)) postSettingsChanged();
-}
-
 double loadGroupColumnWidth() {
     return readGroupColumnWidth(hostSettings());
-}
-
-void saveAlbumArtSize(long size, double baseColumnWidth) {
-    storeAlbumArtSize(hostSettings(), size, baseColumnWidth);
 }
 
 SimPlaylistSettings loadSettings() {

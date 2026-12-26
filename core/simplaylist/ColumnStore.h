@@ -43,7 +43,12 @@ public:
     bool save(const Columns &columns, Set set, const char *reason);
 
     CatalogueEdit customColumns();
+    // Refused as well for a text that isn't UTF-8: the document would have another text in its place.
     bool saveCustomColumns(CatalogueEdit &edit);
+    std::string newCustomId() const;
+
+    // What other components offer, as far as asking for it got.
+    Columns providedColumns() const { return m_host.provided().columns; }
 
 private:
     void ensureMigrated();
