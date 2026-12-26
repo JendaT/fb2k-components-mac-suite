@@ -199,14 +199,15 @@ std::optional<SourceError> ArtworkSearch::verdict() const {
     }
     if (failures_.size() == sources_.size() && std::ranges::all_of(failures_, [](const Failure& f) { return f.code == ArtworkError::NetworkUnavailable; }))
         return SourceError{ArtworkError::NetworkUnavailable, "Offline."};
-    std::vector<std::string> busy, late, silent;
-    for (const Failure& f : failures_) (f.code == ArtworkError::RateLimited ? busy : f.code == ArtworkError::Timeout ? late : silent).push_back(f.service);
+    std::vector<std::string> busy, late, signedOut, silent;
+    for (const Failure& f : failures_) (f.code == ArtworkError::RateLimited ? busy : f.code == ArtworkError::Timeout ? late : f.code == ArtworkError::SignedOut ? signedOut : silent).push_back(f.service);
     std::string text;
     const auto say = [&text](const std::vector<std::string>& names, const std::string& what) {
         if (!names.empty()) text += (text.empty() ? "" : " ") + joined(names) + what;
     };
     say(busy, busy.size() == 1 ? " is busy." : " are busy.");
     say(late, " didn't answer in time.");
+    say(signedOut, " needs you to sign in again.");
     say(silent, " didn't answer.");
     if (!busy.empty()) text += " Try again in a minute.";
     else if (all.empty() && failures_.size() < sources_.size()) text += " Nothing in the other sources.";

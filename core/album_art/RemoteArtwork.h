@@ -15,7 +15,7 @@ const char* remoteTypeFileName(RemoteType type);                   // "front", w
 
 // The codes of the errors a search, a save or an embedding ends with.
 enum class ArtworkError : int {
-    NetworkUnavailable = 1001, Timeout = 1002, ApiError = 1003, RateLimited = 1004, NoResults = 1005, InvalidMetadata = 1006,
+    NetworkUnavailable = 1001, Timeout = 1002, ApiError = 1003, RateLimited = 1004, NoResults = 1005, InvalidMetadata = 1006, SignedOut = 1007,
     SaveFailed = 2001, FileReadOnly = 2002, EmbedFailed = 2003, ImageTooLarge = 2004,
 };
 

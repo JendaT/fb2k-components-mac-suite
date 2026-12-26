@@ -296,6 +296,14 @@ std::string counted(std::size_t n) { return text::counted(static_cast<std::int64
 
 std::string matchKey(std::string_view name) { return text::join(titleOf(name).all(), " "); }
 
+std::optional<std::string> withoutEdition(std::string_view album) {
+    const Title title = albumTitleOf(album);
+    Words all = wordsIn(folded(album));
+    if (all.size() > 1 && all[0] == "the") all.erase(all.begin());
+    unifyNumbers(all);
+    return title.name.empty() || closeUp(title.name) == closeUp(all) ? std::nullopt : std::optional(text::join(title.name, " "));
+}
+
 AlbumFacts factsOf(const TrackInfo& track) {
     return {.artist = track.albumArtist.empty() ? track.artist : track.albumArtist, .album = track.album, .various = isVarious(track.albumArtist),
             .year = 0, .releaseId = track.releaseId, .releaseGroupId = track.releaseGroupId, .tracks = {}};

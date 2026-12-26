@@ -49,6 +49,9 @@ bool mayBeProved(const AlbumFacts& mine, const AlbumClaim& theirs);   // whether
 // ("feat. ...") and what tells a remaster; "Pt. II" and "Part 2" alike. For artists, albums and tracks.
 std::string matchKey(std::string_view name);
 
+// The words of an album's title without those that only tell the edition, for a second search. Nothing if it has none of these.
+std::optional<std::string> withoutEdition(std::string_view album);
+
 struct FolderVerdict {
     bool oneAlbum = false;
     std::string why;                                               // not, for the user

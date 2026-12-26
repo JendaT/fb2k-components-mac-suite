@@ -193,6 +193,7 @@ TEST(whatFailed) {
     CHECK_EQ(say({e(RateLimited, "MusicBrainz"), e(RateLimited), ok}, true), "1004 MusicBrainz and Beta are busy. Try again in a minute.");
     CHECK_EQ(say({ok, e(Timeout), e(Timeout)}), "1002 Beta and Gamma didn't answer in time. Nothing in the other sources.");
     CHECK_EQ(say({e(ApiError), e(Timeout), e(RateLimited)}), "1003 Gamma is busy. Beta didn't answer in time. Alpha didn't answer. Try again in a minute.");
+    CHECK_EQ(say({e(SignedOut), ok, ok}), "1007 Alpha needs you to sign in again. Nothing in the other sources.");
     CHECK_EQ(say({e(ApiError), e(ApiError), e(NetworkUnavailable)}), "1003 Alpha, Beta and Gamma didn't answer.");
     CHECK_EQ(say({e(NetworkUnavailable), e(NetworkUnavailable), e(NetworkUnavailable)}), "1001 Offline.");
     CHECK_EQ(say({e(NetworkUnavailable), e(NetworkUnavailable), ok}), "1001 Alpha and Beta didn't answer. Nothing in the other sources.");

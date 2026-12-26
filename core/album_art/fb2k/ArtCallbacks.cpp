@@ -2,6 +2,7 @@
 #include "album_art/fb2k/ArtFetch.h"
 #include "album_art/fb2k/ArtPanels.h"
 #include "album_art/fb2k/ArtworkEmbed.h"
+#include "album_art/fb2k/SuiteTidal.h"
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -77,6 +78,7 @@ public:
         gate.beginShutdown();
         ArtPanels::instance().shutdownForQuit();
         artTickets().stopAll();
+        SuiteTidal::quit();
         if (const std::size_t left = gate.waitForDrain(Millis(1000))) {
             FB2K_console_formatter() << "[AlbumArt] " << static_cast<unsigned>(left) << " art fetch(es) still running at quit";
         }

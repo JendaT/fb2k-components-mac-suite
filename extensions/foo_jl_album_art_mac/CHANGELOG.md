@@ -4,6 +4,9 @@ All notable changes to Album Art (Extended) will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **TIDAL**: Find covers through the Tidal component when it is installed and signed in, up to the original size; no developer account needed. Existing developer credentials are used only without that component. Untested in the app.
+
 ### Fixed
 - **Save, right album**: covers go to the album that was searched for, also when the track changes while the viewer is open.
 - **Save, right picture**: "Save Selected" saves the picture on screen or ticked by hand, never the one shown before it.

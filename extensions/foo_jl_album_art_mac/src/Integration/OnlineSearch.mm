@@ -2,18 +2,36 @@
 //  OnlineSearch.mm
 //  foo_jl_album_art_mac
 //
-//  What the online sources get from this Mac: network, TIDAL's credentials,
-//  the region and the host's name and version
+//  What the online sources get from this Mac: network, the suite's Tidal
+//  component or TIDAL's credentials, the region and the host's name and version
 //
 
 #import "OnlineSearch.h"
 #include "Bridge.h"
 #include "Services.h"
 #include "album_art/fb2k/HostExecutor.h"
+#include "album_art/fb2k/SuiteTidal.h"
+#include "tidal/fb2k/TidalSourceGuid.h"
 
 using namespace jl::album_art;
 
 namespace {
+
+constexpr bool same(const GUID &a, const GUID &b) {
+    if (a.Data1 != b.Data1 || a.Data2 != b.Data2 || a.Data3 != b.Data3) return false;
+    for (int i = 0; i < 8; ++i) {
+        if (a.Data4[i] != b.Data4[i]) return false;
+    }
+    return true;
+}
+// What the two components agree on. The interfaces' ids are const, not constexpr: the compiler folds them only behind this builtin.
+#define FOLDED(x) (__builtin_constant_p(x) ? (x) : (x))
+static_assert(same(kSuiteTidalGuid, jl::tidal::kTidalSourceGuid));
+static_assert(FOLDED(same(jl_source_task::class_guid, {0xe4a3ee36, 0xeab6, 0x40e6, {0x87, 0xc6, 0xa1, 0xd5, 0x7d, 0xb1, 0xad, 0xc3}})));
+static_assert(FOLDED(same(jl_search_sink::class_guid, {0x6ddffc6c, 0x221c, 0x4eab, {0x9b, 0xa3, 0xfd, 0xd0, 0x5d, 0xc1, 0xcb, 0x36}})));
+static_assert(FOLDED(same(jl_resolve_notify::class_guid, {0xd8c6dc2e, 0xb4b8, 0x4b69, {0x8c, 0x1e, 0xa2, 0x9b, 0x14, 0xba, 0xc3, 0x0e}})));
+static_assert(FOLDED(same(jl_source_provider::class_guid, {0xb6e66eaa, 0xfcb1, 0x4f35, {0xa2, 0x13, 0xaa, 0x11, 0xef, 0x80, 0xfa, 0x2a}})));
+#undef FOLDED
 
 struct SystemLog final : jl::Log {
     void line(std::string_view text) override { NSLog(@"[AlbumArt] %@", jl::ns(text)); }
@@ -40,6 +58,7 @@ OnlineServices makeServices() {
             NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
             return TidalCredentials{jl::str([defaults stringForKey:@"JLAlbumArtTidalClientID"]), jl::str([defaults stringForKey:@"JLAlbumArtTidalClientSecret"])};
         },
+        .suiteTidal = [clock]() -> std::shared_ptr<ArtworkSource> { return SuiteTidal::installed() ? std::make_shared<SuiteTidal>(clock) : nullptr; },
         .region = [] { return jl::str([NSLocale.currentLocale objectForKey:NSLocaleCountryCode]); },
     };
 }

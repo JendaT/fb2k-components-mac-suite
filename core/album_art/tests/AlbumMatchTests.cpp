@@ -41,6 +41,14 @@ TEST(keys) {
     CHECK_EQ(matchKey(""), "");
 }
 
+TEST(titlesForASecondSearch) {
+    const auto plain = [](const char* title) { return withoutEdition(title).value_or("-"); };
+    CHECK_EQ(plain("Album (Deluxe Edition)"), "album");
+    CHECK_EQ(plain("The Wall (2011 Remastered)"), "wall");
+    CHECK_EQ(plain("Some Album - EP"), "some album");
+    for (const char* title : {"The Wall", "Hits, Vol. II", "1984", "Live", "", "Up - Down"}) CHECK_EQ(plain(title), "-");
+}
+
 TEST(sameNames) {
     CHECK_EQ(titles("The Wall", "THE WALL"), 'L');
     CHECK_EQ(titles("The Wall", "The Wall (2011 Remastered)"), 'L');

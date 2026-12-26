@@ -82,8 +82,9 @@ open a lightbox with type filters (Front/Back/Disc/...), pick the images you
 want, then save them to the album folder and/or embed them into the file tags.
 
 Sources: Cover Art Archive (via MusicBrainz), iTunes, Deezer - no setup
-required. TIDAL is available as an additional source with free developer
-credentials (see the component README for setup).
+required. TIDAL is asked too if the Tidal component is installed and signed in;
+without that component it needs free developer credentials (see the component
+README for setup).
 
 ### Per-Panel Artwork Type
 

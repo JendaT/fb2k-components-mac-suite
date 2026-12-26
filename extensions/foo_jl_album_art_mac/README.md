@@ -167,7 +167,12 @@ looks again when a drive is mounted or the Mac wakes up.
 
 #### TIDAL (optional)
 
-TIDAL requires free developer credentials from
+With the suite's Tidal component installed and signed in, its covers are part of
+every search; there is nothing to set up. While it is signed out, TIDAL is
+skipped. The track lists that are compared go through that component, so
+foobar2000's database remembers these TIDAL tracks.
+
+Without the Tidal component, TIDAL needs free developer credentials from
 [developer.tidal.com](https://developer.tidal.com/dashboard) (create an app to
 get a Client ID and Client Secret). Configure them once from Terminal:
 
