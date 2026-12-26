@@ -2,7 +2,8 @@
 //  IntakeActions.mm
 //  foo_jl_intake
 //
-//  See IntakeActions.h; the lane's calls and the auto-scan are IntakeLaneRuns.
+//  See IntakeActions.h; the lane's calls and the auto-scan are IntakeLaneRuns,
+//  Reject… and Assign to other collection… IntakeAskingActions.
 //  Threading: everything in ActionsState marked "main"
 //  is touched on the main thread only; the private queue only builds and
 //  starts CLI calls (and parses a `collections` reply) and hands every
@@ -29,8 +30,7 @@
 #include "intake/IntakeActionTable.h"
 #include "intake/IntakeActivity.h"
 #include "../Core/IntakeCliMac.h"
-#include "intake/IntakeCollectionSearch.h"
-#include "intake/IntakeCollections.h"
+#include "intake/IntakeAskingActions.h"
 #include "intake/IntakeErrorMap.h"
 #include "intake/IntakeExecuteFollowUp.h"
 #include "intake/IntakeExecutePlan.h"
@@ -54,85 +54,42 @@
 #include <unordered_map>
 #include <unordered_set>
 
-// The picker's search field and list (B7; search, sections and Recent since
-// B13-lite). The list is visible from the start: "Suggested" (the selected
-// roots' ranked[0]), "Recent" and "All collections" (IntakeCollectionSearch
-// pickerRows); nothing is highlighted then, so no choice is made for the
-// user. Typing filters it live into one ranked list and highlights the
-// first match (pickerHighlight); the field keeps the typed text. Up and Down
-// (keys stay in the field: the table never takes focus) or a click
-// highlight a row and show its name in the field, selected, so typing
-// replaces it. The highlighted row is the choice: Return or a double-click
-// assigns it. "Assign" is enabled while a name row is highlighted, or the
-// field holds a listed name (IntakeCollections listedCollectionFor);
-// Escape cancels. ObjC classes share one namespace in the process, hence
-// the component prefix.
 static NSString *JLIntakeNSString(const std::string &s) {
     NSString *out = [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding];
     return out ?: @"";
 }
 
+static std::string JLIntakeText(NSTextField *field) {
+    const char *bytes = field.stringValue.UTF8String;
+    return bytes ? std::string(bytes) : std::string();
+}
+
+// The controls of a CollectionPicker. ObjC classes share one namespace in the
+// process, hence the component prefix.
 @interface JLIntakeCollectionPicker : NSObject <NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate>
 @property(nonatomic, weak) NSTextField *field;
 @property(nonatomic, weak) NSTableView *table;
 @property(nonatomic, weak) NSButton *okButton;
 @property(nonatomic, weak) NSButton *cancelButton;
-- (instancetype)initWithNames:(const std::vector<std::string> &)names
-                    suggested:(const std::vector<std::string> &)suggested
-                       recent:(const std::vector<std::string> &)recent;
-// Rebuilds the list for the field's text, highlights, updates Assign.
-- (void)refresh;
-// The choice: the highlighted name, else the listed name the field holds,
-// else "".
-- (std::string)chosenName;
+- (instancetype)initWithPicker:(std::shared_ptr<intake::CollectionPicker>)picker;
+- (void)showRows;
 - (void)rowDoubleClicked:(id)sender;
 @end
 
 @implementation JLIntakeCollectionPicker {
-    std::vector<std::string> _names;
-    std::vector<std::string> _suggested;
-    std::vector<std::string> _recent;
-    std::vector<intake::PickerRow> _rows;
+    std::shared_ptr<intake::CollectionPicker> _picker;
     BOOL _selecting;  // the highlight is being moved from code, not by a click
 }
 
-- (instancetype)initWithNames:(const std::vector<std::string> &)names
-                    suggested:(const std::vector<std::string> &)suggested
-                       recent:(const std::vector<std::string> &)recent {
-    if ((self = [super init])) {
-        _names = names;
-        _suggested = suggested;
-        _recent = recent;
-    }
+- (instancetype)initWithPicker:(std::shared_ptr<intake::CollectionPicker>)picker {
+    if ((self = [super init])) _picker = std::move(picker);
     return self;
 }
 
-- (std::string)fieldText {
-    const char *bytes = self.field.stringValue.UTF8String;
-    return bytes ? std::string(bytes) : std::string();
-}
-
-- (BOOL)isNameRow:(NSInteger)row {
-    return row >= 0 && static_cast<size_t>(row) < _rows.size() && !_rows[static_cast<size_t>(row)].header;
-}
-
-- (std::string)chosenName {
-    const NSInteger row = self.table.selectedRow;
-    if ([self isNameRow:row]) return _rows[static_cast<size_t>(row)].text;
-    const std::string *exact = intake::listedCollectionFor(_names, [self fieldText]);
-    return exact ? *exact : std::string();
-}
-
-- (void)updateOk {
-    self.okButton.enabled = !self.chosenName.empty();
-}
-
-// Highlights `row` (none when it is not a name row). `showName`: the
-// field shows the name, selected, so typing replaces it (a click, the
-// arrows); a text change keeps the typed text.
-- (void)highlightRow:(NSInteger)row showName:(BOOL)showName {
+- (void)showHighlight {
+    const NSInteger row = static_cast<NSInteger>(_picker->highlighted());
     _selecting = YES;
-    if ([self isNameRow:row]) {
+    if (row >= 0) {
         [self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:static_cast<NSUInteger>(row)]
                 byExtendingSelection:NO];
         [self.table scrollRowToVisible:row];
@@ -140,49 +97,34 @@ static NSString *JLIntakeNSString(const std::string &s) {
         [self.table deselectAll:nil];
     }
     _selecting = NO;
-    if (showName && [self isNameRow:row]) {
-        self.field.stringValue = JLIntakeNSString(_rows[static_cast<size_t>(row)].text);
-        if (NSText *editor = [self.field currentEditor]) {
-            editor.selectedRange = NSMakeRange(0, self.field.stringValue.length);
-        }
-    }
-    [self updateOk];
+    self.okButton.enabled = _picker->canAssign();
 }
 
-- (void)refresh {
-    const std::string text = [self fieldText];
-    _rows = intake::pickerRows(_suggested, _recent, _names, text);
+// The highlighted name in the field, selected, so typing replaces it.
+- (void)showChosen {
+    [self showHighlight];
+    if (_picker->highlighted() < 0) return;
+    self.field.stringValue = JLIntakeNSString(_picker->text());
+    if (NSText *editor = [self.field currentEditor]) {
+        editor.selectedRange = NSMakeRange(0, self.field.stringValue.length);
+    }
+}
+
+- (void)showRows {
     _selecting = YES;
     [self.table reloadData];
     _selecting = NO;
-    [self highlightRow:intake::pickerHighlight(_rows, _names, text) showName:NO];
+    [self showHighlight];
 }
-
-- (void)moveHighlightBy:(NSInteger)step {
-    const NSInteger count = static_cast<NSInteger>(_rows.size());
-    const NSInteger row = self.table.selectedRow;
-    for (NSInteger next = (row < 0 ? (step > 0 ? -1 : count) : row) + step; next >= 0 && next < count;
-         next += step) {
-        if ([self isNameRow:next]) {
-            [self highlightRow:next showName:YES];
-            return;
-        }
-    }
-}
-
-// --- the field ---
 
 - (void)controlTextDidChange:(NSNotification *)notification {
-    [self refresh];
+    _picker->type(JLIntakeText(self.field));
+    [self showRows];
 }
 
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
-    if (command == @selector(moveDown:)) {
-        [self moveHighlightBy:1];
-        return YES;
-    }
-    if (command == @selector(moveUp:)) {
-        [self moveHighlightBy:-1];
+    if (command == @selector(moveDown:) || command == @selector(moveUp:)) {
+        if (_picker->move(command == @selector(moveDown:) ? 1 : -1)) [self showChosen];
         return YES;
     }
     if (command == @selector(insertNewline:)) {
@@ -196,23 +138,22 @@ static NSString *JLIntakeNSString(const std::string &s) {
     return NO;
 }
 
-// --- the list ---
-
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
-    return static_cast<NSInteger>(_rows.size());
+    return static_cast<NSInteger>(_picker->rows().size());
 }
 
 - (BOOL)tableView:(NSTableView *)tableView isGroupRow:(NSInteger)row {
-    return row >= 0 && static_cast<size_t>(row) < _rows.size() && _rows[static_cast<size_t>(row)].header;
+    return row >= 0 && static_cast<size_t>(row) < _picker->rows().size() &&
+           _picker->rows()[static_cast<size_t>(row)].header;
 }
 
 - (BOOL)tableView:(NSTableView *)tableView shouldSelectRow:(NSInteger)row {
-    return [self isNameRow:row];
+    return _picker->isName(row);
 }
 
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
-    if (row < 0 || static_cast<size_t>(row) >= _rows.size()) return nil;
-    const intake::PickerRow &r = _rows[static_cast<size_t>(row)];
+    if (row < 0 || static_cast<size_t>(row) >= _picker->rows().size()) return nil;
+    const intake::PickerRow &r = _picker->rows()[static_cast<size_t>(row)];
     NSString *identifier = r.header ? @"JLIntakePickerHeader" : @"JLIntakePickerName";
     NSTextField *label = [tableView makeViewWithIdentifier:identifier owner:self];
     if (label == nil) {
@@ -228,77 +169,49 @@ static NSString *JLIntakeNSString(const std::string &s) {
     return label;
 }
 
-// A click (the table never has focus and the code's own moves are flagged,
-// so nothing else reaches here): its row is the choice.
+// Only a click reaches this: the table never has the focus.
 - (void)tableViewSelectionDidChange:(NSNotification *)notification {
     if (_selecting) return;
-    [self highlightRow:self.table.selectedRow showName:YES];
+    _picker->click(self.table.selectedRow);
+    [self showChosen];
 }
 
-// A double-click on a name row assigns it.
 - (void)rowDoubleClicked:(id)sender {
-    const NSInteger row = self.table.clickedRow;
-    if (![self isNameRow:row]) return;
-    [self highlightRow:row showName:YES];
-    if (self.okButton.enabled) [self.okButton performClick:nil];
+    if (!_picker->doubleClick(self.table.clickedRow)) return;
+    [self showChosen];
+    [self.okButton performClick:nil];
 }
 
 @end
 
-// The Reject… sheet's reason (IntakeRejectReason): a pop-up of presets
-// above the free-text field. A preset shows its text in the field, which is
-// disabled; "Other…" enables the field (and gives it the focus) for any
-// text, keeping what was typed there in this sheet across preset switches.
+// The controls of a RejectForm.
 @interface JLIntakeRejectReason : NSObject
 @property(nonatomic, weak) NSPopUpButton *popup;
 @property(nonatomic, weak) NSTextField *field;
-// The field for the pop-up's current choice; call once both are set.
-- (void)start;
+- (instancetype)initWithForm:(std::shared_ptr<intake::RejectForm>)form;
+- (void)show;
 - (void)choiceChanged:(id)sender;
-- (size_t)choice;
-// The reason to send: the preset's text, or the free text trimmed.
-- (std::string)reason;
 @end
 
 @implementation JLIntakeRejectReason {
-    std::string _otherText;  // typed under Other… in this sheet
-    size_t _shown;           // the choice the field shows
+    std::shared_ptr<intake::RejectForm> _form;
 }
 
-- (size_t)choice {
-    const NSInteger index = self.popup.indexOfSelectedItem;
-    return index < 0 ? intake::rejectReasonOtherIndex() : static_cast<size_t>(index);
+- (instancetype)initWithForm:(std::shared_ptr<intake::RejectForm>)form {
+    if ((self = [super init])) _form = std::move(form);
+    return self;
 }
 
-- (std::string)fieldText {
-    const char *bytes = self.field.stringValue.UTF8String;
-    return bytes ? std::string(bytes) : std::string();
-}
-
-- (void)showChoice:(BOOL)focus {
-    _shown = [self choice];
-    if (intake::rejectChoiceIsOther(_shown)) {
-        self.field.enabled = YES;
-        self.field.stringValue = JLIntakeNSString(_otherText);
-        if (focus && self.field.window != nil) [self.field.window makeFirstResponder:self.field];
-    } else {
-        self.field.enabled = NO;
-        self.field.stringValue = JLIntakeNSString(intake::rejectReasonChoices()[_shown]);
-    }
-}
-
-- (void)start {
-    [self showChoice:NO];
+- (void)show {
+    self.field.enabled = _form->freeText();
+    self.field.stringValue = JLIntakeNSString(_form->text());
 }
 
 - (void)choiceChanged:(id)sender {
-    if (intake::rejectChoiceIsOther(_shown)) _otherText = [self fieldText];
-    [self showChoice:YES];
-}
-
-- (std::string)reason {
-    const size_t c = [self choice];
-    return intake::rejectReasonFor(c, intake::rejectChoiceIsOther(c) ? [self fieldText] : std::string());
+    _form->type(JLIntakeText(self.field));
+    _form->choose(static_cast<size_t>(self.popup.indexOfSelectedItem));  // -1, none, is "Other..." too
+    [self show];
+    if (_form->freeText() && self.field.window != nil) [self.field.window makeFirstResponder:self.field];
 }
 
 @end
@@ -380,7 +293,6 @@ NSString *NSStr(const std::string &s) {
     return out ?: @"";
 }
 
-struct PickerFlow;
 struct ExecuteFlow;
 struct DeleteFlow;
 
@@ -403,25 +315,21 @@ struct ActionsState {
         queue = dispatch_queue_create("com.foobar2000.intake.mutation", attr);
         outputDirectory = defaultCliOutputDirectory();
         runs = std::make_unique<LaneRuns>(laneRunsHost());
+        asking = std::make_unique<AskingActions>(*runs, askingHost());
     }
 
     LaneRunsHost laneRunsHost();
+    AskingHost askingHost();
 
     // main. The lane, every call on it but execute's, and auto-scan.
     std::unique_ptr<LaneRuns> runs;
     uint32_t menuSerial = 0;
     ActionTable menuTable;
-    // The picker flow in progress (`collections` running or the sheet
-    // open), or null: at most one (B7).
-    std::shared_ptr<PickerFlow> picker;
-    uint64_t pickerSerial = 0;
+    std::unique_ptr<AskingActions> asking;  // Reject… and Assign to other collection…
     // B8: the Execute placement… flow in progress (dry run running or sheet
     // open), or null: at most one.
     std::shared_ptr<ExecuteFlow> executeFlow;
     uint64_t executeSerial = 0;
-    // The Reject… confirmations open now (the other actions that ask first
-    // have a flow: picker, executeFlow, deleteFlow).
-    size_t rejectSheets = 0;
     // B8: the detached runs (own and adopted) and the lane token they hold
     // together (0: none); taken with the first run, released with the last.
     ExecuteTracker tracker;
@@ -459,22 +367,8 @@ struct ActionsState {
     // on_quit.
     ProcessRunner runner;
     // The picker's read-only `collections` calls: killed at the 10 s budget
-    // (KillAtBudget), and its read lane is closed on quit.
+    // (KillAtBudget) and on quit.
     ProcessRunner pickerRunner;
-};
-
-// One "Assign to other collection…" flow (main thread).
-struct PickerFlow {
-    uint64_t serial = 0;
-    ActionEntry entry;  // as the menu captured it
-    // The sheet's window, chosen at the click (sheetHostWindow): the sheet
-    // comes up to 10 s later, when the pointer may be elsewhere.
-    __weak NSWindow *hostWindow = nil;
-    std::vector<std::string> names;  // the listed collections, once known
-    // While the sheet is up (released on the next main-queue turn after it
-    // ends, never inside its own completion handler).
-    NSAlert *alert = nil;
-    JLIntakeCollectionPicker *helper = nil;
 };
 
 ActionsState &actionsState() {
@@ -505,7 +399,7 @@ LaneRunsHost ActionsState::laneRunsHost() {
     host.stuckTagWrite = tagFlowStuckPid;
     host.liveRunIds = [this] { return tracker.liveRunIds(); };
     host.followUps = [this] { return !followUpsUnfinished.empty() || followUpActive != nullptr; };
-    host.asking = [this] { return deleteFlow || executeFlow || picker || rejectSheets > 0; };
+    host.asking = [this] { return deleteFlow || executeFlow || asking->asking(); };
     host.ended = followUpGcEnded;
     return host;
 }
@@ -550,64 +444,45 @@ NSWindow *sheetHostWindow() {
     return activeSheetHost();
 }
 
-// The Reject… sheet's last confirmed reason choice, for this session only
-// (no setting): SIZE_MAX until the first confirmed Reject, so the first
-// sheet opens on "Already in library" (rejectInitialChoice). Main thread.
-size_t g_lastRejectChoice = SIZE_MAX;
-
-// Reject…: the confirmation (doc 04 v1.2, confirm_reject), with the reason
-// pop-up (IntakeRejectReason) above the free-text field.
-void confirmReject(const ActionEntry &entry) {
-    const size_t n = entry.roots.size();
+// Reject…: the sheet, else, without a window for one, an alert.
+void askReject(std::shared_ptr<RejectForm> form, Answered answered) {
+    using Layout = RejectFormLayout;
     NSAlert *alert = [[NSAlert alloc] init];
     alert.alertStyle = NSAlertStyleWarning;
-    alert.messageText = n == 1 ? @"Reject this album?" : [NSString stringWithFormat:@"Reject %zu albums?", n];
-    alert.informativeText = [NSString
-        stringWithFormat:@"%@\n\nReject only changes the intake state. No files are deleted.",
-                         NSStr(affectedAlbumsText(entry.roots))];
-    [alert addButtonWithTitle:@"Reject"];   // Return
-    [alert addButtonWithTitle:@"Cancel"];   // Escape
+    alert.messageText = NSStr(form->title());
+    alert.informativeText = NSStr(form->message());
+    [alert addButtonWithTitle:@(kRejectButton)];  // Return
+    [alert addButtonWithTitle:@"Cancel"];         // Escape
 
-    const CGFloat width = 320, popupHeight = 26, gap = 8, fieldHeight = 22;
-    NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, width, popupHeight + gap + fieldHeight)];
-    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(-3, fieldHeight + gap, width + 6, popupHeight)
-                                                      pullsDown:NO];
+    const CGFloat popupY = Layout::kFieldHeight + Layout::kGap;
+    NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, Layout::kWidth, popupY + Layout::kPopupHeight)];
+    // A pop-up's frame is 3 wider on each side than what it draws.
+    NSPopUpButton *popup =
+        [[NSPopUpButton alloc] initWithFrame:NSMakeRect(-3, popupY, Layout::kWidth + 6, Layout::kPopupHeight)
+                                   pullsDown:NO];
     for (const std::string &title : rejectReasonChoices()) [popup addItemWithTitle:NSStr(title)];
-    popup.accessibilityLabel = @"Reason";
-    const size_t initial = rejectInitialChoice(g_lastRejectChoice);
-    [popup selectItemAtIndex:static_cast<NSInteger>(initial)];
-    NSTextField *reasonField = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, width, fieldHeight)];
-    reasonField.placeholderString = @"Reason (optional)";
-    reasonField.accessibilityLabel = @"Reason for rejecting";
-    reasonField.usesSingleLineMode = YES;
+    popup.accessibilityLabel = @(kRejectPopupName);
+    [popup selectItemAtIndex:static_cast<NSInteger>(form->choice())];
+    NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, Layout::kWidth, Layout::kFieldHeight)];
+    field.placeholderString = @(kRejectPlaceholder);
+    field.accessibilityLabel = @(kRejectFieldName);
+    field.usesSingleLineMode = YES;
     [box addSubview:popup];
-    [box addSubview:reasonField];
-    JLIntakeRejectReason *reason = [[JLIntakeRejectReason alloc] init];
+    [box addSubview:field];
+    JLIntakeRejectReason *reason = [[JLIntakeRejectReason alloc] initWithForm:form];
     reason.popup = popup;
-    reason.field = reasonField;
+    reason.field = field;
     popup.target = reason;
     popup.action = @selector(choiceChanged:);
-    [reason start];
+    [reason show];
     alert.accessoryView = box;
     [alert layout];
-    // Other…: typing at once; a preset: the pop-up (keyboard navigation
-    // permitting). Return rejects and Escape cancels either way.
-    alert.window.initialFirstResponder = rejectChoiceIsOther(initial) ? (NSView *)reasonField : (NSView *)popup;
+    alert.window.initialFirstResponder = form->freeText() ? (NSView *)field : (NSView *)popup;
 
-    const ActionEntry captured = entry;
     void (^finish)(NSModalResponse) = ^(NSModalResponse response) {
-        actionsState().rejectSheets--;
-        if (response != NSAlertFirstButtonReturn) {
-            logDebug("reject: cancelled in the confirmation");
-            return;
-        }
-        g_lastRejectChoice = [reason choice];
-        // run logs an Error line when it cannot start (the lane or
-        // the CLI path changed while the alert was open).
-        const std::string what = actionsState().runs->run(captured, [reason reason]);
-        logDebug("reject: " + what);
+        form->type(JLIntakeText(reason.field));
+        answered(response == NSAlertFirstButtonReturn);
     };
-    actionsState().rejectSheets++;
     if (NSWindow *host = sheetHostWindow()) {
         [alert beginSheetModalForWindow:host completionHandler:finish];
     } else {
@@ -615,102 +490,49 @@ void confirmReject(const ActionEntry &entry) {
     }
 }
 
-// --- Assign to other collection… (B7, main unless noted) ---
-
-// Ends the flow `flow` if it is still the current one. Its alert and helper
-// are released on a later main-queue turn, never inside the alert's own
-// completion handler. By value: callers pass st.picker itself, which the
-// reset below empties, and the flow must outlive this call.
-void endPicker(std::shared_ptr<PickerFlow> flow) {
-    if (!flow) return;
-    ActionsState &st = actionsState();
-    if (st.picker == flow) st.picker.reset();
-    dispatch_async(dispatch_get_main_queue(), ^{
-        flow->alert = nil;
-        flow->helper = nil;
-    });
-}
-
-// No picker: one Error line naming the cause (doc 04 "Failure behavior":
-// never modal, never inert). By value, as endPicker.
-void pickerFailed(std::shared_ptr<PickerFlow> flow, const std::string &cause) {
-    logError("assign-other: no picker shown: " + cause);
-    endPicker(flow);
-}
-
-// The sheet's OK: the lane and the configuration again, then the assign on
-// the captured roots.
-std::string assignChosen(const ActionEntry &entry, const std::string &collection) {
-    const std::string why = actionsState().runs->whyNotStartable();
-    if (!why.empty()) return notRun(entry.action, why);
-    ActionEntry chosen = entry;
-    chosen.collection = collection;
-    return actionsState().runs->run(chosen, std::string());
-}
-
-// The user confirmed Assign to `chosen`: it goes to the front of the
-// hidden recent_collections list (IntakeCollectionSearch), which drops the
-// names no longer listed and keeps at most five.
-void rememberRecentCollection(const std::string &chosen, const std::vector<std::string> &names) {
-    const std::vector<std::string> stored =
-        parseRecentCollections(config::getString(config::kRecentCollections, ""));
-    config::setString(config::kRecentCollections,
-                      formatRecentCollections(updateRecentCollections(stored, chosen, names)));
-}
-
-void showPicker(const std::shared_ptr<PickerFlow> &flow) {
-    const ActionEntry &entry = flow->entry;
-    const size_t n = entry.roots.size();
+// Assign to other collection…: the sheet on `host`, the window chosen at the
+// click; if it can't take one any more, on the main or key window of now, else
+// an alert.
+void askCollection(NSWindow *host, std::shared_ptr<CollectionPicker> picker, Answered answered) {
+    using Layout = PickerLayout;
     NSAlert *alert = [[NSAlert alloc] init];
     alert.alertStyle = NSAlertStyleInformational;
-    alert.messageText = n == 1 ? @"Assign to another collection"
-                               : [NSString stringWithFormat:@"Assign %zu albums to another collection", n];
-    std::string info = affectedAlbumsText(entry.roots);
-    if (n == 1 && !entry.roots[0].targetCollection.empty()) {
-        info += "\n\nNow: \xE2\x86\x92 " + entry.roots[0].targetCollection;  // U+2192
-    }
-    alert.informativeText = NSStr(info);
-    NSButton *ok = [alert addButtonWithTitle:@"Assign"];
+    alert.messageText = NSStr(picker->title());
+    alert.informativeText = NSStr(picker->message());
+    NSButton *ok = [alert addButtonWithTitle:@(kPickerAssign)];
     NSButton *cancel = [alert addButtonWithTitle:@"Cancel"];  // Escape (NSAlert's Cancel rule)
 
-    // A search field over the list (NSComboBox completes by prefix only,
-    // and every collection name starts with "[").
-    const CGFloat width = 380, fieldHeight = 24, gap = 8, listHeight = 12 * 22 + 4;  // about 12 rows
-    NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, width, fieldHeight + gap + listHeight)];
-    NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, listHeight + gap, width, fieldHeight)];
-    field.placeholderString = @"Search collections";
-    field.accessibilityLabel = @"Search collections";
+    const CGFloat fieldY = Layout::kListHeight + Layout::kGap;
+    NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, Layout::kWidth, fieldY + Layout::kFieldHeight)];
+    NSTextField *field =
+        [[NSTextField alloc] initWithFrame:NSMakeRect(0, fieldY, Layout::kWidth, Layout::kFieldHeight)];
+    field.placeholderString = @(kPickerSearch);
+    field.accessibilityLabel = @(kPickerSearch);
     field.usesSingleLineMode = YES;
     field.cell.wraps = NO;
     field.cell.scrollable = YES;
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, width, listHeight)];
+    NSScrollView *scroll =
+        [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, Layout::kWidth, Layout::kListHeight)];
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
     scroll.borderType = NSBezelBorder;
     NSTableView *table = [[NSTableView alloc] initWithFrame:scroll.contentView.bounds];
     NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@"name"];
     column.resizingMask = NSTableColumnAutoresizingMask;
-    column.width = width - 4;
+    column.width = Layout::kWidth - 4;
     [table addTableColumn:column];
     table.headerView = nil;
     table.style = NSTableViewStylePlain;
-    table.rowHeight = 20;
+    table.rowHeight = Layout::kRowHeight;
     table.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
     table.refusesFirstResponder = YES;  // keys stay in the field
     table.allowsEmptySelection = YES;
-    table.accessibilityLabel = @"Collections";
+    table.accessibilityLabel = @(kPickerList);
     scroll.documentView = table;
     [box addSubview:field];
     [box addSubview:scroll];
 
-    std::vector<std::string> topRanked;
-    for (const ActionRoot &r : entry.roots) topRanked.push_back(r.topRanked);
-    const std::vector<std::string> suggested = suggestedCollections(topRanked, flow->names);
-    const std::vector<std::string> recent = shownRecentCollections(
-        parseRecentCollections(config::getString(config::kRecentCollections, "")), flow->names);
-    JLIntakeCollectionPicker *helper = [[JLIntakeCollectionPicker alloc] initWithNames:flow->names
-                                                                             suggested:suggested
-                                                                                recent:recent];
+    JLIntakeCollectionPicker *helper = [[JLIntakeCollectionPicker alloc] initWithPicker:picker];
     helper.field = field;
     helper.table = table;
     helper.okButton = ok;
@@ -723,147 +545,57 @@ void showPicker(const std::shared_ptr<PickerFlow> &flow) {
     alert.accessoryView = box;
     [alert layout];
     alert.window.initialFirstResponder = field;
-    [helper refresh];  // empty field: the sections, nothing highlighted, Assign disabled
-    flow->alert = alert;
-    flow->helper = helper;
+    [helper showRows];
 
-    std::shared_ptr<PickerFlow> current = flow;
     void (^finish)(NSModalResponse) = ^(NSModalResponse response) {
-        // The highlighted name, else the listed name the field holds.
-        const std::string text = [helper chosenName];
-        endPicker(current);
-        if (actionsState().runs->stopped()) return;  // quit started: drop it
-        if (response != NSAlertFirstButtonReturn) {
-            logDebug("assign-other: cancelled in the picker");
-        } else if (const std::string *listed = listedCollectionFor(current->names, text)) {
-            // The listed name's own bytes, never the typed text.
-            rememberRecentCollection(*listed, current->names);
-            logDebug("assign-other: " + assignChosen(current->entry, *listed));
-        } else {
-            // Assign is disabled for anything else; never pass an unlisted
-            // name to --collection.
-            notRun(current->entry.action, "\"" + text + "\" is not a listed collection");
-        }
+        // Released on a later turn, never inside the alert's own handler.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            (void)alert;
+            (void)helper;
+        });
+        answered(response == NSAlertFirstButtonReturn);
     };
-
-    // The window chosen at the click; if it can no longer take a sheet, the
-    // main or key window as they are now.
-    NSWindow *host = flow->hostWindow;
     if (!usableSheetHost(host)) host = activeSheetHost();
     if (host != nil) {
         [alert beginSheetModalForWindow:host completionHandler:finish];
         return;
     }
-    // App-modal, but not from here: this runs inside a main-queue block,
-    // and libdispatch does not drain the main queue from a run loop nested
-    // in one of its blocks, so every dispatch_async(main) in the process
-    // (this component's results, the helper's updateSoon, the host's work)
-    // would wait until the alert closes. From a run-loop callout the modal
-    // loop drains it as usual.
+    // Not from here: this is a main-queue block, and libdispatch doesn't drain
+    // the main queue from a run loop nested in one, so all that waits for the
+    // main thread would wait until the alert closes. From a run-loop callout
+    // it is drained as usual.
     CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-        if (actionsState().runs->stopped()) {  // quit started meanwhile: no alert
-            endPicker(current);
-            return;
-        }
+        if (actionsState().runs->stopped()) return;  // quit meanwhile: no alert
         finish([alert runModal]);
     });
     CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 
-void onCollectionsBudget(uint64_t serial) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped() || !st.picker || st.picker->serial != serial) return;
-    // doc 03 v1.2 "Timeouts": read-only, reported at 10 s and killed (the
-    // runner does that); its completion is then dropped.
-    CliError timeout;
-    timeout.code = kErrorCliTimeout;
-    timeout.msg = "no answer within 10 s; stopped";
-    pickerFailed(st.picker, "collections: " + renderError(timeout));
+AskingHost ActionsState::askingHost() {
+    AskingHost host;
+    host.executor = intakeExecutor();
+    host.lane = laneOn(queue);
+    host.processes = {std::shared_ptr<ProcessService>(), &pickerRunner};  // leaked with this
+    host.cli = cliHostOnMac();
+    host.confirmReject = [] { return serviceActionInfo().confirmReject; };
+    host.config = serviceMutationConfig;
+    host.recentCollections = [] { return config::getString(config::kRecentCollections, ""); };
+    host.setRecentCollections = [](const std::string &names) { config::setString(config::kRecentCollections, names); };
+    host.askReject = askReject;
+    host.collectionQuestion = [] {
+        __weak NSWindow *window = sheetHostWindow();
+        return [window](std::shared_ptr<CollectionPicker> picker, Answered answered) {
+            askCollection(window, std::move(picker), std::move(answered));
+        };
+    };
+    return host;
 }
-
-// A finished `collections` call; an Ok reply is parsed on the queue, so
-// the main thread never walks it.
-struct CollectionsReply {
-    CliResult result;
-    CollectionsParseResult parsed;   // Ok results only
-    std::vector<std::string> names;  // collectionNames(parsed.collections)
-};
-
-void onCollections(uint64_t serial, CollectionsReply &reply) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return;
-    const CliResult &result = reply.result;
-    logCliResult(result);
-    if (!st.picker || st.picker->serial != serial) {
-        logDebug("assign-other: a late collections result was ignored");
-        return;
-    }
-    std::shared_ptr<PickerFlow> flow = st.picker;
-    if (result.envelope.outcome != CliOutcome::Ok) {
-        pickerFailed(flow, "collections: " + collectionsFailureText(result.envelope));
-        return;
-    }
-    const CollectionsParseResult &parsed = reply.parsed;
-    if (!parsed.ok) {
-        pickerFailed(flow, "collections: unusable reply (" + parsed.error + ")");
-        return;
-    }
-    if (parsed.skipped > 0 || parsed.duplicates > 0) {
-        logDebug("collections: " + std::to_string(parsed.skipped) + " entr" + (parsed.skipped == 1 ? "y" : "ies") +
-                 " without a usable name skipped, " + std::to_string(parsed.duplicates) +
-                 " repeated name(s) dropped");
-    }
-    flow->names = std::move(reply.names);
-    if (flow->names.empty()) {
-        pickerFailed(flow, parsed.skipped > 0 ? "the CLI lists no usable collection" : "the CLI lists no collections");
-        return;
-    }
-    showPicker(flow);
-}
-
-// Queue: builds and starts `collections --json` (building stats the CLI and
-// bun paths).
-void startCollectionsOnQueue(uint64_t serial, std::shared_ptr<const CliConfig> config) {
-    ActionsState &st = actionsState();
-    CliRequest request;
-    request.command = CliCommand::Collections;
-    CliRunOptions options;  // read-only: pipes, killed at the 10 s budget
-    std::string refusal;
-    const bool started = startCliCommand(
-        st.pickerRunner, *config, request, options, st.queue,
-        [serial](CliBudgetEvent) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                onCollectionsBudget(serial);
-            });
-        },
-        [serial](CliResult &&result) {
-            auto reply = std::make_shared<CollectionsReply>();
-            reply->result = std::move(result);
-            if (reply->result.envelope.outcome == CliOutcome::Ok) {
-                reply->parsed = parseCollections(reply->result.envelope.data);
-                reply->names = collectionNames(reply->parsed.collections);
-            }
-            dispatch_async(dispatch_get_main_queue(), ^{
-                onCollections(serial, *reply);
-            });
-        },
-        &refusal);
-    if (!started) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            ActionsState &main = actionsState();
-            if (main.runs->stopped() || !main.picker || main.picker->serial != serial) return;
-            pickerFailed(main.picker, "collections: not started (" + refusal + ")");
-        });
-    }
-}
-
-// --- Execute placement… and Resume placement (B8, main unless noted) ---
 
 // One Execute placement… flow (main thread).
 struct ExecuteFlow {
     uint64_t serial = 0;
     ActionEntry entry;  // as the menu captured it
-    // The sheet's window, chosen at the click (as for the picker).
+    // The sheet's window, chosen at the click.
     __weak NSWindow *hostWindow = nil;
     uint64_t laneToken = 0;  // the dry run's
     ExecutePlan plan;
@@ -873,7 +605,8 @@ struct ExecuteFlow {
 };
 
 // Ends `flow` if it is still the current one; its alert is released on a
-// later main-queue turn. By value, as endPicker.
+// later main-queue turn. By value: the reset below empties the caller's
+// own pointer.
 void endExecuteFlow(std::shared_ptr<ExecuteFlow> flow) {
     if (!flow) return;
     ActionsState &st = actionsState();
@@ -1395,7 +1128,7 @@ GcIncomeRows countIncomeRows(const IntakeView &view, const std::unordered_set<st
 struct DeleteFlow {
     uint64_t serial = 0;
     ActionEntry entry;  // its roots: gcEligibleRoots of the menu's
-    // The sheet's window, chosen at the click (as for the picker).
+    // The sheet's window, chosen at the click.
     __weak NSWindow *hostWindow = nil;
     // The playlist the click came from (the active one then): counted first
     // and swapped first; every other playlist is counted and swapped too.
@@ -1418,7 +1151,8 @@ struct DeleteFlow {
 };
 
 // Ends `flow` if it is still the current one; its alert is released on a
-// later main-queue turn. By value, as endPicker.
+// later main-queue turn. By value: the reset below empties the caller's
+// own pointer.
 void endDeleteFlow(std::shared_ptr<DeleteFlow> flow) {
     if (!flow) return;
     ActionsState &st = actionsState();
@@ -2038,38 +1772,6 @@ void onRunScan(const std::shared_ptr<RunScanResult> &result) {
     st.runs->runScanDone();
 }
 
-// Main thread: the "Assign to other collection…" flow for `entry` (see the
-// top of IntakeActions.h). Returns what happened so far, for a log line.
-std::string actionsAssignOther(const ActionEntry &entry) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return "not run: intake is not running";
-    if (!entry.enabled) return "not run: the item is disabled";
-    if (entry.roots.empty()) return "not run: no qualifying root";
-    if (st.picker) {
-        logInfo("assign-other: the collection picker is already open or loading; this request is ignored");
-        return "ignored: the collection picker is already open or loading";
-    }
-    // No collections call (and no sheet) for an assign that could not start.
-    const std::string why = actionsState().runs->whyNotStartable();
-    if (!why.empty()) return notRun(entry.action, why);
-    CliConfig config;
-    if (!serviceMutationConfig(config)) {
-        return notRun(entry.action, "intake is not running or has no CLI path");
-    }
-    auto flow = std::make_shared<PickerFlow>();
-    flow->serial = ++st.pickerSerial;
-    flow->entry = entry;
-    flow->hostWindow = sheetHostWindow();  // now, while the pointer is where the menu was
-    st.picker = flow;
-    logDebug("assign-other: loading the collections for " + rootCountText(entry.roots.size()));
-    const uint64_t serial = flow->serial;
-    auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
-    dispatch_async(st.queue, ^{
-        startCollectionsOnQueue(serial, sharedConfig);
-    });
-    return "loading the collections";
-}
-
 // Main thread: Execute placement… for `entry` (see the top of
 // IntakeActions.h). Returns what happened so far.
 std::string actionsExecutePlacement(const ActionEntry &entry) {
@@ -2273,18 +1975,8 @@ std::string actionsDispatch(const ActionEntry &entry) {
     }
     if (!entry.enabled) return "not run: the item is disabled";
     if (entry.roots.empty()) return "not run: no qualifying root";
-    if (entry.action == IntakeAction::Reject) {
-        if (serviceActionInfo().confirmReject) {
-            // No confirmation for a call that could not start anyway.
-            const std::string why = actionsState().runs->whyNotStartable();
-            if (!why.empty()) return notRun(entry.action, why);
-            confirmReject(entry);
-            return "asking for confirmation";
-        }
-        // confirm_reject 0: no dialog, no reason.
-        return actionsState().runs->run(entry, std::string());
-    }
-    if (entry.action == IntakeAction::AssignOther) return actionsAssignOther(entry);
+    if (entry.action == IntakeAction::Reject) return st.asking->reject(entry);
+    if (entry.action == IntakeAction::AssignOther) return st.asking->assignToOther(entry);
     if (entry.action == IntakeAction::Execute) return actionsExecutePlacement(entry);
     if (entry.action == IntakeAction::Resume) return actionsResume(entry);
     if (entry.action == IntakeAction::DeleteLocal) return actionsDeleteLocal(entry);
@@ -2491,8 +2183,7 @@ void actionsShutdown() {
     // hook adds to it afterwards.
     activityHub().clear();
     st.menuTable = ActionTable();
-    // A running `collections` is killed; one not yet spawned never starts.
-    st.pickerRunner.closeReadLane();
+    st.asking->stop();
     // A swap's result is dropped (the playlist stays as it is).
     swapShutdown();
     st.deleteFlow.reset();

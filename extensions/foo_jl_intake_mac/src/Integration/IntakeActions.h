@@ -51,7 +51,7 @@
 //     kProposeChunkSize (4) roots to propose go to the chunked propose
 //     (below): the assign's run ends as when nothing is proposed, and the
 //     chain's first refresh shows it.
-//   - Assign to other collection… (B7): the picker. The sheet's window is
+//   - Assign to other collection… (B7, IntakeAskingActions): the picker. The sheet's window is
 //     chosen at the click, as for Reject. `collections --json` runs first,
 //     off the main thread (read-only: E_CLI_TIMEOUT at 10 s and killed,
 //     killed on quit too; the reply is parsed there too). Only when it has
@@ -60,7 +60,7 @@
 //     foobar2000 main window, else app-modal (started from a run-loop callout, never inside
 //     a main-queue block, so the main queue keeps draining while it is
 //     up). It has a search field over a list visible from the start
-//     (JLIntakeCollectionPicker, IntakeCollectionSearch), in sections:
+//     (IntakeCollectionPicker, IntakeCollectionSearch), in sections:
 //     "Suggested" (the selected roots' proposal.ranked[0]: one when they
 //     agree, else their distinct values, up to 3; left out when none),
 //     "Recent" (the last five collections assigned to, the hidden
@@ -91,12 +91,12 @@
 //     entries, a partial reply) or an empty list logs one Error line and
 //     shows no sheet; never modal, never inert. Results that arrive after
 //     on_quit are dropped.
-//   - Reject…: with confirm_reject on (default), an NSAlert first, as a
+//   - Reject… (IntakeAskingActions): with confirm_reject on (default), an NSAlert first, as a
 //     sheet on the window under the pointer (where the menu was opened),
 //     else the main, key or foobar2000 main window, else app-modal; it lists
 //     up to 10 albums ("and N more") and has a reason pop-up ("Already in
 //     library", "Lower quality than library copy", "Not wanted", "Other…";
-//     IntakeRejectReason) above a free-text field. A preset's text is the
+//     IntakeRejectForm) above a free-text field. A preset's text is the
 //     reason and the field shows it, disabled; "Other…" enables the field
 //     (empty: no reason). The last choice is kept for the session only
 //     ("Already in library" at first, IntakeRejectReason
