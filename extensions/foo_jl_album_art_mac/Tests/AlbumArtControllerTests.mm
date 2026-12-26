@@ -727,6 +727,26 @@ void testHiddenClassic() {
     showable = true;
 }
 
+// What the controller tells its views: the place it is in, and that the bar's menu is open.
+void testShellAndMenu() {
+    TEST_CONTEXT("the shell and the menu");
+    reset("the shell and the menu");
+    for (const bool shell : {false, true}) {
+        Panel panel(shell ? @{@"view" : @"classic", @"jl_host" : @"shell", @"jl_slot" : @"sidebar"} : @{@"view" : @"classic"});
+        CHECK_EQ([(AlbumArtView *)[*panel view] inShellSlot], shell, shell ? "in the shell" : "in a layout");
+    }
+    Panel panel(@{@"view" : @"hero"});
+    AlbumArtHeroView *hero = [(NSObject *)*panel valueForKey:@"heroView"];
+    CHECK_TRUE(hero != nil, "a Hero view");
+    NSMenu *menu = [panel.view() albumArtViewMenu:nil];
+    CHECK_TRUE(menu.delegate == (id)*panel, "the panel hears of its menu");
+    CHECK_FALSE(hero.externalMenuOpen, "not yet open");
+    [menu.delegate menuWillOpen:menu];
+    CHECK_TRUE(hero.externalMenuOpen, "the slideshow waits");
+    [menu.delegate menuDidClose:menu];
+    CHECK_FALSE(hero.externalMenuOpen, "and goes on");
+}
+
 // What is left for the main thread is a fraction of the decoding.
 void testDecodedOnTheWorker() {
     TEST_CONTEXT("decoding");
@@ -918,7 +938,7 @@ int main(void) {
         [NSApplication sharedApplication];
         void (*const tests[])() = {testHeroSteps, testHeroArrival, testHeroUndecodable, testHeroSlideshow, testHeroTracks, testHeroRefresh, testHeroHidden,
                                    testViews, testTwoPanels, testParameters, testClassic, testMenus, testThumbnails};
-        for (const auto test : {testDriveComesBack, testHiddenClassic, testDecodedOnTheWorker, testPageLayout, testPageScrolls, testPreferences}) @autoreleasepool { test(); }
+        for (const auto test : {testDriveComesBack, testHiddenClassic, testDecodedOnTheWorker, testPageLayout, testPageScrolls, testPreferences, testShellAndMenu}) @autoreleasepool { test(); }
         story.clear();
         for (const auto test : tests) @autoreleasepool { test(); }
         @autoreleasepool { testQuit(); }                           // no fetch starts after it
