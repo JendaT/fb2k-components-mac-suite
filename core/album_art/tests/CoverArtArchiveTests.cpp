@@ -1,4 +1,5 @@
 #include "SourceFixtures.h"
+#include "album_art/AlbumProof.h"
 #include "album_art/CoverArtArchive.h"
 #include "common/Text.h"
 
@@ -85,15 +86,18 @@ struct Archive : Bench {
 
 TEST(severalReleases) {
     { Archive a; CHECK_EQ(a.search(), "abcF"); }
-    { Archive a; a.has['b'] = FakeHttp::text(200, image("b", "Front")); CHECK_EQ(a.search(), "ab b"); }
-    { Archive a; a.has['f'] = FakeHttp::text(200, image("f", "Front")); CHECK_EQ(a.search(), "abcF f"); }
+    { Archive a; a.has['b'] = FakeHttp::text(200, image("b", "Front")); CHECK_EQ(a.search(), "abc b"); }   // the group isn't needed then
+    { Archive a; for (const char c : {'a', 'b', 'c'}) a.has[c] = FakeHttp::text(200, image({c}, "Front")); CHECK_EQ(a.search(), "ab a b"); }
+    { Archive a; a.has['f'] = FakeHttp::text(200, image("f", "Front")); CHECK_EQ(a.search(), "abcF f f"); }   // for each of two releases
     // Without a front cover it goes on, and keeps what it has.
     { Archive a; a.has['a'] = FakeHttp::text(200, image("a", "Back")); a.has['c'] = FakeHttp::text(200, image("c", "Front")); CHECK_EQ(a.search(), "abc a c"); }
-    // One that is broken doesn't keep the others from being asked, but is told if nothing better comes.
-    { Archive a; a.has['a'] = {.status = 500}; a.has['b'] = FakeHttp::text(200, image("b", "Front")); CHECK_EQ(a.search(), "ab b"); }
+    // One that is broken doesn't keep the others from being asked, but is told: it may have been the right one.
+    { Archive a; a.has['a'] = {.status = 500}; a.has['b'] = FakeHttp::text(200, image("b", "Front")); CHECK_EQ(a.search(), "abc b CAA error: 500"); }
+    { Archive a; a.has['a'] = {.status = 500}; for (const char c : {'b', 'c'}) a.has[c] = FakeHttp::text(200, image({c}, "Front")); CHECK_EQ(a.search(), "abc b c CAA error: 500"); }
     { Archive a; a.has['a'] = {.status = 500}; CHECK_EQ(a.search(), "abcF CAA error: 500"); }
     // An archive that is busy won't do better with the next.
     { Archive a; a.has['a'] = {.status = 503, .headers = {{"Retry-After", "31"}}}; CHECK_EQ(a.search(), "a Rate limited by CAA"); }
+    { Archive a; a.has['a'] = FakeHttp::text(200, image("a", "Front")); a.has['b'] = {.status = 503, .headers = {{"Retry-After", "31"}}}; CHECK_EQ(a.search(), "ab a Rate limited by CAA"); }
     { Archive a; a.lookup = FakeHttp::text(200, R"({"releases":[{"id":"../x"},{"id":")" + uuid('b') + R"(","release-group":{"id":"../y"}}]})"); CHECK_EQ(a.search(), "b"); }
 }
 
@@ -112,6 +116,7 @@ TEST(theTagsOwnIds) {
     // The group is asked also if MusicBrainz knows nothing.
     { Archive a; a.lookup = FakeHttp::text(200, "{}"); a.has['d'] = FakeHttp::text(200, image("d", "Front")); CHECK_EQ(a.search(uuid('d')), "D d"); }
     { Archive a; a.lookup = FakeHttp::text(200, "{}"); CHECK_EQ(a.search(uuid('d')), "D No matching release found"); }
+    { Archive a; a.lookup = {.status = 500}; a.has['d'] = FakeHttp::text(200, image("d", "Front")); CHECK_EQ(a.search(uuid('d')), "D d MusicBrainz error: 500"); }
 }
 
 // What it has found by then stays.
@@ -223,6 +228,82 @@ TEST(theFittingReleases) {
     release.has['e'] = FakeHttp::text(200, image("e", "Front"));
     CHECK_EQ(release.search({}, uuid('e')), "e e");
     CHECK(release.outcome->artwork.at(0).claim == (AlbumClaim{.id = uuid('e'), .byReleaseId = true}));
+}
+
+// MusicBrainz names seven releases that are called the same, and the user's comes second or last.
+TEST(theEditionOfTheFolder) {
+    struct Edition { char id; int tracks, year; };
+    const auto proved = [](const std::vector<Edition>& editions, const std::string& covers, int year = 0) {
+        Bench b;
+        std::string asked;
+        b.http->setAnswer([&](const HttpRequest& r) {
+            const auto count = [&](char id) { return std::ranges::find(editions, id, &Edition::id)->tracks; };
+            if (r.url.find("?inc=recordings") != std::string::npos) {
+                std::string rows;
+                for (int n = 1; n <= count(r.url[r.url.find("/release/") + 9]); ++n)
+                    rows += (n > 1 ? "," : "") + std::string(R"({"position":)") + std::to_string(n) + R"(,"title":"t","length":100000})";
+                return FakeHttp::text(200, R"({"media":[{"position":1,"tracks":[)" + rows + "]}]}");
+            }
+            if (r.url.starts_with("https://musicbrainz.org")) {
+                std::string all;
+                for (const Edition& e : editions)
+                    all += (all.empty() ? "" : ",") + std::string(R"({"id":")") + uuid(e.id) + R"(","title":"x","date":")" + std::to_string(e.year) + R"(","track-count":)" + std::to_string(e.tracks) +
+                           R"(,"artist-credit":[{"name":"x"}],"release-group":{"id":")" + uuid('f') + R"("}})";
+                return FakeHttp::text(200, R"({"releases":[)" + all + "]}");
+            }
+            const char c = r.url[r.url.rfind('/') + 1];
+            asked += c;
+            return covers.find(c) == std::string::npos ? HttpResponse{.status = 404} : FakeHttp::text(200, image({c}, "Front"));
+        });
+        AlbumFacts mine{.artist = "x", .album = "x", .year = year, .tracks = {}};
+        for (int n = 1; n <= 10; ++n) mine.tracks.push_back({1, n, "t", 100});
+        TrackInfo track;
+        track.artist = track.albumArtist = track.album = "x";
+        track.year = year;
+        track.albumTracks = 10;
+        const auto source = make(b);
+        const auto outcome = std::make_shared<Outcome>();
+        source->search(track, Millis(35000), into(outcome));
+        b.run();
+        std::string out = asked + ":";
+        proveAlbum(*source, mine, outcome->artwork, [&out](std::vector<RemoteArtwork> artwork, std::optional<SourceError>) {
+            for (const RemoteArtwork& a : artwork) if (a.match.level == MatchLevel::Proved) out += " " + a.claim.id.substr(0, 1) + "/" + a.fullUrl.value_or("-").substr(20);
+        });
+        for (int i = 0; i < 3; ++i) b.run(Millis(1000));
+        return out;
+    };
+    const std::vector<Edition> editions = {{'a', 12, 1999}, {'b', 12, 1999}, {'c', 14, 1999}, {'d', 12, 1999}, {'e', 10, 2005}, {'1', 15, 1999}, {'2', 10, 1999}};
+    CHECK_EQ(proved(editions, "abcde12"), "e2: e/e 2/2");
+    CHECK_EQ(proved(editions, "abcde12", 1999), "2e: 2/2 e/e");
+    CHECK_EQ(proved({{'a', 12, 1999}, {'b', 10, 1999}}, "ab"), "ba: b/b");
+    CHECK_EQ(proved(editions, "f", 1999), "2eaf: 2/f e/f");          // the group's picture
+}
+
+// Two of the same length, and the second is the album.
+TEST(theSecondFinalist) {
+    Bench b;
+    b.http->setAnswer([](const HttpRequest& r) {
+        const auto named = [](char id) { return R"({"id":")" + uuid(id) + R"(","title":"x","track-count":3,"artist-credit":[{"name":"x"}]})"; };
+        if (r.url.find("?inc=recordings") != std::string::npos) {
+            const std::string length = r.url.find(uuid('b')) != std::string::npos ? "100000" : "200000";
+            std::string rows;
+            for (int n = 1; n <= 3; ++n) rows += (n > 1 ? "," : "") + std::string(R"({"position":)") + std::to_string(n) + R"(,"title":"t","length":)" + length + "}";
+            return FakeHttp::text(200, R"({"media":[{"position":1,"tracks":[)" + rows + "]}]}");
+        }
+        if (r.url.starts_with("https://musicbrainz.org")) return FakeHttp::text(200, R"({"releases":[)" + named('a') + "," + named('b') + "]}");
+        return FakeHttp::text(200, image({r.url[r.url.rfind('/') + 1]}, "Front"));
+    });
+    TrackInfo track;
+    track.artist = track.albumArtist = track.album = "x";           // without a count, as in a search by hand
+    const auto source = make(b);
+    const auto outcome = std::make_shared<Outcome>();
+    source->search(track, Millis(35000), into(outcome));
+    b.run();
+    std::string levels;
+    proveAlbum(*source, {.artist = "x", .album = "x", .tracks = {{1, 1, "t", 100}, {1, 2, "t", 100}, {1, 3, "t", 100}}}, outcome->artwork,
+               [&levels](std::vector<RemoteArtwork> artwork, std::optional<SourceError>) { for (const RemoteArtwork& a : artwork) levels += "EPLOW"[static_cast<int>(a.match.level)]; });
+    for (int i = 0; i < 3; ++i) b.run(Millis(1000));
+    CHECK_EQ(levels, "LP");
 }
 
 TEST(trackListsAreMusicBrainzs) {

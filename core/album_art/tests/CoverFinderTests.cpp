@@ -129,6 +129,7 @@ TEST(stopsAtTheFirstProof) {
     CHECK_EQ(t.a->track.artist, "Artist");
     CHECK_EQ(t.a->track.album, "Album");
     CHECK_EQ(t.a->track.releaseId.value_or(""), "tagged");
+    CHECK(t.a->track.year == 1980 && t.a->track.albumTracks == 10);
 }
 
 TEST(theReleaseOfTheTags) {

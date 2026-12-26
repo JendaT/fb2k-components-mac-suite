@@ -20,7 +20,7 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Remember my choice**: with nothing ticked, nothing is remembered.
 - **Viewer**: closing it by its window button ends it like Cancel, and ends its download.
 - **Search**: a save ends it; results already shown stay while it goes on. The footer doesn't reopen after several pictures are saved.
-- **Cover Art Archive**: pictures with `http://` links load; up to three matching releases and their release group are asked, not only the first; pictures of an unknown kind are no longer called front covers.
+- **Cover Art Archive**: pictures with `http://` links load; up to three matching releases are asked until two have a cover, then their release group, not only the first; pictures of an unknown kind are no longer called front covers.
 - **Several panels**: cancelling a search in one no longer stops the search in another.
 - **Busy servers**: a source that is busy or doesn't answer is asked again, up to three times. Deezer's quota counts as busy too.
 - **Slow sources**: each has 35 seconds, and a server that says nothing for 10 is asked again; what the others found stays.

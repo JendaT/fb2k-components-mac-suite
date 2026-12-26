@@ -1,9 +1,9 @@
 #include "album_art/CoverArtArchive.h"
+#include "album_art/AlbumProof.h"
 #include "common/Text.h"
 #include "common/Url.h"
 
 #include <algorithm>
-#include <iterator>
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -74,7 +74,7 @@ void CoverArtArchive::begin(const TrackInfo& track) {
     const std::optional<std::string> tagged = track.releaseGroupId && isReleaseId(*track.releaseGroupId) ? track.releaseGroupId : std::nullopt;
     const bool byReleaseId = track.releaseId && isReleaseId(*track.releaseId);
     waitingFor_ = MusicBrainz::kName;
-    musicBrainz_->lookup(track, left(), running(), [this, weak = weak_from_this(), tagged, byReleaseId, mine = factsOf(track)](std::vector<Release> releases, std::optional<SourceError> error) {
+    musicBrainz_->lookup(track, left(), running(), [this, weak = weak_from_this(), tagged, byReleaseId, mine = factsOf(track), count = track.albumTracks](std::vector<Release> releases, std::optional<SourceError> error) {
         const auto self = weak.lock();
         if (!self) return;
         waitingFor_.clear();
@@ -89,21 +89,27 @@ void CoverArtArchive::begin(const TrackInfo& track) {
             c.level = matchAlbum(mine, c.claim).level;
             candidates.push_back(std::move(c));
         }
-        std::ranges::stable_sort(candidates, {}, &Candidate::level);
+        std::ranges::stable_sort(candidates, {}, [&](const Candidate& c) { return std::pair(c.level, editionDistance(count, mine.year, c.claim)); });
         if (!candidates.empty() && candidates.front().level != MatchLevel::Wrong) std::erase_if(candidates, [](const Candidate& c) { return c.level == MatchLevel::Wrong; });
         if (candidates.size() > kMostReleases) candidates.resize(kMostReleases);
 
         std::vector<Place> places;
-        for (const Candidate& c : candidates) places.push_back({"https://coverartarchive.org/release/" + c.claim.id, c.claim});
-        // The group's picture stands for the release that led to it.
+        for (const Candidate& c : candidates) places.push_back({"https://coverartarchive.org/release/" + c.claim.id, {c.claim}});
         const auto grouped = std::ranges::find_if(candidates, [](const Candidate& c) { return c.groupId.has_value(); });
-        AlbumClaim ofGroup = tagged ? (candidates.empty() ? AlbumClaim() : candidates.front().claim) : grouped != candidates.end() ? grouped->claim : AlbumClaim();
-        ofGroup.byReleaseId = false;
-        ofGroup.byGroupId = tagged.has_value();
         const std::optional<std::string> group = tagged ? tagged : grouped != candidates.end() ? grouped->groupId : std::nullopt;
-        if (group) places.push_back({"https://coverartarchive.org/release-group/" + *group, ofGroup});
+        if (group) {
+            // The group's picture stands for each release that may be the one.
+            std::vector<AlbumClaim> claims;
+            for (const Candidate& c : candidates) if (claims.size() < kMostFinalists && (tagged || (c.groupId && text::equalsAsciiCase(*c.groupId, *group)))) claims.push_back(c.claim);
+            if (claims.empty()) claims.emplace_back();
+            for (AlbumClaim& c : claims) {
+                c.byReleaseId = false;
+                c.byGroupId = tagged.has_value();
+            }
+            places.push_back({"https://coverartarchive.org/release-group/" + *group, std::move(claims), true});
+        }
         if (places.empty() && !error) error = SourceError{ArtworkError::InvalidMetadata, "Invalid MusicBrainz release ID"};
-        askNext(std::move(places), std::move(error));
+        askNext(std::move(places), 0, std::move(error));
     });
 }
 
@@ -114,29 +120,33 @@ void CoverArtArchive::beginTracks(const std::string& albumId) {
     });
 }
 
-void CoverArtArchive::askNext(std::vector<Place> places, std::optional<SourceError> error) {
-    if (places.empty()) {
+void CoverArtArchive::askNext(std::vector<Place> places, std::size_t covers, std::optional<SourceError> error) {
+    if (covers >= kMostFinalists || places.empty() || (covers > 0 && places.front().ofGroup)) {
         end(std::move(error));
         return;
     }
     HttpRequest request;
     request.url = places.front().url;
     request.headers = {{"Accept", "application/json"}};
-    const AlbumClaim claim = std::move(places.front().claim);
+    const std::vector<AlbumClaim> claims = std::move(places.front().claims);
     places.erase(places.begin());
-    ask(std::move(request), [this, claim, places = std::move(places), error = std::move(error)](const SourceReply& reply) {
+    ask(std::move(request), [this, claims, places = std::move(places), covers, error = std::move(error)](const SourceReply& reply) {
         const std::optional<SourceError> failure = !reply.error && reply.status == 404 ? std::nullopt : failureOf(reply, "CAA");   // 404: it has no pictures
         if (failure) {
             // Only this release's reply may be broken. If the archive can't be reached or is busy, the next won't do better.
-            askNext(failure->code == ArtworkError::ApiError ? places : std::vector<Place>(), failure);
+            askNext(failure->code == ArtworkError::ApiError ? places : std::vector<Place>(), covers, failure);
             return;
         }
-        std::vector<RemoteArtwork> artwork = coverArtArchiveArtwork(reply.text());
-        for (RemoteArtwork& a : artwork) a.claim = claim;
-        const bool front = std::ranges::any_of(artwork, [](const RemoteArtwork& a) { return a.type == RemoteType::Front; });
-        found_.insert(found_.end(), std::make_move_iterator(artwork.begin()), std::make_move_iterator(artwork.end()));
-        if (front) end();
-        else askNext(places, error);
+        bool front = false;
+        for (RemoteArtwork& a : coverArtArchiveArtwork(reply.text())) {
+            front = front || a.type == RemoteType::Front;
+            for (const AlbumClaim& claim : claims) {
+                a.claim = claim;
+                found_.push_back(a);
+            }
+        }
+        const bool answered = front && error && error->code == ArtworkError::NoResults;   // MusicBrainz knew none, but the group has a cover
+        askNext(places, covers + (front ? 1 : 0), answered ? std::nullopt : error);
     });
 }
 

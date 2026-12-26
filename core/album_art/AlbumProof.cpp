@@ -1,8 +1,6 @@
 #include "album_art/AlbumProof.h"
 
 #include <algorithm>
-#include <cstdlib>
-#include <tuple>
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -23,12 +21,7 @@ std::vector<AlbumClaim> finalistsOf(const AlbumFacts& album, const std::vector<R
         if (a.type == RemoteType::Front && a.match.level == MatchLevel::Exact) return {};         // there is no better one
         if (mayBeProved(album, a.claim) && std::ranges::find(all, a.claim.id, &AlbumClaim::id) == all.end()) all.push_back(a.claim);
     }
-    const auto distance = [&](const AlbumClaim& c) {               // unknown ones behind the close, before the far
-        const int tracks = c.trackCount ? std::abs(c.trackCount - static_cast<int>(album.tracks.size())) : 1;
-        const int years = c.year && album.year ? std::min(std::abs(c.year - album.year), 100) : 100;
-        return std::tuple(tracks, years);
-    };
-    std::ranges::stable_sort(all, {}, distance);
+    std::ranges::stable_sort(all, {}, [&](const AlbumClaim& c) { return editionDistance(static_cast<int>(album.tracks.size()), album.year, c); });
     if (all.size() > kMostFinalists) all.resize(kMostFinalists);
     return all;
 }

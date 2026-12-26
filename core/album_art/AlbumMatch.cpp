@@ -306,7 +306,7 @@ std::optional<std::string> withoutEdition(std::string_view album) {
 
 AlbumFacts factsOf(const TrackInfo& track) {
     return {.artist = track.albumArtist.empty() ? track.artist : track.albumArtist, .album = track.album, .various = isVarious(track.albumArtist),
-            .year = 0, .releaseId = track.releaseId, .releaseGroupId = track.releaseGroupId, .tracks = {}};
+            .year = track.year, .releaseId = track.releaseId, .releaseGroupId = track.releaseGroupId, .tracks = {}};
 }
 
 Match matchAlbum(const AlbumFacts& mine, const AlbumClaim& theirs, const TrackList* theirTracks) {
@@ -332,6 +332,11 @@ Match matchAlbum(const AlbumFacts& mine, const AlbumClaim& theirs, const TrackLi
     const int off = std::abs(static_cast<int>(count) - static_cast<int>(mine.tracks.size()));
     if (count > 0 && off > kCloseCount) return {MatchLevel::Possible, "Same artist and title, but " + counted(count) + " instead of " + std::to_string(mine.tracks.size())};
     return {MatchLevel::Likely, theirTracks ? "Same artist and title, but not the same tracks" : std::move(compared.reason)};
+}
+
+// Unknown ones behind the close, before the far.
+std::pair<int, int> editionDistance(int tracks, int year, const AlbumClaim& theirs) {
+    return {tracks && theirs.trackCount ? std::abs(theirs.trackCount - tracks) : 1, year && theirs.year ? std::min(std::abs(theirs.year - year), 100) : 100};
 }
 
 bool mayBeProved(const AlbumFacts& mine, const AlbumClaim& theirs) {

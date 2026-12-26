@@ -43,6 +43,9 @@ struct Match {
 
 // theirTracks: the whole list, or null if it isn't known.
 Match matchAlbum(const AlbumFacts& mine, const AlbumClaim& theirs, const TrackList* theirTracks = nullptr);
+
+// For a choice among albums of the same name: the less, the closer to one with so many tracks and of that year. 0: unknown.
+std::pair<int, int> editionDistance(int tracks, int year, const AlbumClaim& theirs);
 bool mayBeProved(const AlbumFacts& mine, const AlbumClaim& theirs);   // whether its track list is worth asking for
 
 // A name in a form in which equal ones are mostly equal: words without case, marks, quotes, brackets, a leading "The", guests

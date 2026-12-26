@@ -24,6 +24,8 @@ static TrackInfo trackOf(const AlbumFacts& album) {
     track.album = album.album;
     track.releaseId = album.releaseId;
     track.releaseGroupId = album.releaseGroupId;
+    track.year = album.year;
+    track.albumTracks = static_cast<int>(album.tracks.size());
     return track;
 }
 

@@ -236,6 +236,7 @@ std::vector<Album> recorded() {
 }
 
 // Each release with a track list is the user's album once, and is held against everything that was found for any album.
+// More than in a real search, where each source hands over two releases at most: this tells what can be proved, not how often it is.
 TEST(realAlbums) {
     const auto albums = recorded();
     CHECK_EQ(albums.size(), 22u);
