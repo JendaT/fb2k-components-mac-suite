@@ -125,7 +125,7 @@ struct Box {
     PanelSide side;
     PlaylistViewportSession session{*host, anchors, layouts, detector, viewport, side, side};
     PlaylistRef a, b;
-    std::unique_ptr<PanelCommands> commands;
+    std::shared_ptr<PanelCommands> commands;
 
     Box() {
         port.names = &names;
@@ -139,7 +139,7 @@ struct Box {
         setup.host = host;
         setup.playlist = [this] { return session.current(); };
         setup.hop = [this](jl::Task task) { executor.postMain(std::move(task)); };
-        commands = std::make_unique<PanelCommands>(std::move(setup));
+        commands = std::make_shared<PanelCommands>(std::move(setup));
         side.start({port, session, *commands, settings, executor});
     }
     PlaylistRef add(const std::string &name, size_t count) {
@@ -229,6 +229,31 @@ void testEdit() {
     CHECK(same(x.said(), {"follow active", "rows: at place", "flush", "watch", "redraw"}), "the rest goes on as it is");
 }
 
+// The index a panel pushed as the focus of A and of B is its own echo until a switch from one to the other.
+void testPushedFocus() {
+    PanelCommands::forgetPushedFocus();
+    Box x;
+    x.session.open();
+    const PlaylistRef third = x.add("C", 4);
+    const auto push = [&](const PlaylistRef &ref, int64_t to) {
+        x.host->activate(ref);
+        x.session.open();
+        jl::IndexSet track;
+        track.add({to, to + 1});
+        x.commands->pushSelection(track, [to] { return to; });
+        x.executor.runAll();
+        CHECK(x.commands->focusEchoIn(ref, to) == FocusEchoAction::Ignore, "its own");
+    };
+    push(third, 3);
+    push(x.a, 2);
+    push(x.b, 1);
+    x.side.activeOpened(x.a);
+    CHECK(x.commands->focusEchoIn(x.a, 2) == FocusEchoAction::SetAndScroll, "forgotten in the playlist left");
+    CHECK(x.commands->focusEchoIn(x.b, 1) == FocusEchoAction::SetAndScroll, "and in the one opened");
+    CHECK(x.commands->focusEchoIn(third, 3) == FocusEchoAction::Ignore, "but in no other");
+    PanelCommands::forgetPushedFocus();
+}
+
 void testRows() {
     Box x;
     x.settings.headerPattern = "%album%";
@@ -298,6 +323,7 @@ int main() {
     testBound();
     testSecondRun();
     testEdit();
+    testPushedFocus();
     testRows();
     testKnob();
     TEST_MAIN_END();
