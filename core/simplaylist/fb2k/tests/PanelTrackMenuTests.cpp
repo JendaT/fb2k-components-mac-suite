@@ -181,7 +181,11 @@ struct Rig final : TrackMenuPort {
     bool browserVisible() override { return false; }
     std::optional<std::vector<MenuItem>> styles() override { return std::vector<MenuItem>{{.id = 0x300, .title = "Style"}}; }
     RowDecorators *decorators() override { return offered.get(); }
-    void askText(TextPrompt prompt, std::function<void(std::optional<std::string>)>) override { log.push_back("ask " + prompt.text); }
+    std::function<void(std::optional<std::string>)> answer;
+    void askText(TextPrompt prompt, std::function<void(std::optional<std::string>)> onMain) override {
+        log.push_back("ask " + prompt.text);
+        answer = std::move(onMain);
+    }
     void showSelectionInBrowser() override { log.push_back("show"); }
     void removeSelection() override { log.push_back("remove"); }
 };
@@ -209,6 +213,23 @@ TEST(items) {
     CHECK(rig.menu->choose(static_cast<int>(TrackCommand::Remove)) && rig.menu->choose(kSortEntryId + 1));
     CHECK((rig.log == Lines{"remove", "ask %artist%"}));
     CHECK(!rig.menu->choose(0x300) && !rig.menu->choose(kGoToTagId) && !rig.menu->choose(0));
+}
+
+TEST(theAnswerOfThePrompt) {
+    Rig rig;
+    rig.opened(2);
+    CHECK(rig.menu->choose(kSelectionSortEntryId + 1));
+    CHECK(rig.lists->calls.empty());
+    rig.answer(" \t");
+    rig.answer(std::nullopt);
+    CHECK(rig.lists->calls.empty());
+    rig.answer(" %codec%\n");
+    CHECK_EQ(rig.lists->calls.size(), 2);                          // an undo point and the sort
+    rig.menu->choose(kSortEntryId + 1);
+    CHECK_EQ(rig.log.back(), "ask %codec%");
+    rig.menu.reset();                                              // the panel went while it was open
+    rig.answer("%title%");
+    CHECK_EQ(rig.lists->calls.size(), 2);
 }
 
 TEST(reload) {
