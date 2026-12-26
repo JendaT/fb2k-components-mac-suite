@@ -2,7 +2,7 @@
 //  PlaybackPlayButton.mm
 //  foo_jl_playback_controls_ext
 //
-//  The stacked layout's Play/Pause button
+//  The Play/Pause button on a disc
 //
 
 #import "PlaybackPlayButton.h"
@@ -24,7 +24,7 @@ namespace play_button = jl::playback_controls::play_button;
         _showsPause = NO;
 
         NSImageSymbolConfiguration *config =
-            [NSImageSymbolConfiguration configurationWithPointSize:play_button::kIconSize weight:NSFontWeightBold];
+            [NSImageSymbolConfiguration configurationWithPointSize:play_button::iconSize(diameter) weight:NSFontWeightBold];
         _playImage = [[NSImage imageWithSystemSymbolName:@"play.fill" accessibilityDescription:nil]
                       imageWithSymbolConfiguration:config];
         _pauseImage = [[NSImage imageWithSystemSymbolName:@"pause.fill" accessibilityDescription:nil]

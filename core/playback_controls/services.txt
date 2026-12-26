@@ -1,7 +1,12 @@
 JLSuiteLaunch
+MenuCommandWatch
 OutputConfigWatch
 PlaybackControlsCallback
 PlaybackControlsInitQuit
+PlaybackOrderWatch
+PlayingCoverWatch
+SelectorWatch
+StopAfterCurrentWatch
 componentversion_myimpl
 jl_info_preferences_page
 playback_controls_ui_element

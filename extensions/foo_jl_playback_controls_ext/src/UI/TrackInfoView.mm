@@ -18,6 +18,7 @@ namespace track_info = jl::playback_controls::track_info;
 @property (nonatomic, strong) NSTextField *bottomRowLabel;
 @property (nonatomic, strong) NSTrackingArea *trackingArea;
 @property (nonatomic, assign) BOOL isHovering;
+@property (nonatomic, assign) BOOL isPressed;
 
 @end
 
@@ -56,6 +57,7 @@ namespace track_info = jl::playback_controls::track_info;
     _topRowColor = [NSColor labelColor];
     _bottomRowColor = [NSColor secondaryLabelColor];
     _isHovering = NO;
+    _enabled = YES;
 
     [self setupViews];
     [self setupTrackingArea];
@@ -98,16 +100,10 @@ namespace track_info = jl::playback_controls::track_info;
         [stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-track_info::kInset],
         [stack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor]
     ]];
-
-    // Minimum width
-    [NSLayoutConstraint activateConstraints:@[
-        [self.widthAnchor constraintGreaterThanOrEqualToConstant:track_info::kMinWidth]
-    ]];
 }
 
 // The single row: one label, inset 2 on the leading side, flush on the
-// trailing side, centred vertically. The host pins the height (16 pt in the
-// stacked layout); the width is whatever the host gives, with no minimum.
+// trailing side, centred vertically.
 - (void)setupSingleRowViews {
     self.topRowLabel = [NSTextField labelWithString:self.topRowText];
     self.topRowLabel.font = self.topRowFont;
@@ -144,10 +140,6 @@ namespace track_info = jl::playback_controls::track_info;
 - (void)setTopRowText:(NSString *)topRowText {
     _topRowText = [topRowText copy];
     self.topRowLabel.stringValue = topRowText ?: @"";
-    if (_singleRow) {
-        // The whole text, however much of it the row shows
-        self.topRowLabel.toolTip = topRowText.length > 0 ? topRowText : nil;
-    }
 }
 
 - (void)setBottomRowText:(NSString *)bottomRowText {
@@ -167,9 +159,7 @@ namespace track_info = jl::playback_controls::track_info;
 
 - (void)setTopRowColor:(NSColor *)topRowColor {
     _topRowColor = topRowColor;
-    if (!self.isHovering) {
-        self.topRowLabel.textColor = topRowColor;
-    }
+    [self showColour];
 }
 
 - (void)setBottomRowColor:(NSColor *)bottomRowColor {
@@ -177,44 +167,113 @@ namespace track_info = jl::playback_controls::track_info;
     self.bottomRowLabel.textColor = bottomRowColor;
 }
 
+- (void)setEnabled:(BOOL)enabled {
+    if (_enabled == enabled) return;
+    _enabled = enabled;
+    [self showColour];
+    [self.window invalidateCursorRectsForView:self];
+}
+
+- (BOOL)isHighlighted {
+    return self.isHovering && self.enabled;
+}
+
+- (void)showColour {
+    self.topRowLabel.textColor = self.isHighlighted ? [NSColor controlAccentColor] : self.topRowColor;
+    [self setNeedsDisplay:YES];
+}
+
 #pragma mark - Mouse Events
 
 - (void)mouseEntered:(NSEvent *)event {
     self.isHovering = YES;
-    self.topRowLabel.textColor = [NSColor controlAccentColor];
-
-    // Change cursor to pointing hand
-    [[NSCursor pointingHandCursor] push];
-
-    if (_singleRow) {
-        [self setNeedsDisplay:YES];
-    }
+    [self showColour];
 }
 
 - (void)mouseExited:(NSEvent *)event {
     self.isHovering = NO;
-    self.topRowLabel.textColor = self.topRowColor;
+    [self showColour];
+}
 
-    [NSCursor pop];
-
-    if (_singleRow) {
-        [self setNeedsDisplay:YES];
-    }
+- (void)resetCursorRects {
+    if (self.enabled) [self addCursorRect:self.bounds cursor:NSCursor.pointingHandCursor];
 }
 
 - (void)mouseDown:(NSEvent *)event {
+    if (!self.enabled) {
+        [super mouseDown:event];
+        return;
+    }
     // Visual feedback
+    self.isPressed = YES;
     self.alphaValue = track_info::kPressedAlpha;
 }
 
 - (void)mouseUp:(NSEvent *)event {
+    if (!self.isPressed) {
+        [super mouseUp:event];
+        return;
+    }
+    self.isPressed = NO;
     self.alphaValue = 1.0;
 
     // Check if mouse is still inside
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
-    if (NSPointInRect(location, self.bounds)) {
-        [self.delegate trackInfoViewDidClick:self];
+    if (NSPointInRect(location, self.bounds)) [self click];
+}
+
+- (BOOL)click {
+    if (!self.enabled) return NO;
+    [self.delegate trackInfoViewDidClick:self];
+    return YES;
+}
+
+#pragma mark - Keyboard and accessibility, as a button has them
+
+- (BOOL)acceptsFirstResponder {
+    return self.enabled && !self.refusesFirstResponder && NSApp.fullKeyboardAccessEnabled;
+}
+
+- (void)keyDown:(NSEvent *)event {
+    const auto key = jl::key(event);
+    if (!key || key->key != jl::Key::Space || key->modifiers != 0) {
+        [super keyDown:event];
+    } else if (!key->repeat) {
+        [self click];
     }
+}
+
+- (NSRect)focusRingMaskBounds {
+    return self.bounds;
+}
+
+- (void)drawFocusRingMask {
+    [[self outline] fill];
+}
+
+- (BOOL)isAccessibilityElement {
+    return YES;
+}
+
+- (NSAccessibilityRole)accessibilityRole {
+    return NSAccessibilityButtonRole;
+}
+
+- (NSArray *)accessibilityChildren {
+    return nil;
+}
+
+- (id)accessibilityValue {
+    if (_singleRow || self.bottomRowText.length == 0) return self.topRowText;
+    return [NSString stringWithFormat:@"%@, %@", self.topRowText, self.bottomRowText];
+}
+
+- (BOOL)isAccessibilityEnabled {
+    return self.enabled;
+}
+
+- (BOOL)accessibilityPerformPress {
+    return [self click];
 }
 
 #pragma mark - Drawing
@@ -223,17 +282,20 @@ namespace track_info = jl::playback_controls::track_info;
     [super drawRect:dirtyRect];
 
     // Draw subtle background on hover
-    if (self.isHovering) {
+    if (self.isHighlighted) {
         if (_singleRow) {
             [[[NSColor labelColor] colorWithAlphaComponent:track_info::hoverAlpha(true)] setFill];
         } else {
             [[NSColor colorWithWhite:track_info::kHoverGrey alpha:track_info::hoverAlpha(false)] setFill];
         }
-        NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:self.bounds
-                                                             xRadius:track_info::kHoverRadius
-                                                             yRadius:track_info::kHoverRadius];
-        [path fill];
+        [[self outline] fill];
     }
+}
+
+- (NSBezierPath *)outline {
+    return [NSBezierPath bezierPathWithRoundedRect:self.bounds
+                                           xRadius:track_info::kHoverRadius
+                                           yRadius:track_info::kHoverRadius];
 }
 
 - (BOOL)isFlipped {

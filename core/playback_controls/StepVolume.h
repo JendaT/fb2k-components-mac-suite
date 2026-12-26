@@ -24,14 +24,17 @@ struct VolumeDisplay {
     bool stepped = false;      // "-" value "+" in place of the slider
     float db = 0;              // the slider's volume, when not stepped
     int value = 0;             // the device's volume, when stepped
+    std::optional<bool> deviceMuted;  // when stepped; nothing if the device can't tell
     bool canStepDown = true;
     bool canStepUp = true;
 };
 
-// All but db come from playback_control_v3, db from get_volume(). A device
+// All but db and muted come from playback_control_v3, db from get_volume(),
+// which means nothing with a custom volume and is left out then. A device
 // that reports no usable range (highest <= lowest) leaves both buttons on:
 // the core ignores a step it can't take.
-inline VolumeDisplay displayFor(bool customActive, float db, int value, int lowest, int highest) {
+inline VolumeDisplay displayFor(bool customActive, float db, int value, int lowest, int highest,
+                                std::optional<bool> muted = std::nullopt) {
     VolumeDisplay d;
     if (!customActive) {
         d.db = db;
@@ -39,12 +42,20 @@ inline VolumeDisplay displayFor(bool customActive, float db, int value, int lowe
     }
     d.stepped = true;
     d.value = value;
+    d.deviceMuted = muted;
     if (highest > lowest) {
         d.canStepDown = value > lowest;
         d.canStepUp = value < highest;
     }
     return d;
 }
+
+// The slider takes what the mute button before it leaves. Both are centred in the height, as the stepper is.
+namespace slider {
+constexpr double kMuteSize = 20;
+constexpr double kGap = 4;
+constexpr const char* kLabel = "Volume";                       // read out
+}  // namespace slider
 
 // The stepper's measurements, in points: "-" gap value gap "+". The value
 // takes what the buttons leave.
@@ -58,12 +69,10 @@ constexpr double kTextSize = 11;       // of the value, and of the semibold symb
 constexpr const char* kDownLabel = "Volume Down";  // tooltips, also read out
 constexpr const char* kUpLabel = "Volume Up";
 constexpr const char* kValueLabel = "Output device volume";
-}  // namespace stepper
 
-// The slider takes what the mute button before it leaves. Both are centred in the height, as the stepper is.
-namespace slider {
-constexpr double kMuteSize = 20;
-constexpr double kGap = 4;
-}  // namespace slider
+// The mute button stands before the steps too, where both have room and the device says whether it is muted.
+constexpr double kMuteWidth = slider::kMuteSize + slider::kGap;
+constexpr bool showsMute(const VolumeDisplay& d, double width) { return d.deviceMuted && width >= kMuteWidth + kMinWidth; }   // 84
+}  // namespace stepper
 
 JL_COMPONENT_END

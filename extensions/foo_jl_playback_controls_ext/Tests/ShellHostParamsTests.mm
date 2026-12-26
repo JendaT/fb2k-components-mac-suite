@@ -2,20 +2,21 @@
 //  ShellHostParamsTests.mm
 //  foo_jl_playback_controls_ext
 //
-//  The layout by what foobar2000 hands instantiate: something that isn't a
-//  dictionary, keys and values that aren't strings, and the dictionaries of
-//  JL Shell. The words themselves are tested in core.
+//  Which panel it is and what it shows at first, by what foobar2000 hands
+//  instantiate: something that isn't a dictionary, keys and values that aren't
+//  strings, and the dictionaries of JL Shell. The words themselves are tested in
+//  core.
 //
 // TEST_DEPS: ../../shared/mac/MacBridge.mm
 // TEST_LIBS: -framework Cocoa -DJL_OBJC_PREFIX=playback_controls_tests
 
 #import <Foundation/Foundation.h>
 #include "Bridge.h"
-#include "playback_controls/StackedLayout.h"
+#include "playback_controls/ArrangementStore.h"
 #include "TestHarness.h"
 
 using jl::HostSlot;
-using jl::playback_controls::Layout;
+using namespace jl::playback_controls;
 
 namespace {
 
@@ -23,7 +24,9 @@ HostSlot fromParameters(id params) { return jl::hostSlot(jl::hostParameters(para
 
 HostSlot shellSlot(NSString* slot) { return fromParameters(@{@"jl_host" : @"shell", @"jl_slot" : slot}); }
 
-Layout layoutOf(id params) { return jl::playback_controls::layoutFor(fromParameters(params)); }
+std::string panelOf(id params) { return PanelKey::of(jl::hostParameters(params)).text; }
+
+std::string shownAtFirst(id params) { return defaultFor(PanelKey::of(jl::hostParameters(params)).slot()).id; }
 
 void testFromParameters() {
     g_context = "fromParameters: not a dictionary";
@@ -67,14 +70,22 @@ void testFromParameters() {
     CHECK(shellSlot(@"unknown") == HostSlot::Other, "unknown");
     CHECK(shellSlot(@"bär") == HostSlot::Other, "non-ASCII is not folded");
 
-    g_context = "fromParameters: layout";
-    CHECK(layoutOf(nil) == Layout::Classic, "nil is classic");
-    CHECK(layoutOf(@{@"jl_host" : @1, @"jl_slot" : @"bar"}) == Layout::Classic, "a number as host is classic");
-    CHECK(layoutOf(@{@"jl_host" : @"shell", @"jl_slot" : @7}) == Layout::Classic,
-          "a number as slot is classic");
-    CHECK(layoutOf(@{@"jl_host" : @"shell", @"jl_slot" : @"bar"}) == Layout::Stacked, "bar is stacked");
-    CHECK(layoutOf(@{@"jl_host" : @"shell", @"jl_slot" : @"top"}) == Layout::Stacked, "top is stacked");
-    CHECK(layoutOf(@{@"jl_host" : @"shell", @"jl_slot" : @"page"}) == Layout::Classic, "page is classic");
+    g_context = "the panel";
+    CHECK(panelOf(nil) == "main", "nil");
+    CHECK(panelOf(@{@"instance_id" : @"controls-2"}) == "id.controls-2", "an id from the layout");
+    CHECK(panelOf(@{@"instance_id" : @""}) == "main", "an empty id is none");
+    CHECK(panelOf(@{@"instance_id" : @2}) == "main", "a number as id is skipped");
+    CHECK(panelOf(@{@"jl_host" : @1, @"jl_slot" : @"bar"}) == "main", "a number as host");
+    CHECK(panelOf(@{@"jl_host" : @"shell", @"jl_slot" : @7}) == "shell.other", "a number as slot");
+    CHECK(panelOf(@{@"jl_host" : @"shell", @"jl_slot" : @"bar", @"instance_id" : @"a"}) == "shell.bar", "the slot counts before the id");
+
+    g_context = "what shows at first";
+    CHECK(shownAtFirst(nil) == kClassicId, "nil");
+    CHECK(shownAtFirst(@{@"jl_host" : @1, @"jl_slot" : @"bar"}) == kClassicId, "a number as host");
+    CHECK(shownAtFirst(@{@"jl_host" : @"shell", @"jl_slot" : @7}) == kClassicId, "a number as slot");
+    CHECK(shownAtFirst(@{@"jl_host" : @"shell", @"jl_slot" : @"bar"}) == kPlayerBarId, "bar");
+    CHECK(shownAtFirst(@{@"jl_host" : @"shell", @"jl_slot" : @"top"}) == kPlayerBarId, "top");
+    CHECK(shownAtFirst(@{@"jl_host" : @"shell", @"jl_slot" : @"page"}) == kClassicId, "page");
 }
 
 }  // namespace

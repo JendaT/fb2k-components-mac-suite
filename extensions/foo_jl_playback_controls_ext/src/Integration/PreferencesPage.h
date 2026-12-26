@@ -1,0 +1,5 @@
+#pragma once
+
+// The GUID of the component's preferences page.
+static constexpr GUID kPlaybackControlsPreferencesPage =
+    {0xc1bb9a42, 0xf35b, 0x4f22, {0x9d, 0x68, 0x83, 0x6e, 0xcb, 0xea, 0xaf, 0xac}};
