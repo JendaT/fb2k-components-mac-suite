@@ -1,0 +1,80 @@
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 menu: [Propose -] [Assign to other collection… -] [Approve -] [Reject… -] [Execute placement… -] [Resume placement -] [Swap to library paths] [Delete local copy] [Refresh intake status]
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Delete local copy
+0 Info [intake] gc: starting for 2 roots: itk_00000001 itk_00000002
+0 bar: Deleting local copies of 2 albums…
+0 mute /Income/1,/Income/2
+0 Debug [intake] menu: Delete local copy: no confirmation (confirm_gc 0); gc: started for 2 roots
+0 Debug [intake] run: gc itk_00000001 itk_00000002 --json
+0 runs gc | itk_00000001 | itk_00000002 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 10 s have passed
+0 Debug [intake] gc: no exit within the time budget
+0 ERROR [intake] gc: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits (2 roots)
+0 refresh
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000001 (timeout) gc: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits
+    itk_00000002 (timeout) gc: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits
+0 exit 1
+0 unmute 1
+0 Debug [intake] gc: partial, exit 1, 0.00 s, errors: E_VERIFY
+0 Debug [intake] tooltip itk_00000002 until its status changes: gc: Verification failed: differs (/Library/2)
+0 ERROR [intake] gc: done for 1 of 2 roots; Verification failed: differs (/Library/2)
+0 bar: Delete failed: 1 of 2 albums [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000002 gc: Verification failed: differs (/Library/2)
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy
+0 Info [intake] gc: starting for 1 root: itk_00000002
+0 bar: Deleting local copies of Artist 2 – Album 2…
+0 mute /Income/2
+0 Debug [intake] menu: Delete local copy: no confirmation (confirm_gc 0); gc: started for 1 root
+0 Debug [intake] run: gc itk_00000002 --json
+0 runs gc | itk_00000002 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000002 gc: Verification failed: differs (/Library/2)
+0 killed at the 15-minute cap
+0 unmute 2
+0 Debug [intake] gc: timeout, signal 15, 0.00 s, errors: E_CLI_TIMEOUT
+0 Debug [intake] tooltip itk_00000002 until its status changes or Refresh: gc: Intake CLI timed out: still running at the hard cap; terminated
+0 ERROR [intake] gc failed for 1 root: Intake CLI timed out: still running at the hard cap; terminated
+0 bar: Delete failed: hit the 15-min limit [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000002 (timeout) gc: Intake CLI timed out: still running at the hard cap; terminated
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy
+0 Info [intake] gc: starting for 1 root: itk_00000002
+0 bar: Deleting local copies of Artist 2 – Album 2…
+0 mute /Income/2
+0 Debug [intake] menu: Delete local copy: no confirmation (confirm_gc 0); gc: started for 1 root
+0 Debug [intake] run: gc itk_00000002 --json
+0 runs gc | itk_00000002 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000002 (timeout) gc: Intake CLI timed out: still running at the hard cap; terminated
+0 the CLI cannot be started
+0 unmute 3
+0 Debug [intake] gc: no-cli, spawn failed (spawn, errno 2), 0.00 s, errors: E_NO_CLI
+0 Debug [intake] tooltip itk_00000002 until its status changes: gc: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 ERROR [intake] gc failed for 1 root: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 bar: Delete failed: Intake CLI not available: cannot start the intake CLI (spawn): No such file [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000002 gc: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy
+0 Info [intake] gc: starting for 1 root: itk_bad
+0 bar: Deleting local copies of Artist 2 – Album 2…
+0 mute /Income/2
+0 Debug [intake] menu: Delete local copy: no confirmation (confirm_gc 0); gc: started for 1 root
+0 Debug [intake] gc: refused: gc: not a sidecar id: itk_bad
+0 unmute 4
+0 bar: Delete failed: not started [cross]
+0 ERROR [intake] gc: not started (gc: not a sidecar id: itk_bad)
+0 lane: free, a scan may start; build: 

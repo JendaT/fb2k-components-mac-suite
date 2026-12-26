@@ -67,16 +67,26 @@ char asciiLower(char c) {
 // `key` is `mount` or lies under it (both normalized). A mount point is
 // compared ignoring ASCII case (see the header), a link byte-exact
 // (`foldCase` false); bytes past it are not compared here, and ASCII
-// folding keeps lengths, so the caller's key.substr(mount.size()) is still
-// the rest of `key`.
+// folding keeps lengths, so restUnder() is still the rest of `key`.
 bool isUnder(std::string_view key, std::string_view mount, bool foldCase = true) {
-    if (mount == "/") return !key.empty() && key[0] == '/';
-    if (key.size() < mount.size() || (key.size() > mount.size() && key[mount.size()] != '/')) return false;
+    // The root of a disk ("/", "Z:/") ends in the '/' that others are followed by.
+    if (!mount.empty() && mount.back() == '/') {
+        if (key.size() < mount.size()) return false;
+    } else if (key.size() < mount.size() || (key.size() > mount.size() && key[mount.size()] != '/')) {
+        return false;
+    }
     if (!foldCase) return key.compare(0, mount.size(), mount) == 0;
     for (size_t i = 0; i < mount.size(); i++) {
         if (asciiLower(key[i]) != asciiLower(mount[i])) return false;
     }
     return true;
+}
+
+// What follows `mount` in a `key` under it: empty, or from its '/' on.
+std::string_view restUnder(std::string_view key, std::string_view mount) {
+    const bool root = !mount.empty() && mount.back() == '/';
+    const std::string_view rest = key.substr(mount.size() - (root ? 1 : 0));
+    return rest == "/" ? std::string_view() : rest;
 }
 
 bool sameIgnoringCase(std::string_view a, std::string_view b) {
@@ -94,6 +104,13 @@ std::string linkNote(const std::string &link, const char *why) {
 } // anonymous namespace
 
 std::string smbShareKey(std::string_view source) {
+    std::string slashed;
+    const bool windows = source.starts_with("\\\\");
+    if (windows) {
+        slashed = source;
+        std::replace(slashed.begin(), slashed.end(), '\\', '/');
+        source = slashed;
+    }
     if (source.size() < 3 || source.compare(0, 2, "//") != 0) return std::string();
     const size_t slash = source.find('/', 2);
     if (slash == std::string_view::npos || slash == 2) return std::string();  // no share, or no host
@@ -101,19 +118,19 @@ std::string smbShareKey(std::string_view source) {
     while (!rest.empty() && rest.back() == '/') rest.remove_suffix(1);
     if (rest.empty()) return std::string();
 
-    std::string key = percentDecode(rest);
+    std::string key = windows ? std::string(rest) : percentDecode(rest);
     if (!hasSafeParts(key)) return std::string();
     const size_t shareEnd = std::min(key.find('/'), key.size());
     for (size_t i = 0; i < shareEnd; i++) key[i] = asciiLower(key[i]);
     return key;
 }
 
-std::shared_ptr<const MountAliases> MountAliases::build(const std::vector<MountEntry> &mounts) {
-    return build(mounts, {});
+std::shared_ptr<const MountAliases> MountAliases::build(const std::vector<MountEntry> &mounts, path::Style style) {
+    return build(mounts, {}, style);
 }
 
 std::shared_ptr<const MountAliases> MountAliases::build(const std::vector<MountEntry> &mounts,
-                                                        const std::vector<ShareLinkRead> &links,
+                                                        const std::vector<ShareLinkRead> &links, path::Style style,
                                                         std::vector<std::string> *reasons) {
     auto table = std::make_shared<MountAliases>(Token{});
     if (reasons) reasons->assign(links.size(), std::string());
@@ -125,7 +142,7 @@ std::shared_ptr<const MountAliases> MountAliases::build(const std::vector<MountE
     std::string mountKey;
     std::string aliasKey;
     for (const MountEntry &m : mounts) {
-        if (normalizePath(m.mountPoint, mountKey, path::Style::Posix) != PathStatus::Ok) continue;
+        if (normalizePath(m.mountPoint, mountKey, style) != PathStatus::Ok) continue;
         aliasKey.clear();
         if (m.fsType == "smbfs") {
             const std::string share = smbShareKey(m.source);
@@ -172,12 +189,12 @@ std::shared_ptr<const MountAliases> MountAliases::build(const std::vector<MountE
             ignore(shareLinkStatusText(read.status));
             continue;
         }
-        if (normalizePath(read.linkPath, linkKey, path::Style::Posix) != PathStatus::Ok) {
+        if (normalizePath(read.linkPath, linkKey, style) != PathStatus::Ok) {
             ignore("not an absolute path");
             continue;
         }
-        // "/" would put every key under the link.
-        if (linkKey == "/") {
+        // A root would put every key under the link.
+        if (parentKey(linkKey).empty()) {
             ignore("the root folder");
             continue;
         }
@@ -196,11 +213,11 @@ std::shared_ptr<const MountAliases> MountAliases::build(const std::vector<MountE
         }
         // readShareLink never reports Link there; a table built from other
         // reads still must not shadow a share's own entry with one.
-        if (!mayResolvePath(read.linkPath, mounts)) {
+        if (!mayResolvePath(read.linkPath, mounts, style)) {
             ignore("on a network volume");
             continue;
         }
-        if (normalizePath(read.rawTarget, targetNorm, path::Style::Posix) != PathStatus::Ok) {
+        if (normalizePath(read.rawTarget, targetNorm, style) != PathStatus::Ok) {
             ignore("its target is not an absolute path");
             continue;
         }
@@ -246,14 +263,10 @@ std::string_view MountAliases::rewrite(std::string_view key, std::string &buffer
     for (const Entry &e : entries_) {
         if (!isUnder(key, e.mountKey, e.foldCase)) continue;
         if (e.aliasKey.empty()) return key;  // a nested mount that is not smbfs
-        std::string_view rest = e.mountKey == "/" ? key : key.substr(e.mountKey.size());
-        if (rest == "/") rest = std::string_view();
-        if (e.aliasKey == "/") {
-            // A link to "/": the rest is the key ("/" + "/a" would be "//a").
-            buffer.assign(rest.empty() ? std::string_view("/") : rest);
-            return buffer;
-        }
+        const std::string_view rest = restUnder(key, e.mountKey);
         buffer.assign(e.aliasKey);
+        // A link to a root: "/" + "/a" would be "//a".
+        if (buffer.back() == '/' && !rest.empty()) buffer.pop_back();
         buffer.append(rest);
         return buffer;
     }
@@ -347,11 +360,11 @@ bool MountAliases::underOffShareLink(std::string_view key) const {
     return false;
 }
 
-ShareLinkSummary summarizeShareLink(const ShareLinkRead &read, const std::vector<MountEntry> &mounts) {
+ShareLinkSummary summarizeShareLink(const ShareLinkRead &read, const std::vector<MountEntry> &mounts, path::Style style) {
     // The table the loader would build from this one read, so the flag
     // follows exactly its rules.
     std::vector<std::string> reasons;
-    const std::shared_ptr<const MountAliases> table = MountAliases::build(mounts, {read}, &reasons);
+    const std::shared_ptr<const MountAliases> table = MountAliases::build(mounts, {read}, style, &reasons);
     ShareLinkSummary out;
     if (!table->links().empty()) {
         const MountAliases::LinkEntry &link = table->links().front();

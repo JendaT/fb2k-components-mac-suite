@@ -1,0 +1,299 @@
+0 lane: free, a scan may start; build: 
+
+# one album
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 menu: [Propose] [Assign to other collection…] [Approve -] [Reject…] [Execute placement… -] [Resume placement -] [Swap to library paths -] [Delete local copy… -] [Refresh intake status]
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 1 root: itk_00000001
+0 bar: Proposing Artist 1 – Album 1…
+0 Debug [intake] menu: Propose: started for 1 root
+0 Debug [intake] run: propose itk_00000001 --json
+0 runs propose | itk_00000001 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 menu: [Propose (1 of 2) -] [Assign to other collection… -] [Approve (1 of 2) -] [Reject… -] [Execute placement… -] [Resume placement -] [Swap to library paths -] [Delete local copy… -] [Refresh intake status]
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Approve
+0 Debug [intake] menu: Approve: not run: the item is disabled
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Refresh intake status
+0 Info [intake] refresh requested
+0 reload, the version too
+0 Debug [intake] menu: Refresh intake status: refresh requested
+0 exit 0
+0 Debug [intake] propose: ok, exit 0, 0.00 s
+0 Info [intake] propose: done for 1 root
+0 bar: Proposed Artist 1 – Album 1 [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+0 loaded
+
+# a part fails
+0 Debug [intake] menu: 9 item(s) for 3 roots in 3 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 3 roots: itk_00000001 itk_00000002 itk_00000003
+0 bar: Proposing 3 albums…
+0 Debug [intake] menu: Propose: started for 3 roots
+0 Debug [intake] run: propose itk_00000001 itk_00000002 itk_00000003 --json
+0 runs propose | itk_00000001 | itk_00000002 | itk_00000003 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 exit 1
+0 Debug [intake] propose: partial, exit 1, 0.00 s, errors: E_BAD_STATUS E_LOCKED E_LOCKED
+0 Debug [intake] tooltip itk_00000001 until its status changes: propose: Not allowed in the current state: no way
+0 Debug [intake] tooltip itk_00000003 until its status changes: propose: Album busy: no way · Album busy: again
+0 ERROR [intake] propose: done for 1 of 3 roots; Not allowed in the current state: no way (/Income/1) (+2 more)
+0 bar: Propose failed: 2 of 3 albums [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 propose: Not allowed in the current state: no way
+    itk_00000003 propose: Album busy: no way · Album busy: again
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 1 root: itk_00000001
+0 bar: Proposing Artist 1 – Album 1…
+0 Debug [intake] menu: Propose: started for 1 root
+0 Debug [intake] run: propose itk_00000001 --json
+0 runs propose | itk_00000001 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000001 propose: Not allowed in the current state: no way
+    itk_00000003 propose: Album busy: no way · Album busy: again
+0 exit 0
+0 Debug [intake] propose: ok, exit 0, 0.00 s
+0 Info [intake] propose: done for 1 root
+0 bar: Proposed Artist 1 – Album 1 [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000003 propose: Album busy: no way · Album busy: again
+0 loaded
+
+# a slow call
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 2 roots: itk_00000002 itk_00000003
+0 bar: Proposing 2 albums…
+0 Debug [intake] menu: Propose: started for 2 roots
+0 Debug [intake] run: propose itk_00000002 itk_00000003 --json
+0 runs propose | itk_00000002 | itk_00000003 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000003 propose: Album busy: no way · Album busy: again
+0 10 s have passed
+0 Debug [intake] propose: no exit within the time budget
+0 ERROR [intake] propose: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits (2 roots)
+0 refresh
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000002 (timeout) propose: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits
+    itk_00000003 (timeout) propose: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Refresh intake status
+0 Info [intake] refresh requested
+0 Info [intake] refresh: cleared 2 timeout tooltips
+0 reload, the version too
+0 Debug [intake] menu: Refresh intake status: refresh requested
+0 lane: another intake command is still running (busy); build: another intake command
+0 loaded
+0 exit 1
+0 Debug [intake] propose: partial, exit 1, 0.00 s, errors: E_BAD_STATUS
+0 Debug [intake] tooltip itk_00000003 until its status changes: propose: Not allowed in the current state: no way
+0 ERROR [intake] propose: done for 1 of 2 roots; Not allowed in the current state: no way (/Income/3)
+0 bar: Propose failed: 1 of 2 albums [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000003 propose: Not allowed in the current state: no way
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 1 root: itk_00000002
+0 bar: Proposing Artist 2 – Album 2…
+0 Debug [intake] menu: Propose: started for 1 root
+0 Debug [intake] run: propose itk_00000002 --json
+0 runs propose | itk_00000002 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000003 propose: Not allowed in the current state: no way
+0 10 s have passed
+0 Debug [intake] propose: no exit within the time budget
+0 ERROR [intake] propose: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits (1 root)
+0 refresh
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000002 (timeout) propose: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits
+    itk_00000003 propose: Not allowed in the current state: no way
+0 exit 0
+0 Debug [intake] propose: ok, exit 0, 0.00 s
+0 Info [intake] propose: done for 1 root
+0 bar: Proposed Artist 2 – Album 2 [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000003 propose: Not allowed in the current state: no way
+0 loaded
+
+# killed
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Approve
+0 Info [intake] approve: starting for 2 roots: itk_00000004 itk_00000005
+0 bar: Approving 2 albums…
+0 Debug [intake] menu: Approve: started for 2 roots
+0 Debug [intake] run: approve itk_00000004 itk_00000005 --json
+0 runs approve | itk_00000004 | itk_00000005 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000003 propose: Not allowed in the current state: no way
+0 10 s have passed
+0 Debug [intake] approve: no exit within the time budget
+0 ERROR [intake] approve: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits (2 roots)
+0 refresh
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000003 propose: Not allowed in the current state: no way
+    itk_00000004 (timeout) approve: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits
+    itk_00000005 (timeout) approve: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits
+0 killed at the 15-minute cap
+0 Debug [intake] approve: timeout, signal 15, 0.00 s, errors: E_CLI_TIMEOUT
+0 Debug [intake] tooltip itk_00000004 until its status changes or Refresh: approve: Intake CLI timed out: still running at the hard cap; terminated
+0 Debug [intake] tooltip itk_00000005 until its status changes or Refresh: approve: Intake CLI timed out: still running at the hard cap; terminated
+0 ERROR [intake] approve failed for 2 roots: Intake CLI timed out: still running at the hard cap; terminated
+0 bar: Approve failed: hit the 15-min limit [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000003 propose: Not allowed in the current state: no way
+    itk_00000004 (timeout) approve: Intake CLI timed out: still running at the hard cap; terminated
+    itk_00000005 (timeout) approve: Intake CLI timed out: still running at the hard cap; terminated
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Refresh intake status
+0 Info [intake] refresh requested
+0 Info [intake] refresh: cleared 2 timeout tooltips
+0 reload, the version too
+0 Debug [intake] menu: Refresh intake status: refresh requested
+0 lane: free, a scan may start; build: 
+    itk_00000003 propose: Not allowed in the current state: no way
+0 loaded
+
+# every album fails
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Approve
+0 Info [intake] approve: starting for 2 roots: itk_00000004 itk_00000005
+0 bar: Approving 2 albums…
+0 Debug [intake] menu: Approve: started for 2 roots
+0 Debug [intake] run: approve itk_00000004 itk_00000005 --json
+0 runs approve | itk_00000004 | itk_00000005 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000003 propose: Not allowed in the current state: no way
+0 exit 2
+0 Debug [intake] approve: failed, exit 2, 0.00 s, errors: E_NO_RULES
+0 Debug [intake] tooltip itk_00000004 until its status changes: approve: Intake rules not configured: no rules
+0 Debug [intake] tooltip itk_00000005 until its status changes: approve: Intake rules not configured: no rules
+0 ERROR [intake] approve failed for 2 roots: Intake rules not configured: no rules
+0 bar: Approve failed: Intake rules not configured: no rules [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000003 propose: Not allowed in the current state: no way
+    itk_00000004 approve: Intake rules not configured: no rules
+    itk_00000005 approve: Intake rules not configured: no rules
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Approve
+0 Info [intake] approve: starting for 2 roots: itk_00000004 itk_00000005
+0 bar: Approving 2 albums…
+0 Debug [intake] menu: Approve: started for 2 roots
+0 Debug [intake] run: approve itk_00000004 itk_00000005 --json
+0 runs approve | itk_00000004 | itk_00000005 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000003 propose: Not allowed in the current state: no way
+    itk_00000004 approve: Intake rules not configured: no rules
+    itk_00000005 approve: Intake rules not configured: no rules
+0 exit 0
+0 Debug [intake] approve: ok, exit 0, 0.00 s
+0 Info [intake] approve: done for 2 roots
+0 bar: Approved 2 albums [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000003 propose: Not allowed in the current state: no way
+0 loaded
+
+# no CLI to start
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 1 root: itk_00000001
+0 bar: Proposing Artist 1 – Album 1…
+0 Debug [intake] menu: Propose: started for 1 root
+0 Debug [intake] run: propose itk_00000001 --json
+0 runs propose | itk_00000001 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000003 propose: Not allowed in the current state: no way
+0 the CLI cannot be started
+0 Debug [intake] propose: no-cli, spawn failed (spawn, errno 2), 0.00 s, errors: E_NO_CLI
+0 Debug [intake] tooltip itk_00000001 until its status changes: propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 ERROR [intake] propose failed for 1 root: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 bar: Propose failed: Intake CLI not available: cannot start the intake CLI (spawn): No such file [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 propose: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+    itk_00000003 propose: Not allowed in the current state: no way
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 1 root: itk_00000001
+0 bar: Proposing Artist 1 – Album 1…
+0 Debug [intake] menu: Propose: started for 1 root
+0 Debug [intake] propose: no environment snapshot was given
+0 Debug [intake] propose: no-cli, not run, 0.00 s, errors: E_NO_CLI
+0 Debug [intake] tooltip itk_00000001 until its status changes: propose: Intake CLI not available: no environment snapshot was given
+0 ERROR [intake] propose failed for 1 root: Intake CLI not available: no environment snapshot was given
+0 bar: Propose failed: Intake CLI not available: no environment snapshot was given [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 propose: Intake CLI not available: no environment snapshot was given
+    itk_00000003 propose: Not allowed in the current state: no way
+0 loaded
+
+# refused
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 1 root: itk_bad
+0 bar: Proposing Artist 8 – Album 8…
+0 Debug [intake] menu: Propose: started for 1 root
+0 Debug [intake] propose: refused: propose: not a sidecar id: itk_bad
+0 bar: Propose failed: not started [cross]
+0 ERROR [intake] propose: not started (propose: not a sidecar id: itk_bad)
+0 Debug [intake] menu: 0 item(s) for 1 root in 1 row(s)
+0 menu:
+0 Debug [intake] menu: 0 item(s) for 1 root in 1 row(s)
+0 NO ITEM Propose
+0 Debug [intake] menu: 0 item(s) for 1 root in 1 row(s)
+0 NO ITEM Refresh
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 ERROR [intake] propose: not run: intake is not running or has no CLI path
+0 Debug [intake] menu: Propose: not run: intake is not running or has no CLI path
+0 ERROR [intake] propose: not run: intake is not running or has no CLI path
+0 Debug [intake] menu: Propose: not run: intake is not running or has no CLI path
+0 lane: intake is not running or has no CLI path, a scan may start; build: 
+    itk_00000001 propose: Intake CLI not available: no environment snapshot was given
+    itk_00000003 propose: Not allowed in the current state: no way
+
+# not an answer
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 1 root: itk_00000001
+0 bar: Proposing Artist 1 – Album 1…
+0 Debug [intake] menu: Propose: started for 1 root
+0 Debug [intake] run: propose itk_00000001 --json
+0 runs propose | itk_00000001 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000001 propose: Intake CLI not available: no environment snapshot was given
+    itk_00000003 propose: Not allowed in the current state: no way
+0 Debug [intake] propose: no-cli, exit 0, 0.00 s, errors: E_NO_CLI
+0 Debug [intake] tooltip itk_00000001 until its status changes: propose: Intake CLI not available: stdout is not one JSON value
+0 ERROR [intake] propose failed for 1 root: Intake CLI not available: stdout is not one JSON value
+0 bar: Propose failed: Intake CLI not available: stdout is not one JSON value [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 propose: Intake CLI not available: stdout is not one JSON value
+    itk_00000003 propose: Not allowed in the current state: no way
+0 loaded
+0 Debug [intake] tooltip itk_00000002 until its status changes: from the tag window
+0 lane: free, a scan may start; build: 
+    itk_00000001 propose: Intake CLI not available: stdout is not one JSON value
+    itk_00000002 from the tag window
+    itk_00000003 propose: Not allowed in the current state: no way
+0 Debug [intake] menu: 1 item(s) for 1 root in 1 row(s)
+0 menu: [Refresh intake status]

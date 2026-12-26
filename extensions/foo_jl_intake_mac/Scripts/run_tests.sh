@@ -15,6 +15,8 @@
 #   // TEST_DEPS: src/Core/PlaylistLayoutModel.mm
 # Extra system frameworks the same way (names only, no ".framework"):
 #   // TEST_FRAMEWORKS: CoreServices
+# Extra compiler flags, where @PROJECT@ stands for the component's folder:
+#   // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdk
 # .mm tests compile as Objective-C++ with Foundation; .cpp tests as plain C++.
 # Both use -std=gnu++20, matching the component build
 # (generate_xcode_project.rb, CLANG_CXX_LANGUAGE_STANDARD).
@@ -115,18 +117,24 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
         esac
         framework_flags+=(-framework "$fw")
     done
+
+    # Per-test compiler flags: "// TEST_CFLAGS: <flag> [<flag>...]".
+    compile_flags=()
+    for flag in $(grep -h '^// TEST_CFLAGS:' "$test_file" | sed 's|^// TEST_CFLAGS:||' || true); do
+        compile_flags+=("${flag//@PROJECT@/$PROJECT_DIR}")
+    done
     set +f
 
     out="$TEST_BUILD_DIR/$name"
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
         core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -DJL_OBJC_PREFIX=foo_jl_intake "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
-            "${sources[@]}" \
+            ${compile_flags[@]+"${compile_flags[@]}"} "${sources[@]}" \
             -framework Foundation ${framework_flags[@]+"${framework_flags[@]}"} \
             -o "$out"
     else
         core_cxx -std=gnu++20 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
-            "${sources[@]}" \
+            ${compile_flags[@]+"${compile_flags[@]}"} "${sources[@]}" \
             ${framework_flags[@]+"${framework_flags[@]}"} \
             -o "$out"
     fi

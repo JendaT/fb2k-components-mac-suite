@@ -7,7 +7,7 @@
 //  PLAN.md B9, 3.8). Pure: the sidecar comes in through SidecarFileAccess,
 //  the mount table as MountEntry rows; Integration stats the result,
 //  converts it with filesystem::g_get_canonical_path and edits the playlist
-//  (IntakeSwap.mm), and the loader builds the library index from it
+//  (fb2k/IntakeSwap), and the loader builds the library index from it
 //  (IntakeLibraryIndex).
 //
 //  The rule (doc 03 v1.2: "Each placed file lands at target_path/<path
@@ -55,6 +55,9 @@
 //  keeps the volume-form rule above; in a mixed playlist the link form
 //  wins.
 //
+//  No function has a default path::Style: with the wrong one a path is not
+//  absolute, and the row is skipped without a word.
+//
 //  Thread-safety: pure functions, except readPlacedRootFiles, which calls
 //  `fs` (any thread; Swap's queue and the loader queue).
 //
@@ -97,8 +100,7 @@ bool parseSidecarFiles(std::string_view json, std::vector<SidecarFile> &files, s
 // `readError` (optional) gets the error of the last failed read (none for a
 // parse or id problem), so the caller can stop on ErrorKind::Unreachable.
 bool readPlacedRootFiles(const IntakeRecord &record, SidecarFileAccess &fs, PlacedRootFiles &out,
-                         std::string &error, jl::Error *readError = nullptr,
-                         path::Style style = path::Style::Posix);
+                         std::string &error, jl::Error *readError, path::Style style);
 
 // --- planning one row ---
 
@@ -134,10 +136,10 @@ struct SwapPlan {
 // The files[] index `itemKey` stands for, or -1. `itemKey` is an IntakePath
 // match key built like IntakeView's (normalized, then the mount aliases of
 // the table root.rootKey was built with).
-std::int64_t matchSidecarFile(const PlacedRootFiles &root, std::string_view itemKey);
+std::int64_t matchSidecarFile(const PlacedRootFiles &root, std::string_view itemKey, path::Style style);
 
 // Steps 1-3 for one row.
-SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey);
+SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey, path::Style style);
 
 // --- I/O helpers (pure) ---
 
@@ -147,7 +149,8 @@ SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey);
 // A path under no smbfs mount (the longest mount point containing it is
 // another type) yields just `path`. Mount points match ignoring ASCII case,
 // at component boundaries.
-std::vector<std::string> aliasMountPaths(const std::vector<MountEntry> &mounts, std::string_view path);
+std::vector<std::string> aliasMountPaths(const std::vector<MountEntry> &mounts, std::string_view path,
+                                         path::Style style);
 
 // `path` in the other Unicode normalization form: NFD when it is NFC, else
 // NFC; "" when both forms are the same bytes (ASCII) or the bytes are not
@@ -156,8 +159,10 @@ std::string otherNormalizationForm(std::string_view path);
 
 // The volume part of a foobar2000 path, the form Swap compares: for
 // "mac-volume://<UUID>/..." the scheme and UUID ("mac-volume://<UUID>/"),
-// for "file://..." just "file://"; "" for anything else.
-std::string canonicalVolumePrefix(std::string_view path);
+// for "file://..." just "file://"; "" for anything else. On Windows, where a
+// share has as many forms as ways to it, "file://" and the drive or share:
+// "file://Z:\", "file://\\nas\music\".
+std::string canonicalVolumePrefix(std::string_view path, path::Style style);
 
 // Both are the same volume form: equal ignoring ASCII case, and not empty.
 bool sameVolumePrefix(std::string_view a, std::string_view b);
@@ -169,18 +174,18 @@ bool sameVolumePrefix(std::string_view a, std::string_view b);
 // here): the longest mount point containing it, ignoring ASCII case, at
 // component boundaries (a later row for the same point wins); "" when none
 // does.
-std::string owningMountPoint(const std::vector<MountEntry> &mounts, std::string_view path);
+std::string owningMountPoint(const std::vector<MountEntry> &mounts, std::string_view path, path::Style style);
 
 // `path` (raw or file://) is `mountPoint` or lies under it, as above; "/"
 // holds every absolute path. False when either is not an absolute path.
-bool pathUnderMountPoint(std::string_view path, std::string_view mountPoint);
+bool pathUnderMountPoint(std::string_view path, std::string_view mountPoint, path::Style style);
 
 // Adds the volume form of `path` (canonicalVolumePrefix) to `forms` once,
 // ASCII case ignored; nothing for a path without one.
-void noteVolumeForm(std::vector<std::string> &forms, std::string_view path);
+void noteVolumeForm(std::vector<std::string> &forms, std::string_view path, path::Style style);
 
 // The volume form of `path` is one of `forms`.
-bool hasVolumeForm(const std::vector<std::string> &forms, std::string_view path);
+bool hasVolumeForm(const std::vector<std::string> &forms, std::string_view path, path::Style style);
 
 // One library file that exists under one mount of the share, as foobar2000
 // sees it (Swap fills these in on the main thread, once per mount).
@@ -200,7 +205,7 @@ struct CanonicalCandidate {
 // the form foobar2000 itself resolves to that mount. Candidates without a
 // volume form never count.
 std::int64_t chooseCanonicalCandidate(const std::vector<CanonicalCandidate> &candidates,
-                                      const std::vector<std::string> &playlistForms);
+                                      const std::vector<std::string> &playlistForms, path::Style style);
 
 // --- share links (B11; see the top of this file) ---
 
@@ -225,7 +230,7 @@ struct PlaylistLinkForms {
 // one ignoring ASCII case: in `otherCase`. Other schemes are never link
 // forms. `buffer` is scratch.
 void noteLinkForm(PlaylistLinkForms &forms, const std::vector<MountAliases::LinkEntry> &links,
-                  std::string_view path, std::string &buffer);
+                  std::string_view path, std::string &buffer, path::Style style);
 
 struct LinkForm {
     std::string path;          // "file://" + rawLink + the candidate's bytes past the target; "" with none
@@ -242,14 +247,14 @@ struct LinkForm {
 // stat'ed). None (index -1) when `linkForms` is empty or no noted link
 // leads to any candidate.
 LinkForm linkFormFor(const std::vector<std::string> &candidates, const std::vector<MountAliases::LinkEntry> &links,
-                     const std::vector<std::string> &linkForms);
+                     const std::vector<std::string> &linkForms, path::Style style);
 
 // `path` (a link form) as an item of the playlist already spells it, the
 // same path by IntakePath key (NFC and NFD alike), so handle_create meets
 // the metadb entry that item uses; else `path` itself.
-std::string linkSpellingFor(const PlaylistLinkForms &forms, const std::string &path);
+std::string linkSpellingFor(const PlaylistLinkForms &forms, const std::string &path, path::Style style);
 
-// What Swap does with one row (planOnQueue), from the paths of its library
+// What Swap does with one row (planSwapWork), from the paths of its library
 // copy (the candidates, in order) and the playlist's link forms (rules 1-4
 // at the top of this file):
 //   - `forms` empty: neither field set; the volume-form rule applies;
@@ -262,7 +267,8 @@ struct LinkDecision {
     std::string path;
 };
 LinkDecision decideLinkForm(const std::vector<std::string> &candidates,
-                            const std::vector<MountAliases::LinkEntry> &links, const PlaylistLinkForms &forms);
+                            const std::vector<MountAliases::LinkEntry> &links, const PlaylistLinkForms &forms,
+                            path::Style style);
 
 // --- the Delete census ---
 

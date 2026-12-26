@@ -1,0 +1,237 @@
+0 lane: free, a scan may start; build: 
+
+# one album, cancelled
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Reject…
+0 Debug [intake] menu: Reject…: asking for confirmation
+0 lane: free, a scan may start; build: the open question
+0 sheet:
+    Reject this album?
+    Artist 1 – Album 1
+
+Reject only changes the intake state. No files are deleted.
+    buttons: [Reject] [Cancel]
+    Reason: *Already in library; Lower quality than library copy; Not wanted; Other…;
+    Reason for rejecting (Reason (optional)): "Already in library" -
+0 focus: the pop-up
+0 Info [intake] auto-scan: scanning income web (new files)
+0 bar: Scanning income web…
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+0 exit 0
+0 Debug [intake] scan: ok, exit 0, 0.00 s
+0 Info [intake] auto-scan: web done in 0.0 s: 0 new roots, 1 kept
+0 bar: Scanned web [check]
+0 refresh
+0 the auto-scan hears: finished
+0 lane: free, a scan may start; build: the open question
+0 loaded
+0 Cancel
+0 Debug [intake] reject: cancelled in the confirmation
+0 lane: free, a scan may start; build: 
+
+# with a preset
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Reject…
+0 Debug [intake] menu: Reject…: asking for confirmation
+0 lane: free, a scan may start; build: the open question
+0 sheet:
+    Reject 2 albums?
+    Artist 1 – Album 1
+Artist 3 – Album 3
+
+Reject only changes the intake state. No files are deleted.
+    buttons: [Reject] [Cancel]
+    Reason: *Already in library; Lower quality than library copy; Not wanted; Other…;
+    Reason for rejecting (Reason (optional)): "Already in library" -
+0 sheet:
+    Reject 2 albums?
+    Artist 1 – Album 1
+Artist 3 – Album 3
+
+Reject only changes the intake state. No files are deleted.
+    buttons: [Reject] [Cancel]
+    Reason: Already in library; Lower quality than library copy; *Not wanted; Other…;
+    Reason for rejecting (Reason (optional)): "Not wanted" -
+0 the button
+0 Info [intake] reject: starting for 2 roots: itk_00000001 itk_00000003 (with a reason)
+0 bar: Rejecting 2 albums…
+0 Debug [intake] reject: started for 2 roots
+0 Debug [intake] run: reject itk_00000001 itk_00000003 --reason Not wanted --json
+0 runs reject | itk_00000001 | itk_00000003 | --reason | Not wanted | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 exit 0
+0 Debug [intake] reject: ok, exit 0, 0.00 s
+0 Info [intake] reject: done for 2 roots
+0 bar: Rejected 2 albums [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+0 loaded
+
+# the last choice comes first
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Reject…
+0 Debug [intake] menu: Reject…: asking for confirmation
+0 lane: free, a scan may start; build: the open question
+0 sheet:
+    Reject this album?
+    Artist 1 – Album 1
+
+Reject only changes the intake state. No files are deleted.
+    buttons: [Reject] [Cancel]
+    Reason: Already in library; Lower quality than library copy; *Not wanted; Other…;
+    Reason for rejecting (Reason (optional)): "Not wanted" -
+0 focus: the field
+0 sheet:
+    Reject this album?
+    Artist 1 – Album 1
+
+Reject only changes the intake state. No files are deleted.
+    buttons: [Reject] [Cancel]
+    Reason: Already in library; Lower quality than library copy; Not wanted; *Other…;
+    Reason for rejecting (Reason (optional)): ""
+0 sheet:
+    Reject this album?
+    Artist 1 – Album 1
+
+Reject only changes the intake state. No files are deleted.
+    buttons: [Reject] [Cancel]
+    Reason: *Already in library; Lower quality than library copy; Not wanted; Other…;
+    Reason for rejecting (Reason (optional)): "Already in library" -
+0 sheet:
+    Reject this album?
+    Artist 1 – Album 1
+
+Reject only changes the intake state. No files are deleted.
+    buttons: [Reject] [Cancel]
+    Reason: Already in library; Lower quality than library copy; Not wanted; *Other…;
+    Reason for rejecting (Reason (optional)): "  a bad "rip" "
+0 the button
+0 Info [intake] reject: starting for 1 root: itk_00000001 (with a reason)
+0 bar: Rejecting Artist 1 – Album 1…
+0 Debug [intake] reject: started for 1 root
+0 Debug [intake] run: reject itk_00000001 --reason a bad "rip" --json
+0 runs reject | itk_00000001 | --reason | a bad "rip" | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 exit 1
+0 Debug [intake] reject: partial, exit 1, 0.00 s, errors: E_BAD_STATUS
+0 Debug [intake] tooltip itk_00000001 until its status changes: reject: Not allowed in the current state: no way
+0 ERROR [intake] reject: done for 0 of 1 root; Not allowed in the current state: no way (/Income/1)
+0 bar: Reject failed: Not allowed in the current state: no way [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 reject: Not allowed in the current state: no way
+0 loaded
+
+# Other, without a text
+0 Debug [intake] menu: 9 item(s) for 12 roots in 12 row(s)
+0 click Reject…
+0 Debug [intake] menu: Reject…: asking for confirmation
+0 lane: free, a scan may start; build: the open question
+    itk_00000001 reject: Not allowed in the current state: no way
+0 sheet:
+    Reject 12 albums?
+    Artist 11 – Album 11
+Artist 12 – Album 12
+Artist 13 – Album 13
+Artist 14 – Album 14
+Artist 15 – Album 15
+Artist 16 – Album 16
+Artist 17 – Album 17
+Artist 18 – Album 18
+Artist 19 – Album 19
+Artist 20 – Album 20
+and 2 more
+
+Reject only changes the intake state. No files are deleted.
+    buttons: [Reject] [Cancel]
+    Reason: Already in library; Lower quality than library copy; Not wanted; *Other…;
+    Reason for rejecting (Reason (optional)): ""
+0 focus: the field
+0 the button
+0 Info [intake] reject: starting for 12 roots: itk_00000011 itk_00000012 itk_00000013 itk_00000014 itk_00000015 itk_00000016 itk_00000017 itk_00000018 itk_00000019 itk_00000020 itk_00000021 itk_00000022
+0 bar: Rejecting 12 albums…
+0 Debug [intake] reject: started for 12 roots
+0 Debug [intake] run: reject itk_00000011 itk_00000012 itk_00000013 itk_00000014 itk_00000015 itk_00000016 itk_00000017 itk_00000018 itk_00000019 itk_00000020 itk_00000021 itk_00000022 --json
+0 runs reject | itk_00000011 | itk_00000012 | itk_00000013 | itk_00000014 | itk_00000015 | itk_00000016 | itk_00000017 | itk_00000018 | itk_00000019 | itk_00000020 | itk_00000021 | itk_00000022 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000001 reject: Not allowed in the current state: no way
+0 exit 0
+0 Debug [intake] reject: ok, exit 0, 0.00 s
+0 Info [intake] reject: done for 12 roots
+0 bar: Rejected 12 albums [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 reject: Not allowed in the current state: no way
+0 loaded
+
+# the lane is taken while it is open
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Reject…
+0 Debug [intake] menu: Reject…: asking for confirmation
+0 lane: free, a scan may start; build: the open question
+    itk_00000001 reject: Not allowed in the current state: no way
+0 the button
+0 ERROR [intake] reject: not run: collection maps are being built
+0 Debug [intake] reject: not run: collection maps are being built
+0 lane: collection maps are being built (busy); build: building collection maps
+    itk_00000001 reject: Not allowed in the current state: no way
+0 lane: free, a scan may start; build: 
+    itk_00000001 reject: Not allowed in the current state: no way
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Reject…
+0 Debug [intake] menu: Reject…: asking for confirmation
+0 lane: free, a scan may start; build: the open question
+    itk_00000001 reject: Not allowed in the current state: no way
+0 sheet:
+    Reject this album?
+    Artist 1 – Album 1
+
+Reject only changes the intake state. No files are deleted.
+    buttons: [Reject] [Cancel]
+    Reason: Already in library; *Lower quality than library copy; Not wanted; Other…;
+    Reason for rejecting (Reason (optional)): "Lower quality than library copy" -
+0 the button
+0 ERROR [intake] reject: not run: intake is not running or has no CLI path
+0 Debug [intake] reject: not run: intake is not running or has no CLI path
+0 lane: intake is not running or has no CLI path, a scan may start; build: 
+    itk_00000001 reject: Not allowed in the current state: no way
+
+# two at once, a scan waits
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Reject…
+0 Debug [intake] menu: Reject…: asking for confirmation
+0 lane: free; build: the open question
+    itk_00000001 reject: Not allowed in the current state: no way
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Reject…
+0 Debug [intake] menu: Reject…: asking for confirmation
+0 auto-scan of web: lane taken
+0 Cancel
+0 Debug [intake] reject: cancelled in the confirmation
+0 the button
+0 Info [intake] reject: starting for 1 root: itk_00000001 (with a reason)
+0 bar: Rejecting Artist 1 – Album 1…
+0 Debug [intake] reject: started for 1 root
+0 Debug [intake] run: reject itk_00000001 --reason Lower quality than library copy --json
+0 runs reject | itk_00000001 | --reason | Lower quality than library copy | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000001 reject: Not allowed in the current state: no way
+0 exit 0
+0 Debug [intake] reject: ok, exit 0, 0.00 s
+0 Info [intake] reject: done for 1 root
+0 bar: Rejected Artist 1 – Album 1 [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+0 loaded
+
+# not even asked
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 ERROR [intake] reject: not run: a tag write is running
+0 Debug [intake] menu: Reject…: not run: a tag write is running
+0 lane: a tag write is running (busy); build: a tag write
+0 ERROR [intake] reject: not run: intake is not running or has no CLI path
+0 Debug [intake] menu: Reject…: not run: intake is not running or has no CLI path
+0 lane: intake is not running or has no CLI path, a scan may start; build: 

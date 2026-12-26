@@ -1,0 +1,226 @@
+0 lane: free, a scan may start; build: 
+
+# nothing to propose
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 menu: [Propose -] [Assign to [Ambient]] [Assign to [Folktronica & Ezo techno]] [Assign to other collection…] [Approve] [Reject…] [Execute placement… -] [Resume placement -] [Swap to library paths -] [Delete local copy… -] [Refresh intake status]
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Assign to [Ambient]
+0 Info [intake] assign: starting for 1 root: itk_00000001 to "[Ambient]"
+0 bar: Assigning Artist 1 – Album 1…
+0 Debug [intake] menu: Assign to [Ambient]: started for 1 root
+0 Debug [intake] run: assign itk_00000001 --collection [Ambient] --by user --json
+0 runs assign | itk_00000001 | --collection | [Ambient] | --by | user | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 10 s have passed
+0 Debug [intake] assign: no exit within the time budget
+0 ERROR [intake] assign: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits (1 root)
+0 refresh
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000001 (timeout) assign: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits
+0 exit 0
+0 Debug [intake] assign: ok, exit 0, 0.00 s
+0 Info [intake] assign: done for 1 root
+0 Debug [intake] assign: no propose for 1 root not resolved before the assign: itk_00000001 (proposed)
+0 bar: Assigned Artist 1 – Album 1 [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+0 loaded
+
+# a propose follows
+0 Debug [intake] menu: 10 item(s) for 1 root in 1 row(s)
+0 click Assign to [Ambient]
+0 Info [intake] assign: starting for 1 root: itk_00000011 to "[Ambient]"
+0 bar: Assigning Artist 11 – Album 11…
+0 Debug [intake] menu: Assign to [Ambient]: started for 1 root
+0 Debug [intake] run: assign itk_00000011 --collection [Ambient] --by user --json
+0 runs assign | itk_00000011 | --collection | [Ambient] | --by | user | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 Debug [intake] menu: 10 item(s) for 1 root in 1 row(s)
+0 menu: [Propose -] [Assign to [Ambient] -] [Assign to other collection… -] [Approve -] [Reject… -] [Execute placement… -] [Resume placement -] [Swap to library paths -] [Delete local copy… -] [Refresh intake status]
+0 exit 0
+0 Debug [intake] assign: ok, exit 0, 0.00 s
+0 Info [intake] assign: done for 1 root
+0 Info [intake] propose: starting after assign for 1 root: itk_00000011
+0 bar: Proposing Artist 11 – Album 11…
+0 Debug [intake] run: propose itk_00000011 --json
+0 runs propose | itk_00000011 | --json > /cache/
+0 10 s have passed
+0 Debug [intake] propose: no exit within the time budget
+0 ERROR [intake] propose: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits (1 root)
+0 refresh
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000011 (timeout) propose: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits
+0 exit 0
+0 Debug [intake] propose: ok, exit 0, 0.00 s
+0 Info [intake] propose: done for 1 root
+0 bar: Assigned and proposed Artist 11 – Album 11 [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+0 loaded
+
+# the propose fails
+0 Debug [intake] menu: 10 item(s) for 1 root in 1 row(s)
+0 click Assign to [Ambient]
+0 Info [intake] assign: starting for 1 root: itk_00000012 to "[Ambient]"
+0 bar: Assigning Artist 12 – Album 12…
+0 Debug [intake] menu: Assign to [Ambient]: started for 1 root
+0 Debug [intake] run: assign itk_00000012 --collection [Ambient] --by user --json
+0 runs assign | itk_00000012 | --collection | [Ambient] | --by | user | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 exit 0
+0 Debug [intake] assign: ok, exit 0, 0.00 s
+0 Info [intake] assign: done for 1 root
+0 Info [intake] propose: starting after assign for 1 root: itk_00000012
+0 bar: Proposing Artist 12 – Album 12…
+0 Debug [intake] run: propose itk_00000012 --json
+0 runs propose | itk_00000012 | --json > /cache/
+0 exit 1
+0 Debug [intake] propose: partial, exit 1, 0.00 s, errors: E_BAD_STATUS
+0 Debug [intake] tooltip itk_00000012 until its status changes: propose: Not allowed in the current state: no way
+0 ERROR [intake] propose: done for 0 of 1 root; Not allowed in the current state: no way (/Income/12)
+0 bar: Propose failed: Not allowed in the current state: no way [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000012 propose: Not allowed in the current state: no way
+0 loaded
+
+# the assign fails
+0 Debug [intake] menu: 10 item(s) for 1 root in 1 row(s)
+0 click Assign to [Ambient]
+0 Info [intake] assign: starting for 1 root: itk_00000013 to "[Ambient]"
+0 bar: Assigning Artist 13 – Album 13…
+0 Debug [intake] menu: Assign to [Ambient]: started for 1 root
+0 Debug [intake] run: assign itk_00000013 --collection [Ambient] --by user --json
+0 runs assign | itk_00000013 | --collection | [Ambient] | --by | user | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000012 propose: Not allowed in the current state: no way
+0 exit 2
+0 Debug [intake] assign: failed, exit 2, 0.00 s, errors: E_BAD_STATUS
+0 Debug [intake] tooltip itk_00000013 until its status changes: assign: Not allowed in the current state: no way
+0 ERROR [intake] assign failed for 1 root: Not allowed in the current state: no way (/Income/13)
+0 bar: Assign failed: Not allowed in the current state: no way [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000012 propose: Not allowed in the current state: no way
+    itk_00000013 assign: Not allowed in the current state: no way
+0 loaded
+
+# the propose can't start
+0 Debug [intake] menu: 10 item(s) for 1 root in 1 row(s)
+0 click Assign to [Ambient]
+0 Info [intake] assign: starting for 1 root: itk_00000014 to "[Ambient]"
+0 bar: Assigning Artist 14 – Album 14…
+0 Debug [intake] menu: Assign to [Ambient]: started for 1 root
+0 Debug [intake] run: assign itk_00000014 --collection [Ambient] --by user --json
+0 runs assign | itk_00000014 | --collection | [Ambient] | --by | user | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000012 propose: Not allowed in the current state: no way
+    itk_00000013 assign: Not allowed in the current state: no way
+0 exit 0
+0 Debug [intake] assign: ok, exit 0, 0.00 s
+0 Info [intake] assign: done for 1 root
+0 ERROR [intake] propose: not run after assign: intake is not running or has no CLI path
+0 bar: Assign failed: propose not started [cross]
+0 refresh
+0 lane: intake is not running or has no CLI path, a scan may start; build: 
+    itk_00000012 propose: Not allowed in the current state: no way
+    itk_00000013 assign: Not allowed in the current state: no way
+0 loaded
+0 lane: free, a scan may start; build: 
+    itk_00000012 propose: Not allowed in the current state: no way
+    itk_00000013 assign: Not allowed in the current state: no way
+0 Debug [intake] menu: 10 item(s) for 1 root in 1 row(s)
+0 click Assign to [Ambient]
+0 Info [intake] assign: starting for 1 root: itk_00000014 to "[Ambient]"
+0 bar: Assigning Artist 14 – Album 14…
+0 Debug [intake] menu: Assign to [Ambient]: started for 1 root
+0 Debug [intake] run: assign itk_00000014 --collection [Ambient] --by user --json
+0 runs assign | itk_00000014 | --collection | [Ambient] | --by | user | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000012 propose: Not allowed in the current state: no way
+    itk_00000013 assign: Not allowed in the current state: no way
+0 exit 0
+0 Debug [intake] assign: ok, exit 0, 0.00 s
+0 Info [intake] assign: done for 1 root
+0 Info [intake] propose: starting after assign for 1 root: itk_00000014
+0 bar: Proposing Artist 14 – Album 14…
+0 Debug [intake] propose: no environment snapshot was given
+0 Debug [intake] propose: no-cli, not run, 0.00 s, errors: E_NO_CLI
+0 Debug [intake] tooltip itk_00000014 until its status changes: propose: Intake CLI not available: no environment snapshot was given
+0 ERROR [intake] propose failed for 1 root: Intake CLI not available: no environment snapshot was given
+0 bar: Propose failed: Intake CLI not available: no environment snapshot was given [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000012 propose: Not allowed in the current state: no way
+    itk_00000013 assign: Not allowed in the current state: no way
+    itk_00000014 propose: Intake CLI not available: no environment snapshot was given
+0 loaded
+
+# no answer in time, then killed
+0 Debug [intake] menu: 10 item(s) for 1 root in 1 row(s)
+0 click Assign to [Ambient]
+0 Info [intake] assign: starting for 1 root: itk_00000015 to "[Ambient]"
+0 bar: Assigning Artist 15 – Album 15…
+0 Debug [intake] menu: Assign to [Ambient]: started for 1 root
+0 Debug [intake] run: assign itk_00000015 --collection [Ambient] --by user --json
+0 runs assign | itk_00000015 | --collection | [Ambient] | --by | user | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000012 propose: Not allowed in the current state: no way
+    itk_00000013 assign: Not allowed in the current state: no way
+    itk_00000014 propose: Intake CLI not available: no environment snapshot was given
+0 10 s have passed
+0 Debug [intake] assign: no exit within the time budget
+0 ERROR [intake] assign: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits (1 root)
+0 refresh
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000012 propose: Not allowed in the current state: no way
+    itk_00000013 assign: Not allowed in the current state: no way
+    itk_00000014 propose: Intake CLI not available: no environment snapshot was given
+    itk_00000015 (timeout) assign: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits
+0 killed at the 15-minute cap
+0 Debug [intake] assign: timeout, signal 15, 0.00 s, errors: E_CLI_TIMEOUT
+0 Debug [intake] tooltip itk_00000015 until its status changes or Refresh: assign: Intake CLI timed out: still running at the hard cap; terminated
+0 ERROR [intake] assign failed for 1 root: Intake CLI timed out: still running at the hard cap; terminated
+0 bar: Assign failed: hit the 15-min limit [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000012 propose: Not allowed in the current state: no way
+    itk_00000013 assign: Not allowed in the current state: no way
+    itk_00000014 propose: Intake CLI not available: no environment snapshot was given
+    itk_00000015 (timeout) assign: Intake CLI timed out: still running at the hard cap; terminated
+0 loaded
+0 Debug [intake] menu: 10 item(s) for 1 root in 1 row(s)
+0 click Assign to [Ambient]
+0 Info [intake] assign: starting for 1 root: itk_00000015 to "[Ambient]"
+0 bar: Assigning Artist 15 – Album 15…
+0 Debug [intake] menu: Assign to [Ambient]: started for 1 root
+0 Debug [intake] run: assign itk_00000015 --collection [Ambient] --by user --json
+0 runs assign | itk_00000015 | --collection | [Ambient] | --by | user | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000012 propose: Not allowed in the current state: no way
+    itk_00000013 assign: Not allowed in the current state: no way
+    itk_00000014 propose: Intake CLI not available: no environment snapshot was given
+    itk_00000015 (timeout) assign: Intake CLI timed out: still running at the hard cap; terminated
+0 exit 0
+0 Debug [intake] assign: ok, exit 0, 0.00 s
+0 Info [intake] assign: done for 1 root
+0 Info [intake] propose: starting after assign for 1 root: itk_00000015
+0 bar: Proposing Artist 15 – Album 15…
+0 Debug [intake] run: propose itk_00000015 --json
+0 runs propose | itk_00000015 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000012 propose: Not allowed in the current state: no way
+    itk_00000013 assign: Not allowed in the current state: no way
+    itk_00000014 propose: Intake CLI not available: no environment snapshot was given
+0 killed at the 15-minute cap
+0 Debug [intake] propose: timeout, signal 15, 0.00 s, errors: E_CLI_TIMEOUT
+0 Debug [intake] tooltip itk_00000015 until its status changes or Refresh: propose: Intake CLI timed out: still running at the hard cap; terminated
+0 ERROR [intake] propose failed for 1 root: Intake CLI timed out: still running at the hard cap; terminated
+0 bar: Propose failed: hit the 15-min limit [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000012 propose: Not allowed in the current state: no way
+    itk_00000013 assign: Not allowed in the current state: no way
+    itk_00000014 propose: Intake CLI not available: no environment snapshot was given
+    itk_00000015 (timeout) propose: Intake CLI timed out: still running at the hard cap; terminated
+0 loaded

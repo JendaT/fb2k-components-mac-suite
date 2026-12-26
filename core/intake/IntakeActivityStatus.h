@@ -5,7 +5,7 @@
 //  The status bar's fields (PLAN-B14 section 2, "Provider"): the activity
 //  model's line and items (IntakeActivity) as the values of the suite's
 //  jl_status_line and jl_status_item (shared/jl_status_api.h), which the
-//  status provider (Integration/IntakeStatusProvider.mm) copies field by
+//  status provider (fb2k/IntakeStatusProvider) copies field by
 //  field. Pure, no SDK: that header includes the SDK, so the values here
 //  are plain mirrors of its enums, and the provider static_asserts them
 //  against it (StatusFieldState against jl_status_state; IntakeIcon mirrors

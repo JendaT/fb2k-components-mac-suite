@@ -122,7 +122,7 @@ static void testKeys() {
     std::vector<MountEntry> mounts = {{"/", "/dev/disk1", "apfs", true},
                                       {"/Volumes/music", "//user@lan-host/music", "smbfs", false},
                                       {"/Volumes/music-1", "//user@vpn-host/music", "smbfs", false}};
-    auto aliases = MountAliases::build(mounts);
+    auto aliases = MountAliases::build(mounts, kPosix);
     std::vector<PlacedRootFiles> share = {
         placed("itk_00000012", "/income/a", "/Volumes/music/hq/A/Album", {{"01.wav", false}}),
     };

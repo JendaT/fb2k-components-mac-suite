@@ -13,7 +13,6 @@
 #include <unistd.h>
 
 #include "Bridge.h"
-#include "Services.h"
 
 namespace intake JL_HIDDEN {
 
@@ -150,31 +149,6 @@ public:
 RunFileAccess &posixRunFileAccess() {
     static PosixRunFileAccess access;
     return access;
-}
-
-std::string uniqueRunStem(const std::string &dir, std::chrono::system_clock::time_point now, const char *prefix) {
-    return uniqueRunStem(posixRunFileAccess(), dir, std::chrono::floor<std::chrono::microseconds>(now),
-                         *jl::makeCalendar(), prefix);
-}
-
-bool writeRunFile(const std::string &dir, const std::string &stem, const RunFile &file, std::string &error) {
-    return writeRunFile(posixRunFileAccess(), dir, stem, file, error);
-}
-
-bool readRunOutput(const std::string &dir, const std::string &name, std::string &text, std::string &error) {
-    return readRunOutput(posixRunFileAccess(), dir, name, text, error);
-}
-
-size_t deleteRunFiles(const std::string &dir, const std::string &stem) {
-    return deleteRunFiles(posixRunFileAccess(), dir, stem);
-}
-
-LeftoverScan scanLeftoverRuns(const std::string &dir, const LivenessCheck &live, const OutputWriterLookup &writer) {
-    return scanLeftoverRuns(posixRunFileAccess(), dir, live, writer);
-}
-
-RunFileStore runFilesOnDisk() {
-    return runFileStore(posixRunFileAccess());
 }
 
 } // namespace intake

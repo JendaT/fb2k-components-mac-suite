@@ -1,0 +1,19 @@
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 1 root: itk_00000001
+0 bar: Proposing Artist 1 – Album 1…
+0 Debug [intake] menu: Propose: started for 1 root
+0 Debug [intake] run: propose itk_00000001 --json
+0 runs propose | itk_00000001 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 quit
+0 bar: -
+0 lane: intake is not running (busy); build: the check for an execute run left by an earlier session
+0 menu:
+0 10 s have passed
+0 Debug [intake] propose: no exit within the time budget
+0 exit 1
+0 setup lane: 0 Intake is quitting
+0 tag lane: 0
+0 auto-scan of web: lane taken

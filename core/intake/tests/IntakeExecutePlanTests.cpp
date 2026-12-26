@@ -315,6 +315,16 @@ static void testSheetRows() {
     withPath.rootPath = "/income/dump/Some Folder/";
     CHECK(executeSheetRow(neither, withPath) == "Some Folder" + kArrow + "/lib/A (2 files)",
           "neither: the folder name, from the row's root_path when the menu had none");
+    withPath.rootPath = "C:\\income\\Some Folder";
+    ExecutePlan plan;
+    plan.placeable = {neither};
+    plan.rows = {withPath};
+    plan.excluded = {root("itk_00000011", "", "", "\\\\nas\\music\\Other")};
+    plan.excludedWhy = {"why"};
+    CHECK(executeSheetText(plan, 10, kWindows).starts_with("Some Folder" + kArrow + "/lib/A (2 files)\n\nExcluded:\nOther: why\n"),
+          "folders on Windows, in the sheet");
+    CHECK(executeSheetSummary(plan, 10, kWindows).ends_with(": Some Folder" + kArrow + "/lib/A (2 files) | excluded: Other: why"),
+          "and in the log");
 }
 
 static void testSheetText() {

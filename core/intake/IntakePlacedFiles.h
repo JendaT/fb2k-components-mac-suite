@@ -42,7 +42,6 @@ struct PlacedRootFiles {
 
 // The library path of files[index] (rule 3), skipping nothing: used by
 // planSwap and the library index. False for a root without a target path.
-bool libraryPathFor(const PlacedRootFiles &root, size_t index, std::string &out,
-                    path::Style style = path::Style::Posix);
+bool libraryPathFor(const PlacedRootFiles &root, size_t index, std::string &out, path::Style style);
 
 JL_COMPONENT_END

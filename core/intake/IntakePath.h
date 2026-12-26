@@ -133,6 +133,10 @@ bool isKeyUnder(std::string_view key, std::string_view base, bool foldCase);
 // `name`, which may hold '/', in the folder `directory`: a path for the disk.
 std::string pathInFolder(std::string_view directory, std::string_view name, path::Style style);
 
+// The name a path is shown by, spelled as in `path`: its last component, "C:"
+// for "C:\", "" for "/" and "".
+std::string lastComponent(const std::string &path, path::Style style);
+
 // "Ok", "Empty", "Relative" or "UnhandledScheme", for log lines.
 const char *pathStatusName(PathStatus status);
 

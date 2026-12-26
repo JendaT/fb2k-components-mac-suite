@@ -1,0 +1,213 @@
+0 lane: free, a scan may start; build: 
+
+# the question
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Debug [intake] menu: Execute placement…: not run: the item is disabled
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+0 sheet:
+    Place this album in the library?
+    Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+
+The placement runs in the background and keeps running if foobar2000 quits.
+    buttons: [Execute] [Cancel]
+    [ ] Swap playlist rows to the library copies when done
+    [ ] Then delete the local copies -
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute: the execute sheet is already open or its dry run is running; this request is ignored
+0 Debug [intake] menu: Execute placement…: ignored: the execute sheet is already open or its dry run is running
+0 sheet:
+    Place this album in the library?
+    Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+
+The placement runs in the background and keeps running if foobar2000 quits.
+    buttons: [Execute] [Cancel]
+    [x] Swap playlist rows to the library copies when done
+    [x] Then delete the local copies
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap and delete)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+0 run files: /cache/execute-20241004-000000-000.run
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 menu: [Propose (execute running) -] [Assign to other collection (execute running)… -] [Approve (execute running) -] [Reject (execute running)… -] [Execute placement (execute running)… -] [Resume placement (execute running) -] [Swap to library paths -] [Delete local copy (execute running)… -] [Refresh intake status]
+
+# the run ends while many albums wait to be proposed
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+0 Debug [intake] menu: 9 item(s) for 6 roots in 6 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 6 roots, in chunks of 4: itk_00000011 itk_00000012 itk_00000013 itk_00000014 itk_00000015 itk_00000016
+0 bar: Proposing 6 albums…
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 6 roots, in chunks of 4
+0 loaded
+0 Debug [intake] delete: income-row census over 1 playlist(s): 3 income entries in 1, 0 unchecked
+0 Info [intake] execute: after run execute-20241004-000000-000: swap for 1 root (3 playlist row(s) in 1 playlist(s)), then delete
+0 swap of 3
+0 Info [intake] propose: waiting for the lane (the swap and delete after an execute run) before the next chunk
+2000 the swap ends
+2000 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+2000 Debug [intake] delete-local: "Then delete the local copies" in the Execute sheet confirms gc for 1 root of run execute-20241004-000000-000
+2000 Info [intake] gc: starting for 1 root: itk_00000001
+2000 bar: Deleting local copies of Artist 1 – Album 1… (+1 more)
+2000 mute /Income/1
+2000 Debug [intake] run: gc itk_00000001 --json
+2000 runs gc | itk_00000001 | --json > /cache/
+2000 lane: another intake command is still running (busy); build: another intake command
+2000 run files:
+2000 exit 0
+2000 unmute 1
+2000 Debug [intake] gc: ok, exit 0, 0.00 s
+2000 Info [intake] gc: done for 1 root
+2000 bar: Proposing 6 albums…
+2000 refresh
+2000 lane: free, a scan may start; build: the propose in chunks
+4000 refresh, and tell
+4000 loaded
+4000 Info [intake] propose: chunk 1 of 2 starting for 4 roots: itk_00000011 itk_00000012 itk_00000013 itk_00000014
+4000 bar: Proposing 6 albums… 0/6
+4000 Debug [intake] run: propose itk_00000011 itk_00000012 itk_00000013 itk_00000014 --json
+4000 runs propose | itk_00000011 | itk_00000012 | itk_00000013 | itk_00000014 | --json > /cache/
+4000 lane: another intake command is still running (busy); build: another intake command
+4000 exit 0
+4000 Debug [intake] propose: ok, exit 0, 0.00 s
+4000 Info [intake] propose: done for 4 roots (chunk 1 of 2)
+4000 bar: Proposing 4/6 4/6
+4000 refresh, and tell
+4000 lane: free, a scan may start; build: the propose in chunks
+4000 loaded
+4000 Info [intake] propose: chunk 2 of 2 starting for 2 roots: itk_00000015 itk_00000016
+4000 bar: Proposing 4/6: Artist 15 – Album 15 4/6
+4000 Debug [intake] run: propose itk_00000015 itk_00000016 --json
+4000 runs propose | itk_00000015 | itk_00000016 | --json > /cache/
+4000 lane: another intake command is still running (busy); build: another intake command
+4000 exit 0
+4000 Debug [intake] propose: ok, exit 0, 0.00 s
+4000 Info [intake] propose: done for 2 roots (chunk 2 of 2)
+4000 bar: Proposing 6/6 6/6
+4000 Info [intake] propose: done for 6 roots in 2 chunks
+4000 bar: Proposing 6 albums…
+4000 bar: Proposed 6 albums [check]
+4000 refresh
+4000 lane: free, a scan may start; build: 
+4000 loaded
+
+# the delete finds the lane taken
+4000 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+4000 click Execute placement…
+4000 Info [intake] execute dry run: starting for 1 root: itk_00000001
+4000 bar: Checking placement of Artist 1 – Album 1…
+4000 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+4000 Debug [intake] run: execute itk_00000001 --dry-run --json
+4000 runs execute | itk_00000001 | --dry-run | --json > /cache/
+4000 lane: another intake command is still running (busy); build: a dry run
+4000 exit 0
+4000 Debug [intake] execute: ok, exit 0, 0.00 s
+4000 bar: Checked placement of Artist 1 – Album 1 [check]
+4000 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+4000 lane: free, a scan may start; build: the open question
+4000 the button Execute
+4000 bar: Placing Artist 1 – Album 1… 0/1
+4000 Info [intake] execute: starting for 1 root: itk_00000001 (then swap and delete)
+4000 Debug [intake] run: execute itk_00000001 --json
+4000 runs execute | itk_00000001 | --json > /cache/execute-20241004-000004-000.json
+4000 lane: another intake command is still running (execute) (busy); build: execute running
+4000 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000004-000.run)
+4000 exit 0
+4000 Debug [intake] execute: ok, exit 0, 0.00 s
+4000 Info [intake] execute: done for 1 root
+4000 refresh, and tell
+4000 bar: Placed Artist 1 – Album 1 [check]
+4000 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000004-000
+4000 lane: free; build: the swap and delete after an execute run
+4000 loaded
+4000 Debug [intake] delete: income-row census over 1 playlist(s): 1 income entries in 1, 0 unchecked
+4000 Info [intake] execute: after run execute-20241004-000004-000: swap for 1 root (1 playlist row(s) in 1 playlist(s)), then delete
+4000 swap of 1
+4000 the swap ends
+4000 Info [intake] delete-local: itk_00000001: local copy kept after run execute-20241004-000004-000: another intake command is still running
+4000 refresh
+4000 lane: another intake command is still running (busy); build: another intake command
+    itk_00000001 delete-local: local copy kept: another intake command is still running
+4000 loaded
+4000 lane: free, a scan may start; build: 
+    itk_00000001 delete-local: local copy kept: another intake command is still running
+
+# the reload after it fails
+4000 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+4000 click Execute placement…
+4000 Info [intake] execute dry run: starting for 1 root: itk_00000001
+4000 bar: Checking placement of Artist 1 – Album 1…
+4000 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+4000 Debug [intake] run: execute itk_00000001 --dry-run --json
+4000 runs execute | itk_00000001 | --dry-run | --json > /cache/
+4000 lane: another intake command is still running (busy); build: a dry run
+    itk_00000001 delete-local: local copy kept: another intake command is still running
+4000 exit 0
+4000 Debug [intake] execute: ok, exit 0, 0.00 s
+4000 bar: Checked placement of Artist 1 – Album 1 [check]
+4000 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+4000 lane: free, a scan may start; build: the open question
+    itk_00000001 delete-local: local copy kept: another intake command is still running
+4000 the button Execute
+4000 bar: Placing Artist 1 – Album 1… 0/1
+4000 Info [intake] execute: starting for 1 root: itk_00000001 (then swap)
+4000 Debug [intake] run: execute itk_00000001 --json
+4000 runs execute | itk_00000001 | --json > /cache/execute-20241004-000004-000.json
+4000 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000001 delete-local: local copy kept: another intake command is still running
+4000 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000004-000.run)
+4000 exit 0
+4000 Debug [intake] execute: ok, exit 0, 0.00 s
+4000 Info [intake] execute: done for 1 root
+4000 refresh, and tell
+4000 bar: Placed Artist 1 – Album 1 [check]
+4000 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000004-000
+4000 lane: free; build: the swap and delete after an execute run
+4000 not loaded
+4000 Info [intake] execute: no swap or delete after run execute-20241004-000004-000: the reload after it did not succeed (stale: no answer)
+4000 lane: free, a scan may start; build: 
+
+# resume
+4000 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+4000 click Resume placement
+4000 bar: Resuming placement of Artist 3 – Album 3… 0/1
+4000 Info [intake] resume: starting for 1 root: itk_00000003
+4000 Debug [intake] menu: Resume placement: starting for 1 root
+4000 Debug [intake] run: execute itk_00000003 --resume --json
+4000 runs execute | itk_00000003 | --resume | --json > /cache/execute-20241004-000004-000.json
+4000 lane: another intake command is still running (execute) (busy); build: execute running
+4000 Info [intake] resume: started for 1 root: itk_00000003 (pid 4321, run file execute-20241004-000004-000.run)
+4000 exit 1
+4000 Debug [intake] resume: partial, exit 1, 0.00 s, errors: E_IO
+4000 Debug [intake] tooltip itk_00000003 until its status changes: resume: File error: no way
+4000 ERROR [intake] resume: done for 0 of 1 root; File error: no way (/Income/3)
+4000 refresh
+4000 bar: Resume failed: File error: no way [cross]
+4000 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000004-000
+4000 lane: free, a scan may start; build: 
+    itk_00000003 resume: File error: no way
+4000 loaded
+4000 the others: tags begin in /cache;setup begins in /cache;

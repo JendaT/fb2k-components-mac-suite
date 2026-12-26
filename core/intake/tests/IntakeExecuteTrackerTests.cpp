@@ -11,6 +11,7 @@
 
 #include "intake/IntakeExecuteTracker.h"
 #include "common/tests/Fakes.h"
+#include "intake/tests/RunFilesFake.h"
 #include "intake/tests/Suite.h"
 
 #include <map>
@@ -24,53 +25,6 @@ namespace {
 std::vector<std::string> v(std::initializer_list<std::string> items) {
     return std::vector<std::string>(items);
 }
-
-// One folder with files, and with others that are no files (folders, links).
-struct FakeFiles final : RunFileAccess {
-    explicit FakeFiles(std::string prefix = "/cache/") : folder(std::move(prefix)) {}
-
-    std::string folder;
-    std::map<std::string, std::string> files;
-    std::set<std::string> others;
-    std::string listError, writeError;
-    std::vector<std::string> asked;  // isFile and remove
-
-    void put(const std::string &name, const std::string &text) { files[folder + name] = text; }
-    bool has(const std::string &name) const { return files.count(folder + name) != 0; }
-
-    bool list(const std::string &, std::vector<std::string> &names, std::string &error) override {
-        error = listError;
-        if (!error.empty()) return false;
-        // Last name first: the order of a folder says nothing.
-        for (auto it = files.rbegin(); it != files.rend(); ++it) names.push_back(it->first.substr(folder.size()));
-        for (const std::string &path : others) names.push_back(path.substr(folder.size()));
-        return true;
-    }
-    bool exists(const std::string &path) override { return files.count(path) != 0 || others.count(path) != 0; }
-    bool isFile(const std::string &path) override {
-        asked.push_back(path);
-        return files.count(path) != 0;
-    }
-    bool read(const std::string &path, size_t cap, std::string &text, std::string &error) override {
-        text.clear();
-        const auto it = files.find(path);
-        if (it == files.end()) error = "cannot open";
-        else if (it->second.size() > cap) error = "larger than " + std::to_string(cap) + " bytes";
-        else text = it->second;
-        return it != files.end() && it->second.size() <= cap;
-    }
-    bool replace(const std::string &dir, const std::string &path, const std::string &temp, const std::string &text,
-                 std::string &error) override {
-        asked = {dir, path, temp};
-        error = writeError;
-        if (error.empty()) files[path] = text;
-        return error.empty();
-    }
-    bool remove(const std::string &path) override {
-        asked.push_back(path);
-        return files.erase(path) != 0;
-    }
-};
 
 RunFile sampleRun(std::int64_t pid, ProcessStartTime start, const std::string &stem) {
     RunFile f;
@@ -93,7 +47,7 @@ bool only4242(std::int64_t pid, const ProcessStartTime &) {
 
 TEST(uniqueStems) {
     g_context = "unique-stems";
-    FakeFiles files;
+    RunFilesFake files;
     const jl::WallTime now{std::chrono::milliseconds(1767323045006LL)};
     const jl::FixedCalendar utc;
     const auto stem = [&] { return uniqueRunStem(files, "/cache", now, utc, kRunFilePrefix, kPosix); };
@@ -115,7 +69,7 @@ TEST(uniqueStems) {
 
 TEST(filesOnDisk) {
     g_context = "files-on-disk";
-    FakeFiles files;
+    RunFilesFake files;
     const RunFile run = sampleRun(4242, ProcessStartTime{1794791491, 5}, "execute-a");
     std::string error, text;
     CHECK(writeRunFile(files, "/cache", "execute-a", run, error, kPosix), "written");
@@ -154,7 +108,7 @@ TEST(windowsFolder) {
     g_context = "windows-folder";
     const RunFile run = sampleRun(4242, ProcessStartTime{1794791491, 5}, "execute-a");
     for (const char *dir : {"C:\\Cache", "C:\\Cache\\"}) {
-        FakeFiles files("C:\\Cache\\");
+        RunFilesFake files("C:\\Cache\\");
         std::string error;
         CHECK(writeRunFile(files, dir, "execute-a", run, error, kWindows) && files.has("execute-a.run"), dir);
         files.put("execute-a.json", "");
@@ -184,7 +138,7 @@ TEST(windowsFolder) {
 TEST(runFileFollowUps) {
     g_context = "run-file-follow-ups";
     ProcessStartTime start{1794791491, 628172};
-    FakeFiles files;
+    RunFilesFake files;
     const std::string dir = "/cache";
     RunFile live = sampleRun(4242, start, "execute-fl");
     live.followUps = RunFollowUps{true, true, false};
@@ -215,7 +169,7 @@ TEST(provisional) {
     p.output = runOutputName("execute-p");
 
     // The scan, with a stand-in for the writer lookup.
-    FakeFiles files;
+    RunFilesFake files;
     const std::string dir = "/cache";
     auto provisionalFor = [&p](const std::string &stem) {
         RunFile f = p;
@@ -256,7 +210,7 @@ TEST(provisional) {
 
 TEST(scanTexts) {
     g_context = "scan-texts";
-    FakeFiles files;
+    RunFilesFake files;
     const std::string dir = "/cache";
     const ProcessStartTime start{1794791491, 1};
     LivenessCheck dead = [](std::int64_t, const ProcessStartTime &) { return false; };
@@ -302,7 +256,7 @@ TEST(scanTexts) {
     files.files.erase("/cache/execute-h.run");
     files.files.erase("/cache/execute-h.json");
 
-    FakeFiles closed;
+    RunFilesFake closed;
     closed.listError = "Not a directory";
     CHECK(scanLeftoverRuns(closed, dir, dead, nullptr, kPosix).error == "cannot list /cache: Not a directory",
           "a folder that can't be listed is an error");
@@ -327,7 +281,7 @@ TEST(scanTagWrites) {
     f.ids = {"itk_00000012"};
     // The scan handles both stems; a tag run is adopted or finished as an
     // execute run is, and keeps its fields.
-    FakeFiles files;
+    RunFilesFake files;
     const std::string scanDir = "/cache";
     RunFile liveTag = f;
     liveTag.output = runOutputName("tagwrite-live");

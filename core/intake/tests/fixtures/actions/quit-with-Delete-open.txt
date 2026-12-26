@@ -1,0 +1,34 @@
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy…
+0 Info [intake] gc dry run: starting for 1 root: itk_00000001
+0 bar: Checking what Delete removes for Artist 1 – Album 1…
+0 read the sidecars of 1
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root, with a gc dry run
+0 Debug [intake] run: gc itk_00000001 --dry-run --json
+0 runs gc | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 10 s have passed
+0 Debug [intake] gc: no exit within the time budget
+0 Info [intake] gc dry run: no answer within 10 s; the lane is free again, and its list is shown if it comes while the confirmation is open
+0 lane: free; build: the open question
+10000 bar: Checked what Delete removes for Artist 1 – Album 1 [check]
+10000 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+10000 Debug [intake] delete-local: confirmation: 2 path(s): /Income/1/a.flac | /Income/1/b.flac; from the records: gc's list is late; Swap, then delete not offered (no income row)
+10000 quit
+10000 bar: -
+10000 lane: intake is not running; build: the check for an execute run left by an earlier session
+10000 exit 0
+10000 sheet:
+    Delete the local copy of this album?
+    /Income/1/a.flac
+/Income/1/b.flac
+
+Intake's exact list did not come within 10 s; this list comes from the album's record.
+
+The other files in these folders that were copied to the library (covers, cues, logs) are deleted too.
+
+The library copies stay. gc checks them against the journal before it deletes anything.
+    buttons: [Delete] [Cancel]
+10000 the button Delete
+10000 the others: tags begin in /cache;setup begins in /cache;tags end;setup ends;swap ends;

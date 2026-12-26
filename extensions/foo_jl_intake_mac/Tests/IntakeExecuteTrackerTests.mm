@@ -19,7 +19,7 @@
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeRunFiles.h"
+#include "RunFilesOnDisk.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 

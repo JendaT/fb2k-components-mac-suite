@@ -454,7 +454,7 @@ struct SinkCollector {
         return [this](const std::vector<AutoScanEvent> &events) {
             SinkCall call;
             for (const AutoScanEvent &e : events) call.events.push_back({std::string(e.path), e.flags, e.id});
-            call.hitIncomes = autoScanHits(events, incomes, {}).incomes;
+            call.hitIncomes = autoScanHits(events, incomes, {}, jl::path::kNative).incomes;
             std::lock_guard<std::mutex> lock(m);
             calls.push_back(std::move(call));
         };
@@ -496,7 +496,7 @@ static void testAutoScanSink() {
     const std::vector<MountEntry> mounts = {MountEntry{"/", "/dev/disk-fixture", "apfs", true}};
     WatchSet ws = WatchSet::build(watchCandidates({}, {income}, {}), mounts, &posixLinkReader);
     SinkCollector sc;
-    sc.incomes = autoScanIncomes({IncomeFolder{"local", income, true}}, ws);
+    sc.incomes = autoScanIncomes({IncomeFolder{"local", income, true}}, ws, jl::path::kNative);
     CHECK(sc.incomes.size() == 1 && sc.incomes[0].path == income && sc.incomes[0].fsPath == real + "/income",
           "the income entry: the CLI's /var path, the stream's /private/var spelling");
     CHECK(ws.streamPaths().size() == 1 && ws.streamPaths()[0] == real + "/income", "the stream watches it");

@@ -912,9 +912,11 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         std::vector<ShareLinkRead> links;
         if (!settings.shareLinks.empty()) {
             links.reserve(settings.shareLinks.size());
-            for (const std::string &link : settings.shareLinks) links.push_back(readShareLink(link, entries, settings.readLink));
+            for (const std::string &link : settings.shareLinks) {
+                links.push_back(readShareLink(link, entries, settings.readLink, style));
+            }
         }
-        std::shared_ptr<const MountAliases> next = MountAliases::build(entries, links);
+        std::shared_ptr<const MountAliases> next = MountAliases::build(entries, links, style);
         const bool firstRead = !mountsRead;
         mountsRead = true;
         if (next->sameAs(*aliases)) {

@@ -72,19 +72,19 @@ static void testPaths() {
     g_context = "paths";
     const ActionRoot a = actionRoot("itk_00000012", "Placed Album");
     PlacedRootFiles f = filesOf(a, 3);
-    std::vector<std::string> paths = gcLocalPaths(f);
+    std::vector<std::string> paths = gcLocalPaths(f, kPosix);
     CHECK(paths == std::vector<std::string>({a.rootPath + "/01 - Track.wav", a.rootPath + "/02 - Track.wav",
                                              a.rootPath + "/03 - Track.wav"}),
           "root_path + files[].path for every entry, the shadow included (gc removes every local copy)");
     f.rootPath += "/";
-    CHECK(gcLocalPaths(f)[0] == a.rootPath + "/01 - Track.wav", "a trailing slash on root_path");
+    CHECK(gcLocalPaths(f, kPosix)[0] == a.rootPath + "/01 - Track.wav", "a trailing slash on root_path");
 
-    const GcConfirmRoot known = gcConfirmRoot(a, &f, std::string());
+    const GcConfirmRoot known = gcConfirmRoot(a, &f, std::string(), kPosix);
     CHECK(known.filesKnown && known.wholeFolder && known.localPaths.size() == 3, "a root with its file list");
-    const GcConfirmRoot unknown = gcConfirmRoot(a, nullptr, "cannot read x (Operation timed out)");
+    const GcConfirmRoot unknown = gcConfirmRoot(a, nullptr, "cannot read x (Operation timed out)", kPosix);
     CHECK(!unknown.filesKnown && unknown.localPaths.empty() && unknown.filesError == "cannot read x (Operation timed out)",
           "a root without one keeps the reason");
-    CHECK(!gcConfirmRoot(a, nullptr, std::string()).filesError.empty(), "a default reason");
+    CHECK(!gcConfirmRoot(a, nullptr, std::string(), kPosix).filesError.empty(), "a default reason");
 }
 
 // `rows` income rows, all in the playlist Delete was opened from.
@@ -105,7 +105,7 @@ static void testText() {
     const ActionRoot b = actionRoot("itk_00000016", "Loose");
     const PlacedRootFiles fa = filesOf(a, 8);
     const PlacedRootFiles fb = filesOf(b, 4, false);
-    std::vector<GcConfirmRoot> roots = {gcConfirmRoot(a, &fa, ""), gcConfirmRoot(b, &fb, "")};
+    std::vector<GcConfirmRoot> roots = {gcConfirmRoot(a, &fa, "", kPosix), gcConfirmRoot(b, &fb, "", kPosix)};
     const std::string text = gcConfirmText(roots, inActive(0));
     CHECK(countOf(text, ".wav\n") == 10 && text.find(a.rootPath + "/01 - Track.wav") == 0,
           "the paths come first, one per line, ten of them");
@@ -124,12 +124,21 @@ static void testText() {
     CHECK(gcConfirmText(roots, inActive(1)).find("1 row in the active playlist still plays these files") != std::string::npos,
           "one row: singular");
 
-    std::vector<GcConfirmRoot> exact = {gcConfirmRoot(a, &fa, "")};
+    std::vector<GcConfirmRoot> exact = {gcConfirmRoot(a, &fa, "", kPosix)};
     CHECK(gcConfirmText(exact, inActive(0)).find("more") == std::string::npos, "8 paths: all listed, no \"more\"");
-    std::vector<GcConfirmRoot> virtualOnly = {gcConfirmRoot(b, &fb, "")};
+    std::vector<GcConfirmRoot> virtualOnly = {gcConfirmRoot(b, &fb, "", kPosix)};
     CHECK(gcConfirmText(virtualOnly, inActive(0)).find("covers, cues") == std::string::npos,
           "a virtual root has no artifacts: no whole-folder note");
-    std::vector<GcConfirmRoot> unreadable = {gcConfirmRoot(a, nullptr, "no sidecar for itk_00000012")};
+    std::vector<GcConfirmRoot> unreadable = {gcConfirmRoot(a, nullptr, "no sidecar for itk_00000012", kPosix)};
+    ActionRoot loose;
+    loose.id = "itk_00000017";
+    loose.rootPath = "C:\\income\\Loose";
+    GcConfirmRoot unlisted = gcConfirmRoot(loose, nullptr, "gone", kWindows);
+    CHECK(gcConfirmText({unlisted}, inActive(0), GcListState(), 10, kWindows).find("The file list of Loose could not be read: gone.") != std::string::npos,
+          "a folder on Windows");
+    unlisted.listError = "locked";
+    CHECK(gcConfirmText({unlisted}, inActive(0), GcListState(), 10, kWindows).find("exact list for Loose could not be read: locked.") != std::string::npos,
+          "and for gc's own list");
     const std::string none = gcConfirmText(unreadable, inActive(0));
     CHECK(none.find("No local file list could be read.") == 0 &&
               none.find("The file list of Fixture Artist \xE2\x80\x93 Placed Album could not be read: no sidecar for "
@@ -178,18 +187,18 @@ static void testSummary() {
     g_context = "summary";
     const ActionRoot a = actionRoot("itk_00000012", "Placed Album");
     const PlacedRootFiles fa = filesOf(a, 2);
-    std::vector<GcConfirmRoot> roots = {gcConfirmRoot(a, &fa, "")};
+    std::vector<GcConfirmRoot> roots = {gcConfirmRoot(a, &fa, "", kPosix)};
     CHECK(gcConfirmSummary(roots, inActive(2)) == "2 path(s): " + a.rootPath + "/01 - Track.wav | " + a.rootPath +
                                             "/02 - Track.wav; Swap, then delete offered (2 income row(s))",
           "paths, then the swap offered with the income rows");
     CHECK(gcConfirmSummary(roots, inActive(0)).find("; Swap, then delete not offered (no income row)") != std::string::npos,
           "no income row: not offered");
     const PlacedRootFiles many = filesOf(a, 5);
-    std::vector<GcConfirmRoot> five = {gcConfirmRoot(a, &many, "")};
+    std::vector<GcConfirmRoot> five = {gcConfirmRoot(a, &many, "", kPosix)};
     CHECK(gcConfirmSummary(five, inActive(0)).find("5 path(s): ") == 0 &&
               gcConfirmSummary(five, inActive(0)).find(" (+2 more)") != std::string::npos,
           "three paths, then (+N more)");
-    std::vector<GcConfirmRoot> mixed = {gcConfirmRoot(a, &fa, ""), gcConfirmRoot(actionRoot("itk_00000016", "X"), nullptr, "e")};
+    std::vector<GcConfirmRoot> mixed = {gcConfirmRoot(a, &fa, "", kPosix), gcConfirmRoot(actionRoot("itk_00000016", "X"), nullptr, "e", kPosix)};
     CHECK(gcConfirmSummary(mixed, inActive(0)).find("; 1 root(s) without a file list") != std::string::npos,
           "roots without a file list are counted");
     CHECK(gcAllPaths(mixed).size() == 2, "all paths, in order");
@@ -235,7 +244,7 @@ static void testDryRunList() {
     const ActionRoot b = actionRoot("itk_00000016", "Loose");
     const PlacedRootFiles fa = filesOf(a, 3);
     const PlacedRootFiles fb = filesOf(b, 2, false);
-    const std::vector<GcConfirmRoot> records = {gcConfirmRoot(a, &fa, ""), gcConfirmRoot(b, &fb, "")};
+    const std::vector<GcConfirmRoot> records = {gcConfirmRoot(a, &fa, "", kPosix), gcConfirmRoot(b, &fb, "", kPosix)};
     const std::vector<MutationRoot> named = namedRoots({a, b});
 
     std::vector<GcConfirmRoot> roots = records;
@@ -289,14 +298,14 @@ static void testDryRunList() {
     CHECK(roots[1].listed && roots[1].gcFiles.empty(), "an empty list is gc's answer: nothing left");
     CHECK(has(gcConfirmText(roots, inActive(0), state), "covers, cues"),
           "a whole-folder root on its record keeps the note");
-    roots = {gcConfirmRoot(b, &fb, "")};
+    roots = {gcConfirmRoot(b, &fb, "", kPosix)};
     state = applyGcDryRun(roots, named, reply(R"({"ok":true,"data":[{"id":"itk_00000016","paths":[]}],"errors":[]})", 0));
     CHECK(gcConfirmText(roots, inActive(0), state).find("Intake finds no local files left to delete.\n\n") == 0,
           "nothing left at all");
 
     // A list with an entry that names no path is no list.
     for (const char *bad : {R"([{"kind":"audio"}])", R"(["/m/01.wav"])", R"([{"path":""}])", R"({"path":"/m"})", "null"}) {
-        roots = {gcConfirmRoot(a, &fa, "")};
+        roots = {gcConfirmRoot(a, &fa, "", kPosix)};
         const std::string body = std::string(R"({"ok":true,"data":[{"id":"itk_00000012","paths":)") + bad + R"(}],"errors":[]})";
         state = applyGcDryRun(roots, named, reply(body.c_str(), 0));
         CHECK(!roots[0].listed && gcAllPaths(roots).size() == 3, bad);
@@ -315,7 +324,7 @@ static void testDryRunList() {
     roots = records;
     state = applyGcDryRun(roots, named, hostNoCli("no output"));
     CHECK(state.list == GcList::Failed && !state.error.empty(), "no usable reply");
-    roots = {gcConfirmRoot(a, &fa, "")};
+    roots = {gcConfirmRoot(a, &fa, "", kPosix)};
     state = applyGcDryRun(roots, named, reply(R"({"ok":true,"data":[],"errors":[]})", 0));
     CHECK(state.list == GcList::Failed && state.error == "it leaves this album out", "an empty reply");
     CHECK(has(gcConfirmText(roots, inActive(0), state), "; this list comes from the album's record."), "one album");
@@ -330,7 +339,7 @@ static void testDryRunList() {
 
     // Late, and another album's dry run.
     g_context = "gc-list-none";
-    roots = {gcConfirmRoot(a, &fa, "")};
+    roots = {gcConfirmRoot(a, &fa, "", kPosix)};
     state.list = GcList::Late;
     text = gcConfirmText(roots, inActive(0), state);
     CHECK(has(text, "\n\nIntake's exact list did not come within 10 s; this list comes from the album's record.\n\n"), "late");
@@ -341,7 +350,7 @@ static void testDryRunList() {
               "Intake is still checking another album; this list comes from the album's record."),
           "another album's dry run");
     state.list = GcList::Late;
-    std::vector<GcConfirmRoot> unreadable = {gcConfirmRoot(a, nullptr, "no sidecar")};
+    std::vector<GcConfirmRoot> unreadable = {gcConfirmRoot(a, nullptr, "no sidecar", kPosix)};
     text = gcConfirmText(unreadable, inActive(0), state);
     CHECK(has(text, "did not come within 10 s.\n") && has(text, "could not be read: no sidecar."),
           "no record either: no claim about where a list comes from");
@@ -363,7 +372,7 @@ static void testDryRunList() {
 
     // The reply of a dry run that named more albums than these: the other
     // album's error is not theirs.
-    roots = {gcConfirmRoot(b, &fb, "")};
+    roots = {gcConfirmRoot(b, &fb, "", kPosix)};
     state = applyGcDryRun(roots, named, reply(R"({"ok":false,"data":null,"errors":[
         {"code":"E_VERIFY","msg":"target re-verification failed","path":"/library/A/Placed Album"}]})", 2));
     CHECK(!has(state.error, "re-verification"), "an error of an album not asked about");

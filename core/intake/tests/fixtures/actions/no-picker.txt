@@ -1,0 +1,144 @@
+0 lane: free, a scan may start; build: 
+
+# an error
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Assign to other collection…
+0 Debug [intake] assign-other: loading the collections for 1 root
+0 Debug [intake] menu: Assign to other collection…: loading the collections
+0 Debug [intake] run: collections --json
+0 runs collections | --json
+0 lane: free, a scan may start; build: the open question
+0 exit 2
+0 Debug [intake] collections: failed, exit 2, 0.00 s, errors: E_NO_RULES
+0 ERROR [intake] assign-other: no picker shown: collections: Intake rules not configured: no rules
+0 lane: free, a scan may start; build: 
+0 no sheet
+
+# a partial reply
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Assign to other collection…
+0 Debug [intake] assign-other: loading the collections for 1 root
+0 Debug [intake] menu: Assign to other collection…: loading the collections
+0 Debug [intake] run: collections --json
+0 runs collections | --json
+0 lane: free, a scan may start; build: the open question
+0 exit 1
+0 Debug [intake] collections: partial, exit 1, 0.00 s, errors: E_IO
+0 ERROR [intake] assign-other: no picker shown: collections: File error: unreadable
+0 lane: free, a scan may start; build: 
+0 no sheet
+
+# no list
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Assign to other collection…
+0 Debug [intake] assign-other: loading the collections for 1 root
+0 Debug [intake] menu: Assign to other collection…: loading the collections
+0 Debug [intake] run: collections --json
+0 runs collections | --json
+0 lane: free, a scan may start; build: the open question
+0 exit 0
+0 Debug [intake] collections: ok, exit 0, 0.00 s
+0 ERROR [intake] assign-other: no picker shown: collections: unusable reply (data is not an array)
+0 lane: free, a scan may start; build: 
+0 no sheet
+
+# an empty list
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Assign to other collection…
+0 Debug [intake] assign-other: loading the collections for 1 root
+0 Debug [intake] menu: Assign to other collection…: loading the collections
+0 Debug [intake] run: collections --json
+0 runs collections | --json
+0 lane: free, a scan may start; build: the open question
+0 exit 0
+0 Debug [intake] collections: ok, exit 0, 0.00 s
+0 ERROR [intake] assign-other: no picker shown: the CLI lists no collections
+0 lane: free, a scan may start; build: 
+0 no sheet
+
+# no name in it
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Assign to other collection…
+0 Debug [intake] assign-other: loading the collections for 1 root
+0 Debug [intake] menu: Assign to other collection…: loading the collections
+0 Debug [intake] run: collections --json
+0 runs collections | --json
+0 lane: free, a scan may start; build: the open question
+0 exit 0
+0 Debug [intake] collections: ok, exit 0, 0.00 s
+0 Debug [intake] collections: 2 entries without a usable name skipped, 0 repeated name(s) dropped
+0 ERROR [intake] assign-other: no picker shown: the CLI lists no usable collection
+0 lane: free, a scan may start; build: 
+0 no sheet
+
+# too slow
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Assign to other collection…
+0 Debug [intake] assign-other: loading the collections for 1 root
+0 Debug [intake] menu: Assign to other collection…: loading the collections
+0 Debug [intake] run: collections --json
+0 runs collections | --json
+0 lane: free, a scan may start; build: the open question
+0 10 s have passed
+0 Debug [intake] collections: no exit within the time budget
+0 ERROR [intake] assign-other: no picker shown: collections: Intake CLI timed out: no answer within 10 s; stopped
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Assign to other collection…
+0 Debug [intake] assign-other: loading the collections for 1 root
+0 Debug [intake] menu: Assign to other collection…: loading the collections
+0 Debug [intake] run: collections --json
+0 runs collections | --json
+0 lane: free, a scan may start; build: the open question
+0 Debug [intake] collections: timeout, signal 15, 0.00 s, errors: E_CLI_TIMEOUT
+0 Debug [intake] assign-other: a late collections result was ignored
+0 exit 0
+0 Debug [intake] collections: ok, exit 0, 0.00 s
+0 Debug [intake] collections: 1 entry without a usable name skipped, 1 repeated name(s) dropped
+0 sheet:
+    Assign to another collection
+    Artist 3 – Album 3
+    buttons: [Assign -] [Cancel]
+    Search collections (Search collections): ""
+    Collections:
+      # All collections
+      [Dub]
+      [Ambient]
+      [Folktronica & Ezo techno]
+      [Café]
+0 Cancel
+0 Debug [intake] assign-other: cancelled in the picker
+0 lane: free, a scan may start; build: 
+
+# no CLI to start
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Assign to other collection…
+0 Debug [intake] assign-other: loading the collections for 1 root
+0 Debug [intake] menu: Assign to other collection…: loading the collections
+0 Debug [intake] run: collections --json
+0 runs collections | --json
+0 lane: free, a scan may start; build: the open question
+0 the CLI cannot be started
+0 Debug [intake] collections: no-cli, spawn failed (spawn, errno 2), 0.00 s, errors: E_NO_CLI
+0 ERROR [intake] assign-other: no picker shown: collections: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Assign to other collection…
+0 Debug [intake] assign-other: loading the collections for 1 root
+0 Debug [intake] menu: Assign to other collection…: loading the collections
+0 Debug [intake] collections: no environment snapshot was given
+0 Debug [intake] collections: no-cli, not run, 0.00 s, errors: E_NO_CLI
+0 ERROR [intake] assign-other: no picker shown: collections: Intake CLI not available: no environment snapshot was given
+
+# not even asked
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 ERROR [intake] assign-other: not run: a tag write is running
+0 Debug [intake] menu: Assign to other collection…: not run: a tag write is running
+0 lane: a tag write is running (busy); build: a tag write
+0 ERROR [intake] assign-other: not run: intake is not running or has no CLI path
+0 Debug [intake] menu: Assign to other collection…: not run: intake is not running or has no CLI path
+0 lane: intake is not running or has no CLI path, a scan may start; build: 
+0 Debug [intake] menu: 0 item(s) for 1 root in 1 row(s)
+0 menu:
+0 Debug [intake] menu: 0 item(s) for 1 root in 1 row(s)
+0 NO ITEM Assign to other

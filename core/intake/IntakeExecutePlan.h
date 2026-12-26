@@ -123,12 +123,12 @@ ExecuteRecheck recheckPlaceable(const ExecutePlan &plan, const ExecuteRecordLook
 // The ids of plan.placeable, in order.
 std::vector<std::string> placeableIds(const ExecutePlan &plan);
 
-std::string executeSheetRow(const ActionRoot &root, const DryRunRow &row);
+std::string executeSheetRow(const ActionRoot &root, const DryRunRow &row, path::Style style = path::kNative);
 std::string executeSheetTitle(const ExecutePlan &plan);
-std::string executeSheetText(const ExecutePlan &plan, size_t maxListed = 10);
+std::string executeSheetText(const ExecutePlan &plan, size_t maxListed = 10, path::Style style = path::kNative);
 // One line for logs: "N placeable, M excluded: <row> |
 // <row> | excluded: <label>: <why>" with the sheet's caps; for an unchecked
 // plan "N unchecked (the check did not finish in 10 s): <label> | ...".
-std::string executeSheetSummary(const ExecutePlan &plan, size_t maxListed = 10);
+std::string executeSheetSummary(const ExecutePlan &plan, size_t maxListed = 10, path::Style style = path::kNative);
 
 JL_COMPONENT_END

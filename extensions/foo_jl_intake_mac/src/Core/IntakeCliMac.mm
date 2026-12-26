@@ -30,17 +30,6 @@ std::string startOfFile(const std::string &path) {
     return std::string(buffer, n);
 }
 
-// checkExecutable, after trying to give the file its execute bit back.
-PathCheck makeExecutable(const std::string &path) {
-    const PathCheck before = checkExecutable(path);
-    if (before != PathCheck::NotExecutable) return before;
-    struct stat st;
-    if (stat(path.c_str(), &st) != 0 || chmod(path.c_str(), (st.st_mode & 07777) | S_IXUSR) != 0) return before;
-    const PathCheck after = checkExecutable(path);
-    if (after == PathCheck::Ok) logInfo("the bundled CLI was installed without its execute bit; set it");
-    return after;
-}
-
 bool isQuarantined(const std::string &path) {
     return getxattr(path.c_str(), "com.apple.quarantine", nullptr, 0, 0, 0) >= 0;
 }
@@ -75,8 +64,14 @@ BundledCli bundledCliIn(const std::string &bundleDir) {
     return out;
 }
 
-CliChoice chooseCli(const std::string &cliPath, bool useBundled, const std::string &bundledPath) {
-    return jl::intake::chooseCli(cliPath, useBundled, bundledPath, makeExecutable);
+PathCheck checkBundledCli(const std::string &path) {
+    const PathCheck before = checkExecutable(path);
+    if (before != PathCheck::NotExecutable) return before;
+    struct stat st;
+    if (stat(path.c_str(), &st) != 0 || chmod(path.c_str(), (st.st_mode & 07777) | S_IXUSR) != 0) return before;
+    const PathCheck after = checkExecutable(path);
+    if (after == PathCheck::Ok) logInfo("the bundled CLI was installed without its execute bit; set it");
+    return after;
 }
 
 BundledFailure bundledFailure(const ProcessResult &result, const std::string &path) {

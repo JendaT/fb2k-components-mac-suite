@@ -25,7 +25,7 @@ static IntakeRecord record(const std::string &id, const std::string &key, Intake
 
 static std::shared_ptr<const MountAliases> musicMounts() {
     return MountAliases::build({{"/Volumes/music", "//user@nas.local/music", "smbfs", false},
-                                {"/Volumes/music-1", "//user@nas.local/music", "smbfs", false}});
+                                {"/Volumes/music-1", "//user@nas.local/music", "smbfs", false}}, kPosix);
 }
 
 static std::shared_ptr<const IntakeSnapshot> snapshot(const MountAliases &aliases) {

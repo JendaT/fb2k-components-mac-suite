@@ -96,7 +96,7 @@ AutoScanEvent ev(const char *path, uint32_t flags, WatchEventId id = 1000) {
 }
 
 AutoScanHits hitsOf(std::vector<AutoScanEvent> events, const std::vector<AutoScanMute> &mutes = {}) {
-    return autoScanHits(events, incomes(), mutes);
+    return autoScanHits(events, incomes(), mutes, kPosix);
 }
 
 std::vector<size_t> idx(std::initializer_list<size_t> items) {
@@ -191,7 +191,7 @@ void testIgnored() {
     // whose own path has an ignored-looking name still scans.
     std::vector<AutoScanIncome> odd = {inc("odd", "/Users/x/Downloads/intake.tmp")};
     std::vector<AutoScanEvent> events = {ev("/Users/x/Downloads/intake.tmp/Album/01.flac", C | M | F)};
-    CHECK(autoScanHits(events, odd, {}).incomes == idx({0}), "the income folder's own name is not filtered");
+    CHECK(autoScanHits(events, odd, {}, kPosix).incomes == idx({0}), "the income folder's own name is not filtered");
 
     // A sidecar write by the CLI next to new audio: only the audio counts.
     AutoScanHits h = hitsOf({ev("/Users/x/Music/fixture-income/Album/.intake.json", C | M | F),
@@ -218,7 +218,7 @@ void testMatch() {
     h = hitsOf({ev("/Users/x/Music/other/01.flac", C | M | F), ev("/Users/x/Music/fixture-incomeX/01.flac", C | M | F),
                 ev("/Users/x/Music", C | D), ev("relative/01.flac", C | M | F), ev("", C | M | F)});
     CHECK(nothing(h), "outside every income, a sibling with the same prefix, a parent, a relative or empty path: nothing");
-    CHECK(nothing(autoScanHits({ev("/Users/x/Music/fixture-income/01.flac", C | M | F)}, {}, {})), "no incomes: nothing");
+    CHECK(nothing(autoScanHits({ev("/Users/x/Music/fixture-income/01.flac", C | M | F)}, {}, {}, kPosix)), "no incomes: nothing");
 }
 
 void testRescan() {
@@ -290,7 +290,7 @@ void testMutes() {
           "any later id in the callback passes the mute, even outside every income");
     CHECK(!h.empty(), "a passed mute alone is worth a post");
     std::vector<AutoScanEvent> late = {ev("/Users/y/elsewhere", C | F, 300)};
-    CHECK(autoScanHits(late, {}, mutes).passedMutes == std::vector<uint64_t>({7}), "also with no incomes");
+    CHECK(autoScanHits(late, {}, mutes, kPosix).passedMutes == std::vector<uint64_t>({7}), "also with no incomes");
     CHECK(hitsOf({ev("/Users/x/Music/fixture-income", fsevent::kHistoryDone, 500)}, mutes).passedMutes.empty(),
           "a marker's id passes nothing");
 }
@@ -299,42 +299,42 @@ void testMutePaths() {
     g_context = "mute-paths";
     const std::vector<AutoScanIncome> in = incomes();
     using Paths = std::vector<std::string>;
-    CHECK(autoScanMutePaths({"/Users/x/Music/fixture-income/Placed Album"}, in) ==
+    CHECK(autoScanMutePaths({"/Users/x/Music/fixture-income/Placed Album"}, in, kPosix) ==
               Paths({"/Users/x/Music/fixture-income/Placed Album"}),
           "a root in a local income: the same spelling");
-    CHECK(autoScanMutePaths({"/var/folders/x/intake/Placed Album"}, in) ==
+    CHECK(autoScanMutePaths({"/var/folders/x/intake/Placed Album"}, in, kPosix) ==
               Paths({"/private/var/folders/x/intake/Placed Album"}),
           "configured under /var: rewritten to the physical /private/var spelling");
     // An income inside another, each with its own spelling on disk.
     const std::vector<AutoScanIncome> nested = {inc("local", "/var/x/intake", "/private/var/x/intake"),
                                                 inc("p2p", "/var/x/intake/p2p", "/Volumes/p2p/intake")};
-    CHECK(autoScanMutePaths({"/var/x/intake/p2p/Disc Set/CD1"}, nested) == Paths({"/Volumes/p2p/intake/Disc Set/CD1"}),
+    CHECK(autoScanMutePaths({"/var/x/intake/p2p/Disc Set/CD1"}, nested, kPosix) == Paths({"/Volumes/p2p/intake/Disc Set/CD1"}),
           "the longest income holds it, and gives its spelling");
-    CHECK(autoScanMutePaths({"/var/x/intake/p2p/Album"}, {nested[1], nested[0]}) ==
+    CHECK(autoScanMutePaths({"/var/x/intake/p2p/Album"}, {nested[1], nested[0]}, kPosix) ==
               Paths({"/Volumes/p2p/intake/Album"}),
           "whatever the order");
-    CHECK(autoScanMutePaths({"/var/x/intake/p2p2/Album"}, nested) == Paths({"/private/var/x/intake/p2p2/Album"}),
+    CHECK(autoScanMutePaths({"/var/x/intake/p2p2/Album"}, nested, kPosix) == Paths({"/private/var/x/intake/p2p2/Album"}),
           "a sibling with the same prefix belongs to the outer one");
-    CHECK(autoScanMutePaths({"/USERS/x/music/fixture-income/Placed Album"}, in) ==
+    CHECK(autoScanMutePaths({"/USERS/x/music/fixture-income/Placed Album"}, in, kPosix) ==
               Paths({"/Users/x/Music/fixture-income/Placed Album"}),
           "the income part takes the income's spelling, ASCII case ignored");
-    CHECK(autoScanMutePaths({"/Volumes/music/Pr\xCC\x8Ci\xCC\x81jem/Album"}, in) ==
+    CHECK(autoScanMutePaths({"/Volumes/music/Pr\xCC\x8Ci\xCC\x81jem/Album"}, in, kPosix) ==
               Paths({"/Volumes/music/P\xC5\x99\xC3\xADjem/Album"}),
           "an NFD root on a share: NFC, as the income's key");
-    CHECK(autoScanMutePaths({"/Users/x/Music/fixture-income/./Placed Album/"}, in) ==
+    CHECK(autoScanMutePaths({"/Users/x/Music/fixture-income/./Placed Album/"}, in, kPosix) ==
               Paths({"/Users/x/Music/fixture-income/Placed Album"}),
           "lexically clean");
-    CHECK(autoScanMutePaths({"/Users/x/Music/other/Album", "relative/Album", ""}, in).empty(),
+    CHECK(autoScanMutePaths({"/Users/x/Music/other/Album", "relative/Album", ""}, in, kPosix).empty(),
           "outside every income, relative or empty: left out");
-    CHECK(autoScanMutePaths({"/Users/x/Music/fixture-income/A", "/Users/x/Music/fixture-income/A/", "/Users/x/Music/fixture-income/B"}, in) ==
+    CHECK(autoScanMutePaths({"/Users/x/Music/fixture-income/A", "/Users/x/Music/fixture-income/A/", "/Users/x/Music/fixture-income/B"}, in, kPosix) ==
               Paths({"/Users/x/Music/fixture-income/A", "/Users/x/Music/fixture-income/B"}),
           "repeats once, in order");
-    CHECK(autoScanMutePaths({"/Users/x/Music/fixture-income/A"}, {}).empty(), "no incomes: nothing");
+    CHECK(autoScanMutePaths({"/Users/x/Music/fixture-income/A"}, {}, kPosix).empty(), "no incomes: nothing");
 
     // The rewritten paths mute the physical events between the ids.
     AutoScanMute gc;
     gc.id = 3;
-    gc.paths = autoScanMutePaths({"/var/folders/x/intake/Placed Album"}, in);
+    gc.paths = autoScanMutePaths({"/var/folders/x/intake/Placed Album"}, in, kPosix);
     gc.startId = 100;
     gc.endId = 200;
     CHECK(hitsOf({ev("/private/var/folders/x/intake/Placed Album/01.flac", R | F, 150)}, {gc}).incomes.empty(),
@@ -376,7 +376,7 @@ void testDedupe() {
     for (const std::string &p : paths) events.push_back(ev(p.c_str(), C | M | F));
     events.push_back(ev("/Volumes/music/fixture-income/x.flac", C | M | F));
     events.push_back(ev("/Users/x/Music/fixture-income/p2p/x.flac", C | M | F));
-    AutoScanHits h = autoScanHits(events, incomes(), {});
+    AutoScanHits h = autoScanHits(events, incomes(), {}, kPosix);
     CHECK(h.incomes == idx({0, 1, 2}), "a bulk copy reports each income once, ascending");
     CHECK_EQ(h.paths.size(), 1002, "one path entry per file");
 }
@@ -400,7 +400,7 @@ void testIncomeEntries() {
         {"local", "/Users/x/Music/other", true},
         {"unwatched", "/Users/x/Music/unwatched", false},
     };
-    std::vector<AutoScanIncome> got = autoScanIncomes(folders, set);
+    std::vector<AutoScanIncome> got = autoScanIncomes(folders, set, kPosix);
     CHECK_EQ(got.size(), 3, "unnamed, relative and repeated names are left out");
     if (got.size() == 3) {
         CHECK(got[0].name == "local" && got[0].path == "/Users/x/Music/fixture-income/" &&
@@ -459,19 +459,19 @@ void testPresence() {
     fs.links["/Users/x/loop"] = "/Users/x/loop";
     fs.missing = {"/Users/x/Music/gone"};
 
-    IncomeCheck c = classifyIncome("/Users/x/Music/fixture-income", mounted, fs.fn());
+    IncomeCheck c = classifyIncome("/Users/x/Music/fixture-income", mounted, fs.fn(), kPosix);
     CHECK(c.presence == IncomePresence::Local && c.resolved == "/Users/x/Music/fixture-income", "a local folder");
-    c = classifyIncome("/tmp/intake/", mounted, fs.fn());
+    c = classifyIncome("/tmp/intake/", mounted, fs.fn(), kPosix);
     CHECK(c.presence == IncomePresence::Local && c.resolved == "/private/tmp/intake", "through a local symlink, cleaned");
 
     fs.calls.clear();
-    c = classifyIncome("/Volumes/music/fixture-income", mounted, fs.fn());
+    c = classifyIncome("/Volumes/music/fixture-income", mounted, fs.fn(), kPosix);
     CHECK(c.presence == IncomePresence::Network && c.resolved == "/Volumes/music/fixture-income", "on a mounted share");
     CHECK(!fs.touchedUnder("/Volumes/music"), "nothing at or under the share was examined");
     CHECK(fs.touchedUnder("/Volumes"), "the local parent was");
 
     fs.calls.clear();
-    c = classifyIncome("/Users/x/NAS/fixture-income", mounted, fs.fn());
+    c = classifyIncome("/Users/x/NAS/fixture-income", mounted, fs.fn(), kPosix);
     CHECK(c.presence == IncomePresence::Network && c.resolved == "/Volumes/music/fixture-income",
           "a local symlink into the share: on the share");
     CHECK(!fs.touchedUnder("/Volumes/music"), "the link was read, the share never examined");
@@ -479,29 +479,29 @@ void testPresence() {
     // An income configured at the share's mount point itself: an lstat of
     // the mount point would reach the server too.
     fs.calls.clear();
-    c = classifyIncome("/Volumes/music", mounted, fs.fn());
+    c = classifyIncome("/Volumes/music", mounted, fs.fn(), kPosix);
     CHECK(c.presence == IncomePresence::Network && c.resolved == "/Volumes/music", "the share's mount point: on the share");
     CHECK(!fs.touchedUnder("/Volumes/music"), "the mount point itself was never examined");
 
     // Unmounted: /Volumes/music is an absent folder on the local disk.
     fs.missing.insert("/Volumes/music");
-    c = classifyIncome("/Volumes/music/fixture-income", unmounted, fs.fn());
+    c = classifyIncome("/Volumes/music/fixture-income", unmounted, fs.fn(), kPosix);
     CHECK(c.presence == IncomePresence::Missing, "an unmounted share's mount point: missing");
-    c = classifyIncome("/Users/x/NAS/fixture-income", unmounted, fs.fn());
+    c = classifyIncome("/Users/x/NAS/fixture-income", unmounted, fs.fn(), kPosix);
     CHECK(c.presence == IncomePresence::Missing, "the link to an unmounted share: missing");
     fs.missing.erase("/Volumes/music");
 
-    c = classifyIncome("/Users/x/Music/gone", mounted, fs.fn());
+    c = classifyIncome("/Users/x/Music/gone", mounted, fs.fn(), kPosix);
     CHECK(c.presence == IncomePresence::Missing, "an absent folder: missing");
-    c = classifyIncome("/Users/x/loop/intake", mounted, fs.fn());
+    c = classifyIncome("/Users/x/loop/intake", mounted, fs.fn(), kPosix);
     CHECK(c.presence == IncomePresence::Missing, "a symlink loop: missing");
 
     fs.calls.clear();
-    c = classifyIncome("/Users/x/Music/fixture-income", {}, fs.fn());
+    c = classifyIncome("/Users/x/Music/fixture-income", {}, fs.fn(), kPosix);
     CHECK(c.presence == IncomePresence::Missing && fs.calls.empty(), "no mount table: missing, nothing examined");
-    c = classifyIncome("music/fixture-income", mounted, fs.fn());
+    c = classifyIncome("music/fixture-income", mounted, fs.fn(), kPosix);
     CHECK(c.presence == IncomePresence::Missing && fs.calls.empty(), "not absolute: missing, nothing examined");
-    c = classifyIncome("/Users/x/Music/fixture-income", mounted, LinkReader());
+    c = classifyIncome("/Users/x/Music/fixture-income", mounted, LinkReader(), kPosix);
     CHECK(c.presence == IncomePresence::Missing, "no reader: missing");
 
     CHECK(std::string(incomePresenceText(IncomePresence::Local)) == "local" &&
@@ -532,7 +532,7 @@ AutoScanHits openHit(size_t which, const std::string &path, bool open) {
 }
 
 Sched fresh() {
-    Sched s;
+    Sched s(kPosix);
     s.setIncomes(incomes());
     return s;
 }
@@ -922,7 +922,7 @@ void testIncomesChange() {
     CHECK(j && j->income.fsPath == "/System/Volumes/Data/Users/x/Music/fixture-income", "the job carries the new spelling");
 
     // Duplicate names: the first one counts.
-    Sched d;
+    Sched d(kPosix);
     d.setIncomes({inc("dup", "/Users/x/a"), inc("dup", "/Users/x/b"), inc("", "/Users/x/c")});
     std::vector<AutoScanIncome> dl = {inc("dup", "/Users/x/b")};
     d.noteHits(hit({0}), dl, at(0));
@@ -975,12 +975,12 @@ AutoScanJob runningJob(Sched &s, double t) {
 
 void testDeferredKeys() {
     g_context = "deferred-keys";
-    CHECK(autoScanDeferredKeys({}).empty(), "none");
-    CHECK(autoScanDeferredKeys({kTwoLeft[1], kTwoLeft[0], kTwoLeft[1]}) == kTwoLeft, "sorted, each once");
-    CHECK(autoScanDeferredKeys({"/Volumes/music/fixture-income/Pr\xCC\x8C.zip"}) ==
-              autoScanDeferredKeys({"/Volumes/music/fixture-income/P\xC5\x99.zip"}),
+    CHECK(autoScanDeferredKeys({}, kPosix).empty(), "none");
+    CHECK(autoScanDeferredKeys({kTwoLeft[1], kTwoLeft[0], kTwoLeft[1]}, kPosix) == kTwoLeft, "sorted, each once");
+    CHECK(autoScanDeferredKeys({"/Volumes/music/fixture-income/Pr\xCC\x8C.zip"}, kPosix) ==
+              autoScanDeferredKeys({"/Volumes/music/fixture-income/P\xC5\x99.zip"}, kPosix),
           "compared as IntakePath keys: NFD and NFC are one path");
-    CHECK(autoScanDeferredKeys({"odd", "odd"}) == std::vector<std::string>({"odd"}), "a path without a key as given");
+    CHECK(autoScanDeferredKeys({"odd", "odd"}, kPosix) == std::vector<std::string>({"odd"}), "a path without a key as given");
 }
 
 void testRescanAfterDeferred() {

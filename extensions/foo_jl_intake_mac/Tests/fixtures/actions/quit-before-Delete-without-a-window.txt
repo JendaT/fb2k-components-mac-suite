@@ -1,0 +1,13 @@
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy…
+0 bar: Counting playlist rows for Artist 1 – Album 1…
+0 read the sidecars of 1
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root
+0 bar: Counted playlist rows for Artist 1 – Album 1 [check]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 2 path(s): /Income/1/a.flac | /Income/1/b.flac; Swap, then delete not offered (no income row)
+0 quit
+0 bar: -
+0 lane: intake is not running; build: the check for an execute run left by an earlier session
+0 the others: tags begin in /cache;setup begins in /cache;tags end;setup ends;swap ends;

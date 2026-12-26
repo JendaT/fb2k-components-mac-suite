@@ -105,6 +105,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -283,11 +284,11 @@ bool requestForEntry(const ActionEntry &entry, const std::string &reason, CliReq
 
 // "Artist – Album" (U+2013), or whichever of the two is known, or the
 // root's folder name.
-std::string albumLabel(const ActionRoot &root);
+std::string albumLabel(const ActionRoot &root, path::Style style);
 
 // The albums a confirmation lists: one label per line, at most `maxListed`,
 // then "and N more".
-std::string affectedAlbumsText(const std::vector<ActionRoot> &roots, size_t maxListed = 10);
+std::string affectedAlbumsText(const std::vector<ActionRoot> &roots, path::Style style, size_t maxListed = 10);
 
 // action_id: a menu serial (24 bits, never 0 after masking) and the entry
 // index (8 bits), so an id from an older menu is recognised and ignored.

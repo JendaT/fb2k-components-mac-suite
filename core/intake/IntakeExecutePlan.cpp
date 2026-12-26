@@ -33,13 +33,13 @@ std::string plural(long long n, const char *one, const char *many) {
     return std::to_string(n) + " " + (n == 1 ? one : many);
 }
 
-std::string labelFor(const ActionRoot &root, const DryRunRow *row) {
+std::string labelFor(const ActionRoot &root, const DryRunRow *row, path::Style style) {
     if (root.rootPath.empty() && row != nullptr && !row->rootPath.empty()) {
         ActionRoot withPath = root;
         withPath.rootPath = row->rootPath;
-        return albumLabel(withPath);
+        return albumLabel(withPath, style);
     }
-    return albumLabel(root);
+    return albumLabel(root, style);
 }
 
 } // anonymous namespace
@@ -170,8 +170,8 @@ std::vector<std::string> placeableIds(const ExecutePlan &plan) {
     return out;
 }
 
-std::string executeSheetRow(const ActionRoot &root, const DryRunRow &row) {
-    std::string out = labelFor(root, &row);
+std::string executeSheetRow(const ActionRoot &root, const DryRunRow &row, path::Style style) {
+    std::string out = labelFor(root, &row, style);
     if (!row.targetPath.empty()) out += kArrow + row.targetPath;
     std::vector<std::string> parts;
     if (row.hasFiles) parts.push_back(plural(row.files, "file", "files"));
@@ -192,21 +192,21 @@ std::string executeSheetTitle(const ExecutePlan &plan) {
 
 namespace {
 
-std::vector<std::string> placeableLines(const ExecutePlan &plan, size_t maxListed) {
+std::vector<std::string> placeableLines(const ExecutePlan &plan, size_t maxListed, path::Style style) {
     std::vector<std::string> lines;
     const size_t listed = std::min(plan.placeable.size(), maxListed);
-    for (size_t i = 0; i < listed; i++) lines.push_back(executeSheetRow(plan.placeable[i], plan.rows[i]));
+    for (size_t i = 0; i < listed; i++) lines.push_back(executeSheetRow(plan.placeable[i], plan.rows[i], style));
     if (plan.placeable.size() > listed) {
         lines.push_back("and " + std::to_string(plan.placeable.size() - listed) + " more");
     }
     return lines;
 }
 
-std::vector<std::string> excludedLines(const ExecutePlan &plan, size_t maxListed) {
+std::vector<std::string> excludedLines(const ExecutePlan &plan, size_t maxListed, path::Style style) {
     std::vector<std::string> lines;
     const size_t listed = std::min(plan.excluded.size(), maxListed);
     for (size_t i = 0; i < listed; i++) {
-        lines.push_back(labelFor(plan.excluded[i], nullptr) + ": " + plan.excludedWhy[i]);
+        lines.push_back(labelFor(plan.excluded[i], nullptr, style) + ": " + plan.excludedWhy[i]);
     }
     if (plan.excluded.size() > listed) {
         lines.push_back("and " + std::to_string(plan.excluded.size() - listed) + " more");
@@ -216,10 +216,10 @@ std::vector<std::string> excludedLines(const ExecutePlan &plan, size_t maxListed
 
 } // anonymous namespace
 
-std::string executeSheetText(const ExecutePlan &plan, size_t maxListed) {
+std::string executeSheetText(const ExecutePlan &plan, size_t maxListed, path::Style style) {
     std::string out;
-    for (const std::string &line : placeableLines(plan, maxListed)) out += (out.empty() ? "" : "\n") + line;
-    const std::vector<std::string> excluded = excludedLines(plan, maxListed);
+    for (const std::string &line : placeableLines(plan, maxListed, style)) out += (out.empty() ? "" : "\n") + line;
+    const std::vector<std::string> excluded = excludedLines(plan, maxListed, style);
     if (!excluded.empty()) {
         out += "\n\nExcluded:";
         for (const std::string &line : excluded) out += "\n" + line;
@@ -232,13 +232,13 @@ std::string executeSheetText(const ExecutePlan &plan, size_t maxListed) {
     return out;
 }
 
-std::string executeSheetSummary(const ExecutePlan &plan, size_t maxListed) {
+std::string executeSheetSummary(const ExecutePlan &plan, size_t maxListed, path::Style style) {
     std::string out = plan.unchecked ? std::to_string(plan.placeable.size()) +
                                            " unchecked (the check did not finish in 10 s)"
                                      : std::to_string(plan.placeable.size()) + " placeable, " +
                                            std::to_string(plan.excluded.size()) + " excluded";
-    const std::vector<std::string> rows = placeableLines(plan, maxListed);
-    const std::vector<std::string> excluded = excludedLines(plan, maxListed);
+    const std::vector<std::string> rows = placeableLines(plan, maxListed, style);
+    const std::vector<std::string> excluded = excludedLines(plan, maxListed, style);
     std::string body;
     for (const std::string &line : rows) body += (body.empty() ? "" : " | ") + line;
     if (!excluded.empty()) {

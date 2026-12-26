@@ -5,6 +5,7 @@
 
 #include "intake/IntakeWatchSet.h"
 
+#include "common/Text.h"
 #include "intake/IntakePath.h"
 
 #include <algorithm>
@@ -24,12 +25,13 @@ std::string keyFor(const std::string &path, path::Style style) {
 constexpr int kMaxSymlinks = 32;  // MAXSYMLINKS
 constexpr std::string_view kDataVolume = "/System/Volumes/Data";
 
-// The '/'-separated parts of `path`, empty ones dropped.
-void appendParts(std::string_view path, std::deque<std::string> &into, bool front) {
+// The parts of `path`, empty ones dropped.
+void appendParts(std::string_view path, std::deque<std::string> &into, bool front, path::Style style) {
+    const std::string_view separators = style == path::Style::Windows ? "/\\" : "/";
     std::vector<std::string> parts;
     size_t start = 0;
     while (start <= path.size()) {
-        size_t end = path.find('/', start);
+        size_t end = path.find_first_of(separators, start);
         if (end == std::string_view::npos) end = path.size();
         if (end > start) parts.emplace_back(path.substr(start, end - start));
         start = end + 1;
@@ -39,6 +41,14 @@ void appendParts(std::string_view path, std::deque<std::string> &into, bool fron
     } else {
         into.insert(into.end(), parts.begin(), parts.end());
     }
+}
+
+// Splits an absolute path. Windows takes ".." out before it looks at a link.
+std::string rootAndRest(const std::string &path, path::Style style, std::string &rest) {
+    const std::string text = style == path::Style::Windows ? path::normalize(path, style) : path;
+    std::string root = path::root(text, style);
+    rest = text.substr(std::min(root.size(), text.size()));
+    return root;
 }
 
 } // anonymous namespace
@@ -66,16 +76,16 @@ bool isNetworkMount(const MountEntry &mount) {
     return false;
 }
 
-const MountEntry *mountHolding(std::string_view path, const std::vector<MountEntry> &mounts) {
+const MountEntry *mountHolding(std::string_view path, const std::vector<MountEntry> &mounts, path::Style style) {
     // Both sides as IntakePath keys (NFC), as MountAliases::build does: an
     // NFD mount point must still hold the NFC spelling of a path under it.
     std::string pathKey;
-    if (normalizePath(path, pathKey, path::Style::Posix) != PathStatus::Ok) return nullptr;
+    if (normalizePath(path, pathKey, style) != PathStatus::Ok) return nullptr;
     const MountEntry *best = nullptr;
     size_t bestLength = 0;
     std::string point;
     for (const MountEntry &m : mounts) {
-        if (normalizePath(m.mountPoint, point, path::Style::Posix) != PathStatus::Ok) continue;
+        if (normalizePath(m.mountPoint, point, style) != PathStatus::Ok) continue;
         size_t length = 0;
         if (isKeyUnder(pathKey, point, true)) {
             length = point.size();
@@ -96,37 +106,53 @@ const MountEntry *mountHolding(std::string_view path, const std::vector<MountEnt
     return best;
 }
 
-bool mayResolvePath(std::string_view path, const std::vector<MountEntry> &mounts) {
-    const MountEntry *m = mountHolding(path, mounts);
+bool isSharePath(std::string_view path, path::Style style) {
+    std::string key;
+    if (style != path::Style::Windows || normalizePath(path, key, style) != PathStatus::Ok) return false;
+    // "//?/" and "//./" name devices, a server only as "//?/UNC/".
+    if (key.starts_with("//?/") || key.starts_with("//./")) return text::startsWithAsciiCase(key.substr(4), "UNC/");
+    return key.starts_with("//");
+}
+
+bool mayResolvePath(std::string_view path, const std::vector<MountEntry> &mounts, path::Style style) {
+    const MountEntry *m = mountHolding(path, mounts, style);
     return m != nullptr && !isNetworkMount(*m);
 }
 
 std::string resolveLocalPath(const std::string &path, const std::vector<MountEntry> &mounts,
-                             const LinkReader &readLink, bool *touched, ResolveEnd *end) {
+                             const LinkReader &readLink, path::Style style, bool *touched, ResolveEnd *end) {
     if (touched) *touched = false;
     if (end) *end = ResolveEnd::Complete;
-    if (!readLink || path.empty() || path[0] != '/') {
+    if (!readLink || !path::isAbsolute(path, style)) {
         if (end) *end = ResolveEnd::Missing;
         return path;
     }
-    std::deque<std::string> todo;
-    appendParts(path, todo, false);
     // Resolved so far: no symlink in it, every component examined locally,
     // so ".." is its physical parent.
-    std::string done = "/";
+    std::string rest;
+    std::string done = rootAndRest(path, style, rest);
+    std::deque<std::string> todo;
+    appendParts(rest, todo, false, style);
     int links = 0;
+    // A drive may be a share, and a share has no folder above it: the root
+    // itself says so. "/" does not, as its folders are looked up one by one.
+    const auto onNetwork = [&] { return style == path::Style::Windows && !mayResolvePath(done, mounts, style); };
+    if (onNetwork()) {
+        if (end) *end = ResolveEnd::Network;
+        return path;
+    }
     while (!todo.empty()) {
         std::string name = std::move(todo.front());
         todo.pop_front();
         if (name == ".") continue;
         if (name == "..") {
-            const std::string parent = parentDirectory(done);
+            const std::string parent = parentDirectory(done, style);
             if (!parent.empty()) done = parent;
             continue;
         }
-        const std::string next = pathInFolder(done, name, path::Style::Posix);
+        const std::string next = pathInFolder(done, name, style);
         // Under a network mount, or under none known: not one lstat there.
-        if (!mayResolvePath(next, mounts)) {
+        if (!mayResolvePath(next, mounts, style)) {
             todo.push_front(std::move(name));
             if (end) *end = ResolveEnd::Network;
             break;
@@ -148,28 +174,37 @@ std::string resolveLocalPath(const std::string &path, const std::vector<MountEnt
             break;
         }
         // The link's text replaces it; a relative one is read from `done`.
-        if (target[0] == '/') done = "/";
-        appendParts(target, todo, true);
+        rest = target;
+        if (path::isAbsolute(target, style)) {
+            done = rootAndRest(target, style, rest);
+        } else if (target[0] == '/' || (target[0] == '\\' && style == path::Style::Windows)) {
+            done = path::root(done, style);  // "\a": on the same drive
+        }
+        appendParts(rest, todo, true, style);
+        if (onNetwork()) {
+            if (end) *end = ResolveEnd::Network;
+            break;
+        }
     }
     std::string out = done;
-    for (const std::string &name : todo) out = pathInFolder(out, name, path::Style::Posix);
-    const std::string clean = lexicalAbsolutePath(out);
+    for (const std::string &name : todo) out = pathInFolder(out, name, style);
+    const std::string clean = lexicalAbsolutePath(out, style);
     return clean.empty() ? path : clean;
 }
 
 ShareLinkRead readShareLink(const std::string &link, const std::vector<MountEntry> &mounts,
-                            const LinkReader &readLink) {
+                            const LinkReader &readLink, path::Style style) {
     ShareLinkRead out;
     // 1. Lexically clean: the spelling foobar2000's items use (no trailing
     // slash), and the one the parent and name are cut from.
-    out.linkPath = lexicalAbsolutePath(link);
+    out.linkPath = lexicalAbsolutePath(link, style);
     if (out.linkPath.empty() || !readLink) return out;  // Missing: nothing may be examined
-    if (out.linkPath == "/") {
+    const std::string parent = parentDirectory(out.linkPath, style);
+    if (parent.empty()) {  // a root
         out.status = ShareLinkStatus::NotLink;
         return out;
     }
-    const std::string parent = parentDirectory(out.linkPath);
-    const std::string_view name = std::string_view(out.linkPath).substr(parent.size() == 1 ? 1 : parent.size() + 1);
+    const std::string_view name = path::fileName(out.linkPath, style);
 
     // 2. The parent, resolved locally. Only a walk that finished leaves a
     // folder with no symlink in it, so that an lstat of the link below
@@ -177,7 +212,7 @@ ShareLinkRead readShareLink(const std::string &link, const std::vector<MountEntr
     // at a missing folder keeps the rest as written, and lexical ".." in a
     // link's text could then name a folder never examined.
     ResolveEnd end = ResolveEnd::Complete;
-    out.resolvedParent = resolveLocalPath(parent, mounts, readLink, nullptr, &end);
+    out.resolvedParent = resolveLocalPath(parent, mounts, readLink, style, nullptr, &end);
     switch (end) {
         case ResolveEnd::Complete: break;
         case ResolveEnd::Missing: return out;
@@ -190,8 +225,8 @@ ShareLinkRead readShareLink(const std::string &link, const std::vector<MountEntr
     }
 
     // 3. The link itself must lie on a local filesystem by the mount table.
-    const std::string path = pathInFolder(out.resolvedParent, name, path::Style::Posix);
-    if (!mayResolvePath(path, mounts)) {
+    const std::string path = pathInFolder(out.resolvedParent, name, style);
+    if (!mayResolvePath(path, mounts, style)) {
         out.status = ShareLinkStatus::OnNetwork;
         return out;
     }
@@ -209,14 +244,17 @@ ShareLinkRead readShareLink(const std::string &link, const std::vector<MountEntr
     // physically (the walk resolves it, so the text is not cleaned first),
     // and the walk stops where it enters a network mount. A target that
     // does not exist (an unmounted share's mount point) is still a Link.
-    const std::string target = text[0] == '/' ? text : pathInFolder(out.resolvedParent, text, path::Style::Posix);
+    const std::string target = path::isAbsolute(text, style) ? text
+                               : style == path::Style::Windows && (text[0] == '/' || text[0] == '\\')
+                                   ? pathInFolder(path::root(out.resolvedParent, style), text, style)
+                                   : pathInFolder(out.resolvedParent, text, style);
     ResolveEnd targetEnd = ResolveEnd::Complete;
-    const std::string resolved = resolveLocalPath(target, mounts, readLink, nullptr, &targetEnd);
+    const std::string resolved = resolveLocalPath(target, mounts, readLink, style, nullptr, &targetEnd);
     if (targetEnd == ResolveEnd::Loop) {
         out.status = ShareLinkStatus::Loop;
         return out;
     }
-    out.rawTarget = lexicalAbsolutePath(resolved);
+    out.rawTarget = lexicalAbsolutePath(resolved, style);
     out.status = ShareLinkStatus::Link;
     return out;
 }
@@ -257,8 +295,8 @@ WatchSet WatchSet::build(const std::vector<std::string> &candidates, const std::
         e.original = lexicalAbsolutePath(candidate, style);
         if (e.original.empty() || e.original == "/") continue;
         e.fsPath = e.original;
-        if (style == path::Style::Posix && readLink && mayResolvePath(e.original, mounts)) {
-            e.fsPath = resolveLocalPath(e.original, mounts, readLink, &e.resolved);
+        if (style == path::Style::Posix && readLink && mayResolvePath(e.original, mounts, style)) {
+            e.fsPath = resolveLocalPath(e.original, mounts, readLink, style, &e.resolved);
         }
         if (e.fsPath == "/") continue;
         e.originalKey = keyFor(e.original, style);

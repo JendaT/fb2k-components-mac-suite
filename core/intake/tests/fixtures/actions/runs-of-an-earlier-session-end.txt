@@ -1,0 +1,114 @@
+0 Debug [intake] execute: removed execute-20260101-000000-5.run: a run file written before a start that never happened (no output)
+0 Debug [intake] execute: removed execute-20260101-000000-7.run: unusable run file (format is not 1)
+0 Debug [intake] execute: removed execute-20260101-000000-8.json: an output file with no run file
+0 Info [intake] execute: removed 3 leftover file(s) from /cache that belonged to no run
+0 Info [intake] execute: adopted a run from an earlier session: pid 90, 2 roots: itk_00000001 itk_00000002 (run file execute-20260101-000000-1.run); intake commands wait until it ends
+0 bar: Placing 2 albums… 0/2
+0 Info [intake] resume: adopted a run from an earlier session: pid 91, 1 root: itk_00000003 (run file execute-20260101-000000-2.run); intake commands wait until it ends
+0 bar: Resuming placement of Artist 3 – Album 3… (+1 more) 0/1
+0 Debug [intake] execute: the run file execute-20260101-000000-3.run has no pid (written before its start); pid 92 still has its output open
+0 Info [intake] execute: adopted a run from an earlier session: pid 92, 1 root: itk_00000004 (run file execute-20260101-000000-3.run); intake commands wait until it ends
+0 bar: Placing Artist 4 – Album 4… (+2 more) 0/1
+0 Info [intake] execute: a run from an earlier session has ended (no pid recorded, 1 root: itk_00000005, run file execute-20260101-000000-4.run); applying its result
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 Info [intake] execute: a run from an earlier session has ended (pid 80, 1 root: itk_00000009, run file execute-20260101-000000-6.run); applying its result
+0 Debug [intake] tooltip itk_00000009 until its status changes: execute: File error: no way
+0 ERROR [intake] execute failed for 1 root: File error: no way (/Income/9)
+0 refresh
+0 told: the scan is done
+0 Debug [intake] execute: deleted 2 file(s) of execute-20260101-000000-4
+0 Debug [intake] execute: deleted 2 file(s) of execute-20260101-000000-6
+0 lane: another intake command is still running (execute) (busy); build: execute running
+0 run files: /cache/execute-20260101-000000-1.json /cache/execute-20260101-000000-1.run /cache/execute-20260101-000000-2.run /cache/execute-20260101-000000-3.json /cache/execute-20260101-000000-3.run /cache/intake-1-2.json /cache/tagwrite-93.json /cache/tagwrite-93.run /cache/tagwrite-94.json /cache/tagwrite-94.run
+0 watched: 90 91 92
+0 auto-scan of web: lane taken
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 menu: [Propose (execute running) -] [Assign to other collection (execute running)… -] [Approve (execute running) -] [Reject (execute running)… -] [Execute placement (execute running)… -] [Resume placement (execute running) -] [Swap to library paths -] [Delete local copy (execute running)… -] [Refresh intake status]
+
+# the reload after the one that had ended
+0 loaded
+0 Info [intake] run execute-20260101-000000-4: swap/delete as chosen at its start (swap, then delete)
+0 Debug [intake] delete: income-row census over 1 playlist(s): 1 income entries in 1, 0 unchecked
+0 Info [intake] execute: after run execute-20260101-000000-4: swap for 1 root (1 playlist row(s) in 1 playlist(s)), then delete
+0 swap of 1
+0 the swap ends
+0 Info [intake] delete-local: itk_00000005: local copy kept after run execute-20260101-000000-4: another intake command is still running (execute)
+0 refresh
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000005 delete-local: local copy kept: another intake command is still running (execute)
+0 loaded
+
+# the others end
+0 the process 91 ends
+0 Info [intake] resume: the run adopted from an earlier session (pid 91) has ended
+0 Debug [intake] tooltip itk_00000003 until its status changes: resume: Intake CLI not available: the run left no readable output (cannot open)
+0 ERROR [intake] resume failed for 1 root: Intake CLI not available: the run left no readable output (cannot open)
+0 refresh
+0 bar: Placing Artist 4 – Album 4… (+1 more) 0/1
+0 Debug [intake] execute: deleted 1 file(s) of execute-20260101-000000-2
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000003 resume: Intake CLI not available: the run left no readable output (cannot open)
+    itk_00000005 delete-local: local copy kept: another intake command is still running (execute)
+0 the process 90 ends
+0 Info [intake] execute: the run adopted from an earlier session (pid 90) has ended
+0 Info [intake] execute: done for 2 roots
+0 refresh, and tell
+0 bar: Placing Artist 4 – Album 4… 0/1
+0 Debug [intake] execute: deleted 2 file(s) of execute-20260101-000000-1
+0 watched: 92
+0 run files: /cache/execute-20260101-000000-3.json /cache/execute-20260101-000000-3.run /cache/intake-1-2.json /cache/tagwrite-93.json /cache/tagwrite-93.run /cache/tagwrite-94.json /cache/tagwrite-94.run
+0 loaded
+0 Info [intake] run execute-20260101-000000-1: swap/delete as chosen at its start (swap, then delete)
+0 Debug [intake] delete: income-row census over 1 playlist(s): 1 income entries in 1, 0 unchecked
+0 Info [intake] execute: after run execute-20260101-000000-1: swap for 2 roots (1 playlist row(s) in 1 playlist(s)), then delete
+0 swap of 1
+0 the process 92 ends
+0 Info [intake] execute: the run adopted from an earlier session (pid 92) has ended
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 4 – Album 4 [check]
+0 Debug [intake] execute: deleted 2 file(s) of execute-20260101-000000-3
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000003 resume: Intake CLI not available: the run left no readable output (cannot open)
+    itk_00000005 delete-local: local copy kept: another intake command is still running (execute)
+0 loaded
+0 the swap ends
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: "Then delete the local copies" in the Execute sheet confirms gc for 2 roots of run execute-20260101-000000-1
+0 Info [intake] gc: starting for 2 roots: itk_00000001 itk_00000002
+0 bar: Deleting local copies of 2 albums…
+0 mute /Income/1,/Income/2
+0 Debug [intake] run: gc itk_00000001 itk_00000002 --json
+0 runs gc | itk_00000001 | itk_00000002 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000003 resume: Intake CLI not available: the run left no readable output (cannot open)
+    itk_00000005 delete-local: local copy kept: another intake command is still running (execute)
+0 exit 0
+0 unmute 1
+0 Debug [intake] gc: ok, exit 0, 0.00 s
+0 Info [intake] gc: done for 2 roots
+0 bar: Deleted local copies of 2 albums [check]
+0 refresh
+0 Info [intake] run execute-20260101-000000-3: swap/delete as chosen at its start (swap, then delete)
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Info [intake] execute: after run execute-20260101-000000-3: swap for 1 root (0 playlist row(s) in 0 playlist(s)), then delete
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: "Then delete the local copies" in the Execute sheet confirms gc for 1 root of run execute-20260101-000000-3
+0 Info [intake] gc: starting for 1 root: itk_00000004
+0 bar: Deleting local copies of Artist 4 – Album 4…
+0 mute /Income/4
+0 Debug [intake] run: gc itk_00000004 --json
+0 runs gc | itk_00000004 | --json > /cache/
+0 exit 0
+0 unmute 2
+0 Debug [intake] gc: ok, exit 0, 0.00 s
+0 Info [intake] gc: done for 1 root
+0 bar: Deleted local copies of Artist 4 – Album 4 [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000003 resume: Intake CLI not available: the run left no readable output (cannot open)
+    itk_00000005 delete-local: local copy kept: another intake command is still running (execute)
+0 loaded
+0 run files: /cache/intake-1-2.json /cache/tagwrite-93.json /cache/tagwrite-93.run /cache/tagwrite-94.json /cache/tagwrite-94.run
+0 the others: tags begin in /cache;setup begins in /cache;tags adopt tagwrite-93;tags finish tagwrite-94;
