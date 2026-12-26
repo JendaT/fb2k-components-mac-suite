@@ -67,7 +67,7 @@ void testDraws() {
                         const HostedView with = notesHost({note(1, 2, name)}, style, glass);
                         const HostedView blank = notesHost({note(1, 2, sticky ? "sticky" : "quiet", "")}, style, glass);
                         const NSRect row = rowOfNote(with, 1);
-                        if (sticky) CHECK(NSHeight(row) > 60, "a sticky note is taller");
+                        if (sticky) CHECK(NSHeight(row) > 50, "a sticky note is taller");
                         else CHECK_DOUBLE_EQ(NSHeight(row), style ? 28 : 22, "the note's height");
                         const Bitmap got = drawHosted(with.view, NSMakeRect(0, 0, 400, 200), appearance);
                         const Bitmap none = drawHosted(blank.view, NSMakeRect(0, 0, 400, 200), appearance);
@@ -121,7 +121,7 @@ void testDraws() {
     CHECK(inkCount(drawn, 300, NSMinY(row), 392, NSMaxY(row), paper, 8) > 20, "on one line that fills the row");
 }
 
-// As for the lines the system lays out: three are as high as the paper has room for.
+// As for the lines the system lays out: two are as high as a new note has room for.
 void testStickyLines() {
     g_context = "a sticky note's lines";
     const auto inkedLines = [](const std::string &words) {
@@ -129,17 +129,66 @@ void testStickyLines() {
         const NSRect row = rowOfNote(host, 1);
         const Bitmap drawn = drawHosted(host.view, NSMakeRect(0, 0, 400, 200), NSAppearanceNameAqua);
         const RGBA paper = drawn.at(200, NSMinY(row) + 8);
-        const CGFloat line = (NSHeight(row) - 26) / 3;
+        const CGFloat line = (NSHeight(row) - 26) / 2;
         int lines = 0;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 2; i++) {
             const CGFloat y = NSMinY(row) + 13 + i * line;
             lines += inkCount(drawn, 90, y, 310, y + line, paper, 40) > 10;
         }
         return lines;
     };
     CHECK_EQ(inkedLines("one"), 1, "one line");
-    CHECK_EQ(inkedLines("one\ntwo\nthree"), 3, "three");
-    CHECK_EQ(inkedLines("one\ntwo\nthree\nfour"), 3, "and no more");
+    CHECK_EQ(inkedLines("one\ntwo"), 2, "two");
+    CHECK_EQ(inkedLines("one\ntwo\nthree"), 2, "and no more");
+}
+
+ShownNote sticky(uint64_t id, int64_t at, bool over, simplaylist::NoteLook look = {}) {
+    return {.id = id, .words = "Keep this order, it works", .style = "sticky", .at = at, .underHeader = true, .over = over, .look = look};
+}
+
+// Where these notes are, a draw differs from one without words or notes; and nowhere else.
+void checkDrawnIn(const HostedView &with, const HostedView &without, NSRect reach, int least, NSAppearanceName appearance) {
+    const Bitmap got = drawHosted(with.view, NSMakeRect(0, 0, 400, 200), appearance);
+    const Bitmap none = drawHosted(without.view, NSMakeRect(0, 0, 400, 200), appearance);
+    int inside = 0, outside = 0;
+    for (CGFloat y = 0; y < 200; y++) {
+        for (CGFloat x = 0; x < 400; x++) {
+            if (sameRGB(got.at(x, y), none.at(x, y), 0)) continue;
+            (NSPointInRect(NSMakePoint(x, y), reach) ? inside : outside)++;
+        }
+    }
+    CHECK(inside > least, "it's drawn");
+    CHECK_EQ(outside, 0, "and nothing else changes");
+}
+
+void testStickyPaper() {
+    for (const long style : {(long)simplaylist::kDisplayStyleList, (long)simplaylist::kDisplayStyleRows}) {
+        for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+            const std::string in = std::string(style ? ", Rows" : ", List") + (appearance == NSAppearanceNameAqua ? ", light" : ", dark");
+            g_context = "a note over a track" + in;
+            const HostedView over = notesHost({sticky(1, 2, true), sticky(2, 2, true, {2, 250, true})}, style);
+            const HostedView none = notesHost({}, style);
+            CHECK_EQ(over.view.rowCount, none.view.rowCount, "takes no row");
+            const jl::Rect paper = over.view.at.paperOf(1), tag = over.view.at.paperOf(2);
+            checkDrawnIn(over, none, NSInsetRect(NSUnionRect(jl::cg(paper), jl::cg(tag)), -6, -6), 1000, appearance);
+            const Bitmap drawn = drawHosted(over.view, NSMakeRect(0, 0, 400, 200), appearance);
+            CHECK(sameRGB(drawn.at(paper.x + 11, paper.bottom() - 11), {222, 189, 71, 255}, 3), "its turned-up corner is at the left");
+            CHECK(!sameRGB(drawn.at(paper.x + 2, paper.bottom() - 2), {255, 232, 122, 255}, 40), "under which there is no paper");
+            CHECK(sameRGB(drawn.at(tag.x + 3, tag.y + 3), {255, 232, 122, 255}, 3), "the tag is of the same paper");
+            CHECK(!sameRGB(drawn.at(tag.x + 10, std::floor(tag.centre().y)), {255, 232, 122, 255}, 40), "with writing on it");
+
+            g_context = "a sticky note folded away" + in;
+            const HostedView shut = notesHost({sticky(1, 2, false, {2, 250, true})}, style);
+            ShownNote empty = sticky(1, 2, false, {2, 250, true});
+            empty.words = "";
+            const HostedView blank = notesHost({empty}, style);
+            CHECK_DOUBLE_EQ(NSHeight(rowOfNote(shut, 1)), style ? 28 : 22, "one row high");
+            const jl::Rect folded = shut.view.at.paperOf(1);
+            checkDrawnIn(shut, blank, NSMakeRect(folded.x, folded.y, folded.w - 18, folded.h), 60, appearance);
+            const Bitmap sign = drawHosted(shut.view, NSMakeRect(0, 0, 400, 200), appearance);
+            CHECK(!sameRGB(sign.at(folded.right() - 9, folded.centre().y - 2), {255, 232, 122, 255}, 40), "a plus brings it back");
+        }
+    }
 }
 
 void testEmptied() {
@@ -225,6 +274,22 @@ void testMouse() {
                   "Edit Note... | Style | - | Move Up | Move Down | - | Delete Note...", "its own menu, by either click");
         CHECK(named(named(g_menu, @"Style").submenu, @"Quiet").state == NSControlStateValueOn, "with its style");
     }
+
+    CHECK(store.edit(ref, added, "On the way", "sticky") == jl::simplaylist::NoteSave::Saved, "a sticky note");
+    simplaylist::openPanels().alive()[0]->notesChanged(ref);
+    const jl::Rect paper = p.at().paperOf(added);
+    const auto inWindow = [&](CGFloat x, CGFloat y) { return [p.view() convertPoint:NSMakePoint(x, y) toView:nil]; };
+    const auto look = [&] { return store.notesOf(ref)[1].look; };
+    [p.view() mouseDown:p.mouse(NSEventTypeLeftMouseDown, inWindow(paper.right() - 4, paper.bottom() - 4))];
+    [p.view() mouseDragged:p.mouse(NSEventTypeLeftMouseDragged, inWindow(paper.right() - 54, paper.bottom() - 4))];
+    CHECK_DOUBLE_EQ(p.at().paperOf(added).w, 200, "its corner goes with the mouse");
+    CHECK_EQ(look().width, 250, "and nothing is saved yet");
+    [p.view() mouseUp:p.mouse(NSEventTypeLeftMouseUp, inWindow(paper.right() - 54, paper.bottom() - 4))];
+    CHECK(look() == (simplaylist::NoteLook{2, 200, false}), "it is, once let go");
+    p.click(p.view(), inWindow(p.at().paperOf(added).right() - 8, paper.y + 8));
+    CHECK(look() == (simplaylist::NoteLook{2, 200, true}), "its button folds it away");
+    CHECK_STR(chosen(state().active), before, "still nothing is selected");
+
     NSMenu *menu = p.trackMenu(NSMakeRange(2, 1));
     CHECK([named(menu, @"Add Note").submenu.itemArray.lastObject.title isEqualToString:@"At End of Playlist..."], "a track's has Add Note");
     for (const uint64_t id : {first, added}) CHECK(store.remove(ref, id) == jl::simplaylist::NoteSave::Saved, "gone");
@@ -237,6 +302,7 @@ int main() {
         startHostedViews();
         testDraws();
         testStickyLines();
+        testStickyPaper();
         testEmptied();
         testGrid();
         testMouse();

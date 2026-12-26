@@ -583,7 +583,7 @@ static void testMenus() {
     const size_t styles = before.find("\nDisplay Style\n");
     CHECK(styles != std::string::npos, "with its styles");
     // Add Note came after what was recorded.
-    before.insert(before.find("\n-\n", styles) + 1, "Add Note\n  Above This Track...\n  Above This Album...\n  At End of Playlist...\n");
+    before.insert(before.find("\n-\n", styles) + 1, "Add Note\n  Above This Track...\n  Over This Track...\n  Above This Album...\n  At End of Playlist...\n");
     CHECK_STR(shown, before, "the same track menu");
     CHECK_STR(chosen(0).substr(0, 9), "000011000", "for the same tracks");
 

@@ -73,11 +73,13 @@ public:
     // The user's changes, each saved at once and read back. If that fails the notes are as they were.
     NoteSave edit(const PlaylistRef &ref, uint64_t id, const std::string &words, const std::string &style);
     NoteSave remove(const PlaylistRef &ref, uint64_t id);
+    NoteSave setLook(const PlaylistRef &ref, uint64_t id, const NoteLook &look);
+    NoteSave setOver(const PlaylistRef &ref, uint64_t id, bool over);
     NoteSave move(const PlaylistRef &ref, uint64_t id, bool up, const HasHeader &hasHeader);
     bool canMove(const PlaylistRef &ref, uint64_t id, bool up, const HasHeader &hasHeader);
     // A place for a note still being written, which moves with the playlist's changes. edit() makes a note of it. 0 if
     // the playlist takes no note.
-    uint64_t beginDraft(const PlaylistRef &ref, size_t at, bool underHeader = false);
+    uint64_t beginDraft(const PlaylistRef &ref, size_t at, bool underHeader = false, bool over = false);
     void dropDraft(const PlaylistRef &ref, uint64_t id);
 
     // on_quit: what is still to be saved is saved now, and nothing is written later.

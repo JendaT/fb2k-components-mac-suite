@@ -84,6 +84,7 @@ void PanelController::viewportMoved() {
     updateHeader();
     markCoversOutside();
     if (m_linksOffered) m_links.viewportMoved(*m_list, m_edit);
+    recheckCornerCursor();
     m_parts->activity->note(m_parts->buildClock());
 }
 
@@ -195,6 +196,7 @@ void PanelController::reload() {
     document();
     redraw();
     if (m_linksOffered) m_links.layoutReloaded(*m_list);
+    recheckCornerCursor();
 }
 
 void PanelController::setSelection(const IndexSet &selection) {
@@ -425,7 +427,9 @@ PaintState PanelController::paintState() const {
     state.focused = !m_focusRingHidden && m_view->listFocused();
     state.dragging = m_dragging;
     state.dropRow = m_dropRow;
-    state.notes = m_notes;
+    state.notes = m_rowNotes;
+    state.notesOver = m_overNotes;
+    state.visibleWidth = m_laid.w;
     if (const GridLayout *tiles = grid()) {
         state.caret = m_grid.caret();
         state.focusOnTile = tiles->groupCount() > 0 && m_grid.focusOnTile(*tiles, m_selection.focus);
@@ -455,6 +459,7 @@ PanelLook PanelController::look() const {
 ToolTip PanelController::listToolTip(Point at) const {
     if (!open()) return {};
     const Point point = m_list->toDocument(at);
+    if (const ShownNote *note = noteOverTrackAt(point)) return {noteToolTip(*note), papers().of(note->id)->box};
     const int64_t row = rowAt(point);
     if (row < 0) return {};
     Rect over = rowBox(row);
@@ -462,8 +467,8 @@ ToolTip PanelController::listToolTip(Point at) const {
     if (style() == kDisplayStyleList && m_rows.headerDisplayStyle() == 3 && point.x < m_groupWidth) {
         text = artCaption(row);
         over.w = m_groupWidth;
-    } else if (const int64_t note = m_rows.noteIndexForRow(row); note >= 0 && (size_t)note < m_notes.size()) {
-        text = noteToolTip(m_notes[(size_t)note]);
+    } else if (const int64_t note = m_rows.noteIndexForRow(row); note >= 0 && (size_t)note < m_rowNotes.size()) {
+        text = noteToolTip(m_rowNotes[(size_t)note]);
     } else if (const int64_t index = m_rows.playlistIndexForRow(row); m_decorations && index >= 0) {
         if (const RowDecorationData *known = m_decorationCache.row(index)) text = known->tooltip;
     }
@@ -598,6 +603,7 @@ void PanelController::pressed(PanelPart part, const PanelPointer &p) {
     if (style() == kDisplayStyleGrid && m_grid.press(*m_gridHost, input)) return;
     m_notePress = noteAt(input.at);
     if (m_notePress) {
+        if (showsNotes()) m_noteHold.begin(papers(), *m_notePress, input.at, p.clicks);
         m_edit.dropPressed();
         m_selection.dropPress();
         m_pressed.reset();   // the selected tracks aren't under the mouse
@@ -612,6 +618,10 @@ void PanelController::pressed(PanelPart part, const PanelPointer &p) {
 void PanelController::dragged(PanelPart part, const PanelPointer &p) {
     if (!open()) return;
     if (part == PanelPart::Header) m_header->drag(p);
+    if (part == PanelPart::List && m_notePress) {
+        dragCorner(m_list->toDocument(p.at));
+        return;
+    }
     if (part != PanelPart::List || m_dragging || !m_pressed) return;
     if (!draggedFrom(*m_pressed, p.at)) return;
     m_links.dragBegan(*m_list, m_edit);
@@ -623,8 +633,7 @@ void PanelController::released(PanelPart part, const PanelPointer &p) {
     if (!open()) return;
     if (part == PanelPart::Header) m_header->release(p);
     if (part == PanelPart::List && m_notePress) {
-        const uint64_t note = *std::exchange(m_notePress, std::nullopt);   // before the editor, which may run the event loop
-        if (p.clicks == 2 && note != kNoNote) editNote(note);
+        releaseNote(m_list->toDocument(p.at), p.clicks);
         return;
     }
     if (part != PanelPart::List || !m_pressed) return;
@@ -642,7 +651,7 @@ void PanelController::pressCancelled(PanelPart part) {
     if (part == PanelPart::Header) m_header->cancel();
     if (part != PanelPart::List) return;
     m_pressed.reset();
-    m_notePress.reset();
+    if (std::exchange(m_notePress, std::nullopt) && m_noteHold.onCorner()) refreshNotes();   // to the size it's kept with
     m_selection.dropPress();
     m_links.dropPressed(m_edit);
 }
@@ -650,12 +659,13 @@ void PanelController::pressCancelled(PanelPart part) {
 void PanelController::hovered(PanelPart part, std::optional<Point> at) {
     if (!open()) return;
     if (part == PanelPart::Header) m_header->hover(at);
-    if (part != PanelPart::List || !m_linksOffered) return;
-    if (at) {
+    if (part != PanelPart::List) return;
+    if (m_linksOffered && at) {
         m_links.mouse(*m_list, m_edit, *at, true, false);
-    } else {
+    } else if (m_linksOffered) {
         m_links.mouseGone(*m_list);
     }
+    showCornerCursor(at);
 }
 
 bool PanelController::cursorWanted(PanelPart part, Point at) {
@@ -665,9 +675,10 @@ bool PanelController::cursorWanted(PanelPart part, Point at) {
         m_header->cursorWanted(at);
         return m_headerEvents->cursorSet;
     }
-    if (part != PanelPart::List || !m_linksOffered) return false;
+    if (part != PanelPart::List) return false;
     m_list->cursorSet = false;
-    return m_links.mouse(*m_list, m_edit, at, false, true) && m_list->cursorSet;
+    const bool links = m_linksOffered && m_links.mouse(*m_list, m_edit, at, false, true) && m_list->cursorSet;
+    return showCornerCursor(at) || links;
 }
 
 bool PanelController::wheel(const WheelInput &w, WheelPhase phase) {

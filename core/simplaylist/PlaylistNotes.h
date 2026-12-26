@@ -15,6 +15,7 @@
 
 #include "common/Base.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -27,6 +28,25 @@ JL_COMPONENT_BEGIN(simplaylist)
 
 inline constexpr size_t kMaxNoteLength = 2000;  // characters
 inline constexpr size_t kMaxNotes = 500;        // in one playlist
+
+// The style drawn as a sheet of paper. Only it has a look, and only it can lie over its track.
+inline constexpr std::string_view kStickyStyle = "sticky";
+
+// A sticky note's paper: the text's lines it has room for, its width in points, and whether it is folded away.
+struct NoteLook {
+    static constexpr int kMinLines = 1, kMaxLines = 20;
+    static constexpr int kMinWidth = 80, kMaxWidth = 1000;
+    int lines = 2;
+    int width = 250;
+    bool collapsed = false;
+    bool operator==(const NoteLook &) const = default;
+};
+// The nearest one allowed.
+inline NoteLook allowedLook(NoteLook look) {
+    look.lines = std::clamp(look.lines, NoteLook::kMinLines, NoteLook::kMaxLines);
+    look.width = std::clamp(look.width, NoteLook::kMinWidth, NoteLook::kMaxWidth);
+    return look;
+}
 
 // A track by its location. The path's bytes stay the playlist's until the list changes.
 struct TrackAt {
@@ -59,6 +79,9 @@ struct Note {
     size_t at = 0;
     // Directly above its track, below that one's album or disc header if it has one; else above the header.
     bool underHeader = false;
+    // It lies over its track and takes no row. Sticky notes only, and at the end, where there's no track, it has its row.
+    bool over = false;
+    NoteLook look;
     std::optional<TrackKey> next;  // the track below it, none at the end
     std::optional<TrackKey> prev;  // the track above it, none at the start
     bool lost = false;             // neither track was found: `at` is only its old number, and the keys are the old ones
@@ -72,7 +95,7 @@ struct Note {
 };
 
 struct NoteList {
-    std::vector<Note> notes;  // by `at`; those at one place in display order, the ones under a header last
+    std::vector<Note> notes;  // by `at`; those at one place in display order, under a header later, over the track last
     size_t count = 0;         // the track count the places are right for
     // The list was emptied. Until notesSettle finds tracks in it, keys, `was` and `order` are those from before.
     bool refilling = false;
@@ -141,12 +164,16 @@ void notesSettle(NoteList &list, const NoteTracks &tracks, NoteSnapshots &snapsh
 bool noteTextAllowed(std::string_view words);
 uint64_t noteAdd(NoteList &list, const std::string &words, const std::string &style, size_t at, const NoteTracks &tracks,
                  bool underHeader = false);
-uint64_t noteAddDraft(NoteList &list, size_t at, const NoteTracks &tracks, bool underHeader = false);
+uint64_t noteAddDraft(NoteList &list, size_t at, const NoteTracks &tracks, bool underHeader = false, bool over = false);
+// A style other than sticky puts a note that lay over its track directly above it.
 bool noteEdit(NoteList &list, uint64_t id, const std::string &words, const std::string &style, const NoteTracks &tracks);
 bool noteDelete(NoteList &list, uint64_t id);
+bool noteSetLook(NoteList &list, uint64_t id, const NoteLook &look);
+// Over its track, or directly above it. Refused for another style than sticky and at the end.
+bool noteSetOver(NoteList &list, uint64_t id, bool over, const NoteTracks &tracks);
 // Whether the track there has an album or disc header, which a note passes on its own.
 using HasHeader = std::function<bool(size_t)>;
-// Past one track, or first past a note at its place or the header there.
+// Past one track, or first past a note at its place or the header there; over a track, to the next track.
 bool noteCanMove(const NoteList &list, uint64_t id, bool up, const HasHeader &hasHeader);
 bool noteMove(NoteList &list, uint64_t id, bool up, const NoteTracks &tracks, const HasHeader &hasHeader);
 

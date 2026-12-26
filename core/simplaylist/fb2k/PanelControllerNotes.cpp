@@ -109,6 +109,28 @@ HasHeader headersOf(const Notes &notes) {
     return asked ? asked->headersIn(notes.playlist) : [](size_t) { return false; };
 }
 
+void turnOver(const Notes &notes, uint64_t id) {
+    runGuarded("Note over track", [&] {
+        change(notes, [&] {
+            const std::optional<Note> note = notes.find(id);
+            return note ? notes.store().setOver(notes.playlist, id, !note->over) : NoteSave::Gone;
+        });
+        notes.reveal(id);
+    });
+}
+
+void relook(const Notes &notes, uint64_t id, const std::function<void(NoteLook &)> &edit) {
+    runGuarded("Note look", [&] {
+        change(notes, [&] {
+            const std::optional<Note> note = notes.find(id);
+            if (!note) return NoteSave::Gone;
+            NoteLook look = note->look;
+            edit(look);
+            return notes.store().setLook(notes.playlist, id, look);
+        });
+    });
+}
+
 void move(const Notes &notes, uint64_t id, bool up) {
     runGuarded("Note move", [&] {
         change(notes, [&] { return notes.store().move(notes.playlist, id, up, headersOf(notes)); });
@@ -137,7 +159,8 @@ std::vector<ShownNote> PanelController::readNotes() const {
     if (!current || !m_parts->callbacks) return shown;
     runGuarded("Notes", [&] {
         for (Note &note : m_parts->callbacks->notes().notesOf(*current)) {
-            shown.push_back({note.id, std::move(note.words), std::move(note.style), (int64_t)note.at, note.underHeader, note.lost});
+            shown.push_back({.id = note.id, .words = std::move(note.words), .style = std::move(note.style), .at = (int64_t)note.at,
+                             .underHeader = note.underHeader, .over = note.over, .lost = note.lost, .look = note.look});
         }
     });
     return shown;
@@ -148,10 +171,17 @@ bool PanelController::showsNotes() const { return !m_notes.empty() && style() !=
 
 void PanelController::placeNotes() {
     std::vector<LayoutNote> places;
+    m_rowNotes.clear();
+    m_overNotes.clear();
     if (showsNotes()) {
         const double sticky = lineOf(stickyNoteFont(m_styled.displaySize));
         for (const ShownNote &note : m_notes) {
-            places.push_back({note.at, note.underHeader, noteHeight(note.style, style(), m_rows.rowHeight, m_styled.displaySize, sticky)});
+            if (note.liesOver(m_rows.itemCount)) {
+                m_overNotes.push_back(note);
+                continue;
+            }
+            m_rowNotes.push_back(note);
+            places.push_back({note.at, note.underHeader, noteHeight(note, style(), m_rows.rowHeight, m_styled.displaySize, sticky)});
         }
     }
     m_rows.setNotes(std::move(places));
@@ -182,14 +212,27 @@ void PanelController::notesChanged(const PlaylistRef &playlist) {
 }
 
 int64_t PanelController::rowOfNote(uint64_t id) const {
-    if (!showsNotes()) return -1;
-    const auto found = std::ranges::find(m_notes, id, &ShownNote::id);
-    return found == m_notes.end() ? -1 : m_rows.rowForNote(found - m_notes.begin());
+    const auto found = std::ranges::find(m_rowNotes, id, &ShownNote::id);
+    return found == m_rowNotes.end() ? -1 : m_rows.rowForNote(found - m_rowNotes.begin());
 }
 
 void PanelController::revealNote(uint64_t id, const PlaylistRef &playlist) {
     if (!open() || m_session->current() != playlist) return;
     if (const int64_t row = rowOfNote(id); row >= 0) reveal(rowBox(row));
+    const auto over = std::ranges::find(m_overNotes, id, &ShownNote::id);
+    if (over == m_overNotes.end()) return;
+    reveal(rowBox(m_rows.rowForPlaylistIndex(over->at)));
+    const auto paper = papers().of(id);
+    if (!paper || paper->box.empty()) return;
+    reveal(paper->box);
+    // It keeps to the part shown before a scroll sideways.
+    if (m_offset.x > paper->box.x) document({paper->box.x, m_offset.y});
+}
+
+NotePapers PanelController::papers() const { return NotePapers(m_rows, paintState(), lineOf(stickyNoteFont(m_styled.displaySize))); }
+
+const ShownNote *PanelController::noteOverTrackAt(Point inDocument) const {
+    return m_overNotes.empty() ? nullptr : papers().overTrackAt(inDocument);
 }
 
 HasHeader PanelController::headersIn(const PlaylistRef &playlist) {
@@ -200,9 +243,67 @@ HasHeader PanelController::headersIn(const PlaylistRef &playlist) {
 // MARK: - A press on one
 
 std::optional<uint64_t> PanelController::noteAt(Point inDocument) const {
+    if (const ShownNote *over = noteOverTrackAt(inDocument)) return over->id;
     const std::optional<int64_t> note = notePressed(*m_list, inDocument);
     if (!note) return std::nullopt;
-    return *note >= 0 && (size_t)*note < m_notes.size() ? m_notes[(size_t)*note].id : kNoNote;
+    return *note >= 0 && (size_t)*note < m_rowNotes.size() ? m_rowNotes[(size_t)*note].id : kNoNote;
+}
+
+// Before it is saved. The rows below move along.
+void PanelController::showLook(uint64_t id, const NoteLook &look) {
+    const auto note = std::ranges::find(m_notes, id, &ShownNote::id);
+    if (note == m_notes.end()) return;
+    note->look = look;
+    placeNotes();
+    m_dropRow = -1;
+    reload();
+}
+
+void PanelController::dragCorner(Point at) {
+    if (!m_noteHold.onCorner() || !showsNotes()) return;
+    if (const auto look = m_noteHold.drag(papers(), at, lineOf(stickyNoteFont(m_styled.displaySize)))) showLook(*m_notePress, *look);
+}
+
+void PanelController::releaseNote(Point at, int clicks) {
+    const uint64_t note = *std::exchange(m_notePress, std::nullopt);   // before the editor, which may run the event loop
+    if (!showsNotes()) return;
+    const NotePress::Outcome outcome = m_noteHold.end(papers(), at, clicks);
+    if (outcome.look) changeLook(note, *outcome.look);
+    else if (outcome.edits) editNote(note);
+}
+
+void PanelController::changeLook(uint64_t id, const NoteLook &look) {
+    const auto self = shared_from_this();   // what is said of a failure runs the event loop
+    const std::optional<PlaylistRef> current = m_session->current();
+    if (current && m_parts->callbacks && m_parts->noteDialogs) relook({m_parts, *current, weak_from_this()}, id, [&](NoteLook &now) { now = look; });
+    // A new size is shown before it is saved: back to what is kept.
+    if (open()) refreshNotes();
+}
+
+std::optional<Cursor> PanelController::cornerCursor(Point at) const {
+    if (!showsNotes() || std::ranges::none_of(m_notes, &ShownNote::isSticky) || !m_view->isAt(at)) return std::nullopt;
+    const Point point = m_list->toDocument(at);
+    const auto note = noteAt(point);
+    const auto paper = note ? papers().of(*note) : std::nullopt;
+    if (!paper || paper->partAt(point) != NotePart::Corner) return std::nullopt;
+    return paper->over ? Cursor::ResizeBottomLeft : Cursor::ResizeBottomRight;
+}
+
+// After the links have had their say: there is none on a note.
+bool PanelController::showCornerCursor(std::optional<Point> at) {
+    m_pointer = at;
+    if (m_notePress || m_dragging) return false;   // it stays the one the mouse went down with
+    const std::optional<Cursor> cursor = at ? cornerCursor(*at) : std::nullopt;
+    const bool shown = std::exchange(m_cornerCursor, cursor.has_value());
+    if (cursor) m_view->setCursor(PanelPart::List, *cursor);
+    // Under another view the cursor is that one's.
+    else if (shown && !m_links.handShown && (!at || m_view->isAt(*at))) m_view->setCursor(PanelPart::List, Cursor::Arrow);
+    return cursor.has_value();
+}
+
+// The notes moved, not the mouse.
+void PanelController::recheckCornerCursor() {
+    if (m_pointer && (m_cornerCursor || showsNotes())) showCornerCursor(m_view->mouse().value_or(*m_pointer));
 }
 
 void PanelController::editNote(uint64_t id) {
@@ -219,7 +320,7 @@ void PanelController::showNoteMenu(uint64_t id, Point at) {
         const std::optional<Note> note = notes.find(id);
         if (!note) return;
         const auto canMove = [&](bool up) { return notes.store().canMove(notes.playlist, id, up, headersIn(notes.playlist)); };
-        menu.items = noteMenu(note->style, canMove(true), canMove(false));
+        menu.items = noteMenu(*note, canMove(true), canMove(false));
     });
     if (menu.items.empty()) return;
     menu.chosen = [notes, id](int chosen) {
@@ -229,6 +330,11 @@ void PanelController::showNoteMenu(uint64_t id, Point at) {
             case NoteCommand::MoveUp: move(notes, id, true); break;
             case NoteCommand::MoveDown: move(notes, id, false); break;
             case NoteCommand::Delete: askToDelete(notes, id); break;
+            case NoteCommand::Over: turnOver(notes, id); break;
+            case NoteCommand::Collapse: relook(notes, id, [](NoteLook &look) { look.collapsed = !look.collapsed; }); break;
+            case NoteCommand::UsualSize:
+                relook(notes, id, [](NoteLook &look) { look = {.collapsed = look.collapsed}; });
+                break;
             case NoteCommand::None:
             case NoteCommand::StyleMenu: break;
         }
@@ -252,7 +358,8 @@ std::shared_ptr<PanelController::NotePlace> PanelController::notePlace(int64_t i
 
 bool PanelController::addNote(int id, const std::shared_ptr<NotePlace> &place) {
     const auto command = static_cast<TrackCommand>(id);
-    const bool atEnd = command == TrackCommand::NoteAtEnd, aboveTrack = command == TrackCommand::NoteAboveTrack;
+    const bool atEnd = command == TrackCommand::NoteAtEnd, over = command == TrackCommand::NoteOverTrack;
+    const bool aboveTrack = over || command == TrackCommand::NoteAboveTrack;
     if (!place || (!atEnd && !aboveTrack && command != TrackCommand::NoteAboveAlbum)) return false;
     runGuarded("Add note", [&] {
         const Notes notes{m_parts, place->playlist, weak_from_this()};
@@ -270,11 +377,11 @@ bool PanelController::addNote(int id, const std::shared_ptr<NotePlace> &place) {
             at = manager->playlist_get_item_count(playlist);
         }
         place->track.release();
-        const uint64_t draft = there ? notes.store().beginDraft(notes.playlist, at, aboveTrack) : 0;
+        const uint64_t draft = there ? notes.store().beginDraft(notes.playlist, at, aboveTrack, over) : 0;
         if (draft == 0) {
             m_parts->noteDialogs->ask(noteNotAdded(), false, {});
         } else {
-            write(notes, draft, newNoteForm());
+            write(notes, draft, newNoteForm(over));
         }
     });
     return true;

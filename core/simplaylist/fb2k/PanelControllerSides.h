@@ -203,6 +203,7 @@ public:
     bool isHitAt(Point at) const override { return c.m_view->isAt(at); }
     Point mouseNow(Point last) const override { return c.m_view->mouse().value_or(last); }
     std::vector<Rect> partsAt(const TextPlace &place, const std::string &value, const std::vector<text::Match> &parts) const override;
+    bool isUnderNote(Point at) const override { return c.noteOverTrackAt(at) != nullptr; }
     Rect headingBox(int64_t group) const override;
     bool linksLive() override { return c.linksLive(); }
     std::string linkKey(BrowserLinks::LinkKind kind, int64_t index) override;

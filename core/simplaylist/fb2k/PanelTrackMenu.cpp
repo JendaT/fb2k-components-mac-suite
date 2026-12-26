@@ -105,7 +105,8 @@ bool PanelTrackMenu::choose(int id) {
         case TrackCommand::NoteMenu:
         case TrackCommand::NoteAboveTrack:
         case TrackCommand::NoteAboveAlbum:
-        case TrackCommand::NoteAtEnd: break;
+        case TrackCommand::NoteAtEnd:
+        case TrackCommand::NoteOverTrack: break;
     }
     return false;
 }

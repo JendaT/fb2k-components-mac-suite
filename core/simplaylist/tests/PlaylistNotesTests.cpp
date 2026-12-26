@@ -433,6 +433,27 @@ void testHeaders() {
     CHECK(move(false) && move(false) && !move(false), "to the end");
     CHECK_SIDES(list, "v2 u4 ");
 
+    g_context = "over a track";
+    List over("abcd");
+    const uint64_t o = noteAdd(over.notes, "o", "sticky", 1, over.tracks, true);
+    const uint64_t p = over.note("p", 1, true);
+    CHECK(noteSetOver(over.notes, o, true, over.tracks), "a sticky note goes over");
+    CHECK(!noteSetOver(over.notes, p, true, over.tracks), "a plain one doesn't");
+    CHECK(over.notes.notes.back().id == o, "it's the last of its track's");
+    CHECK(noteMove(over.notes, p, false, over.tracks, noHeader), "a row note passes it with the track");
+    CHECK(noteWithId(over.notes, p)->at == 2 && noteWithId(over.notes, o)->at == 1, "in one step");
+    CHECK(noteMove(over.notes, p, true, over.tracks, noHeader) && noteWithId(over.notes, p)->at == 1, "and back");
+    CHECK(noteMove(over.notes, o, true, over.tracks, headed) && noteWithId(over.notes, o)->at == 0, "it moves by tracks");
+    CHECK(!noteCanMove(over.notes, o, true, headed), "to the first");
+    while (noteMove(over.notes, o, false, over.tracks, headed)) {}
+    CHECK_EQ(noteWithId(over.notes, o)->at, 3, "and the last");
+    CHECK(noteEdit(over.notes, o, "o", "plain", over.tracks), "another style");
+    CHECK(!noteWithId(over.notes, o)->over && noteWithId(over.notes, o)->underHeader, "puts it above its track");
+    const uint64_t e = noteAdd(over.notes, "e", "sticky", 4, over.tracks);
+    CHECK(!noteSetOver(over.notes, e, true, over.tracks), "nothing to lie over at the end");
+    CHECK(noteSetLook(over.notes, e, {0, 9999, true}), "a look");
+    CHECK(noteWithId(over.notes, e)->look == (NoteLook{1, 1000, true}), "kept in its limits");
+
     g_context = "a header with the tracks changing";
     List gone("abcd");
     gone.note("x", 1, true);

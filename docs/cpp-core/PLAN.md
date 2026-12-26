@@ -706,7 +706,7 @@ enum class Key { None, Up, Down, Left, Right, PageUp, PageDown, Home, End, Retur
 struct KeyInput { Key key = Key::None; std::string text; unsigned modifiers = 0; bool repeat = false; };
 struct PointerInput { Point at; unsigned modifiers = 0; int clicks = 1; bool secondary = false; };
 struct WheelInput { double dx = 0, dy = 0; bool precise = false, momentum = false; unsigned modifiers = 0; };
-enum class Cursor { Arrow, ResizeColumn, Hand, Text, Grab, Grabbing };
+enum class Cursor { Arrow, ResizeColumn, Hand, Text, Grab, Grabbing, ResizeBottomLeft, ResizeBottomRight };
 
 struct MenuItem { enum class Kind { Command, Separator, Submenu, Heading } kind = Kind::Command; int id = 0; std::string title; bool enabled = true, checked = false, mixed = false; std::vector<MenuItem> children; };
 struct DropFormat { std::string name; Bytes data; };               // the entities in shared/jl_pasteboard.h, same keys on both platforms

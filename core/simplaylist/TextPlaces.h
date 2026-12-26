@@ -46,6 +46,9 @@ private:
     PaintSource &source_;
 };
 
+// Where a row's texts start, and a note with them.
+double noteLeft(const LayoutModel &layout, const PaintState &state);
+
 // Rows' part of the plan and of these.
 RowsViewModel rowsModel(const LayoutModel &layout, const PaintState &state);
 RowsTracks rowsTracks(const RowsViewModel &model, const columns::Columns &shown, const PaintState &state, PaintSource &source);

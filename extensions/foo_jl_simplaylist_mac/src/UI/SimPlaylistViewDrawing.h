@@ -241,17 +241,32 @@ NSBezierPath *polygon(const std::array<jl::Point, N> &points) {
 inline void drawStickyNote(const PaintNote &note) {
     const StickyPaper &paper = *note.sticky;
     [NSGraphicsContext saveGraphicsState];
-    [[NSBezierPath bezierPathWithRect:jl::cg(paper.clip)] addClip];
+    if (paper.clip) [[NSBezierPath bezierPathWithRect:jl::cg(*paper.clip)] addClip];
     NSShadow *shadow = [[NSShadow alloc] init];
-    shadow.shadowColor = jl::colour({kStickyShadow.colour}, nil);
-    shadow.shadowOffset = NSMakeSize(kStickyShadow.dx, kStickyShadow.dy);
-    shadow.shadowBlurRadius = kStickyShadow.blur;
+    shadow.shadowColor = jl::colour({paper.shadow.colour}, nil);
+    shadow.shadowOffset = NSMakeSize(paper.shadow.dx, paper.shadow.dy);
+    shadow.shadowBlurRadius = paper.shadow.blur;
     [shadow set];
     [jl::colour({kStickyPaper}, nil) setFill];
     [polygon(paper.sheet) fill];
     [NSGraphicsContext restoreGraphicsState];
-    [jl::colour({kStickyFold}, nil) setFill];
-    [polygon(paper.fold) fill];
+    if (!paper.writing.empty()) {
+        [jl::colour({kStickyPale}, nil) setFill];
+        for (const jl::Rect &line : paper.writing) NSRectFillUsingOperation(jl::cg(line), NSCompositingOperationSourceOver);
+        return;
+    }
+    if (paper.fold) {
+        [jl::colour({kStickyFold}, nil) setFill];
+        [polygon(*paper.fold) fill];
+    }
+    NSBezierPath *sign = [NSBezierPath bezierPath];
+    for (const auto &line : paper.sign) {
+        [sign moveToPoint:jl::cg(line[0])];
+        [sign lineToPoint:jl::cg(line[1])];
+    }
+    sign.lineWidth = kStickySignWidth;
+    [jl::colour({kStickyPale}, nil) setStroke];
+    [sign stroke];
 
     NSMutableParagraphStyle *wrapped = [[NSMutableParagraphStyle alloc] init];
     wrapped.lineBreakMode = NSLineBreakByWordWrapping;

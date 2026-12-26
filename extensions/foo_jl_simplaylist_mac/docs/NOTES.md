@@ -14,6 +14,7 @@ rows, the view and the dialog. What foobar2000 itself does, below, is untested i
 | The same on `playlist_manager` | `core/simplaylist/fb2k/PlaylistNotesService.{h,cpp}`, told by `PanelCallbacks.cpp` |
 | Notes as rows | `core/simplaylist/LayoutModel.h`, `LayoutModelCode.h`, an overlay on the finished rows |
 | What a note looks like | `core/simplaylist/NoteLook.{h,cpp}`, planned by `RowPaintPlan.cpp`, drawn on the Mac by `UI/SimPlaylistPlanPainter.h` |
+| Where the sticky notes' papers are, and what a press on one does | `core/simplaylist/NotePapers.{h,cpp}` |
 | The menus, the questions, what the dialog shows | `core/simplaylist/NoteMenu.{h,cpp}` |
 | The mouse, the refresh, what a menu item does | `core/simplaylist/fb2k/PanelControllerNotes.cpp`, `ListInput.h` |
 | The dialog itself | `UI/SimPlaylistNoteEditor.{h,mm}`, `UI/SimPlaylistNoteDialogs.{h,mm}` |
@@ -50,6 +51,7 @@ wrote in the first builds; `core/simplaylist/tests/fixtures/notes-written.tsv` a
 codec and hold every later one to it. A property survives a restart, a rename and a delete with a
 restore, which gives the playlist another GUID (`docs/V2_PLAN.md` 3.6).
 
+- `lines`, `width`, `collapsed` and `over` are stored only for a sticky note that isn't as a new one is.
 - `under` is stored only for a note under the header. One stored without it, by the first builds, stands above.
 - A playlist that never had a note gets no property. With the last note the property goes.
 - The user's own changes are saved at once and read back. If that fails, nothing has changed and the dialog keeps the text.
@@ -58,9 +60,21 @@ restore, which gives the playlist another GUID (`docs/V2_PLAN.md` 3.6).
 - The Browser and Now Playing take no notes: the router replaces their contents. Notes added while Browsing was
   off stay in the property as last saved, and don't follow what the router does.
 
+## Sticky notes
+
+Only this style has a look (`NoteLook`): lines, two at first, a width, 250 points at first, and whether it's folded away. The
+turned-up corner resizes it, the height by whole lines; the panel shows that at once and saves it when the mouse is let go.
+The button at the top right folds it to one row, and a click anywhere on that brings it back.
+
+`over`: it takes no row and lies over its track, at the right and clear of the durations, down over what follows or up from
+the list's bottom. The layout model never hears of it: the controller keeps such notes apart (`m_overNotes`), and the plan has
+them last (`RowPaintPlan::notesOver`). Folded away it's a tag in the track's row. A press on it is the note's, and there is no
+link under it. Another style takes it back to a row above the track, and at the list's end, where there's no track, it has a
+row.
+
 ## Heights
 
-A note is one row high, a sticky note three lines of text whatever it holds, so no text is measured for the layout.
+A note is one row high, a sticky note its lines whatever it holds, so no text is measured for the layout.
 
 ## Known limits
 
