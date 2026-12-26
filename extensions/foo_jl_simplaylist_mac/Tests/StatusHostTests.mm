@@ -102,6 +102,8 @@ NSMutableArray<SimPlaylistController *> *g_panels = [NSMutableArray array];
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
+#pragma clang diagnostic ignored "-Wprotocol"
+#pragma clang diagnostic ignored "-Wobjc-protocol-property-synthesis"
 #pragma clang diagnostic ignored "-Wobjc-designated-initializers"
 @implementation SimPlaylistController
 @end

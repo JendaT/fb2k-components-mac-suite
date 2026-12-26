@@ -24,7 +24,7 @@ namespace simplaylist {
 template <class Base = jl::simplaylist::DropReader>
 class PasteboardReader : public Base {
 public:
-    PasteboardReader(NSPasteboard *pasteboard, NSDictionary *localDragData) : _pb(pasteboard), _localDragData(localDragData) {}
+    PasteboardReader(NSPasteboard *pasteboard, NSDictionary *_Nullable localDragData) : _pb(pasteboard), _localDragData(localDragData) {}
 
     // The plan's urls as the system made them: a file's may name it by reference, and not every URL's text reads again.
     NSMutableArray<NSURL *> *urls = [NSMutableArray array];

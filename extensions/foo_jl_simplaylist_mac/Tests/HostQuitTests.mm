@@ -118,6 +118,8 @@ bool SimPlaylistCallbackManager::isWatched(const PlaylistRef &) const { return f
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
+#pragma clang diagnostic ignored "-Wprotocol"
+#pragma clang diagnostic ignored "-Wobjc-protocol-property-synthesis"
 #pragma clang diagnostic ignored "-Wobjc-designated-initializers"
 @implementation SimPlaylistController
 - (simplaylist::GroupSpec)backgroundBuildSpec { return g_panelSpec; }

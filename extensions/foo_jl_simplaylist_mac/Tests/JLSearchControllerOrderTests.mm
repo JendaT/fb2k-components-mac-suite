@@ -230,6 +230,8 @@ BOOL SimPlaylistViewIsInBrowserPanel(NSView *view) { return g_browserView && [vi
 // What the element makes for its embedded Browser: none of the panel's other methods is called here.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
+#pragma clang diagnostic ignored "-Wprotocol"
+#pragma clang diagnostic ignored "-Wobjc-protocol-property-synthesis"
 SimPlaylistPanelViewController *SimPlaylistMakePanel(NSDictionary *words) { return [[SimPlaylistController alloc] initWithParameters:words]; }
 
 @implementation SimPlaylistController

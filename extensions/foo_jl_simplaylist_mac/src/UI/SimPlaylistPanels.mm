@@ -28,9 +28,8 @@ bool onScreen(SimPlaylistPanelViewController *panel) {
 void SimPlaylistNotePanel(SimPlaylistPanelViewController *panel) { [noted() addObject:panel]; }
 
 NSArray<SimPlaylistPanelViewController *> *SimPlaylistPanelsNow(void) {
-    NSArray<SimPlaylistPanelViewController *> *others = noted().allObjects;
-    return others.count ? [SimPlaylistCallbackManager_controllers() arrayByAddingObjectsFromArray:others]
-                        : SimPlaylistCallbackManager_controllers();
+    NSArray<SimPlaylistPanelViewController *> *registered = SimPlaylistCallbackManager_controllers();
+    return [registered arrayByAddingObjectsFromArray:noted().allObjects];
 }
 
 BOOL SimPlaylistVisibleBrowserPanelExists(void) {
