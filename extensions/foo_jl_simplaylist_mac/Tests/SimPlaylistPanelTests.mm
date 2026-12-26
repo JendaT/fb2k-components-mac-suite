@@ -38,6 +38,7 @@
 #import "PanelFixture.h"
 #import "../src/Core/ColumnDefinition.h"
 #include "../src/Integration/PlaylistKindsService.h"
+#include "simplaylist/PlaylistChangeFlush.h"
 #import "../src/UI/SimPlaylistController+Binding.h"
 #import "../src/UI/SimPlaylistController+Find.h"
 #import "../src/UI/SimPlaylistController+Links.h"
@@ -45,6 +46,7 @@
 #import "../src/UI/SimPlaylistFindBar.h"
 #import "../src/UI/SimPlaylistMenuSearch.h"
 #import "../src/UI/SimPlaylistRoleBand.h"
+#import "../src/UI/SimPlaylistRowProvider.h"
 #import "../src/UI/SimPlaylistStyleMenu.h"
 #import "../src/UI/SimPlaylistView+Edit.h"
 
@@ -586,6 +588,153 @@ static void testLinks() {
     EXPECT("not one that isn't ready", {"here goes to A key A from /music/A/1"});
 }
 
+// --- An open, an edit and the knob ---
+
+// Writes down each call of these, with its number if it has one.
+static void traceCalls(Class cls, std::initializer_list<const char *> names, bool numbers) {
+    for (const char *name : names) {
+        const SEL call = sel_registerName(name);
+        Method method = class_getInstanceMethod(cls, call);
+        void (*before)(id, SEL, intptr_t, intptr_t, intptr_t) = (void (*)(id, SEL, intptr_t, intptr_t, intptr_t))method_getImplementation(method);
+        const std::string said = name;
+        method_setImplementation(method, imp_implementationWithBlock(^(id self, intptr_t a, intptr_t b, intptr_t c) {
+            trace(numbers ? said + std::to_string(a) : said);
+            before(self, call, a, b, c);
+        }));
+    }
+}
+static void traceSide() {
+    traceParts();
+    traceCalls([SimPlaylistView class],
+               {"applyDisplayLayout:", "setGroupDurations:", "applySelection:", "tracksMayHaveChanged", "closeTagEdit", "setPlaylistToken:"}, false);
+    traceCalls([SimPlaylistView class], {"setFocusIndex:", "setPlayingIndex:", "setEchoIndex:"}, true);
+    traceCalls([SimPlaylistController class],
+               {"adoptStyleForOpen:", "headerSortNoteShowing:", "linksNoteShowing:", "findNoteShowing", "refreshBand"}, false);
+    traceCalls([SimPlaylistRowProvider class],
+               {"groupsChanged", "rowsReplaced", "rowsMayHaveMoved", "editFinished", "leftPlaylist", "restoreDidEnd"}, false);
+}
+// The last two tracks go. again: too much for an edit, so the list is opened anew.
+static void removeLastTwo(const Panel &p, size_t playlist, bool again) {
+    fake_host::Playlist &list = state().playlists[playlist];
+    const size_t count = list.items.size();
+    list.items.resize(count - 2);
+    list.selected.resize(count - 2);
+    simplaylist::PlaylistChanges changes;
+    jl::simplaylist::PlaylistDelta delta;
+    delta.ref = PlaylistRef::fromGuid(list.guid);
+    delta.replaceAll = again;
+    if (!again) delta.edits.push_back(jl::simplaylist::PlaylistEdit{.kind = jl::simplaylist::PlaylistEdit::Remove, .oldCount = count, .newCount = count - 2, .ranges = {{count - 2, count}}});
+    delta.newCount = count - 2;
+    delta.movesTracks = true;
+    changes.deltas.push_back(delta);
+    changes.removals = 1;
+    [p.controller applyPlaylistChanges:std::make_shared<const simplaylist::PlaylistChanges>(changes) changedTracks:nullptr];
+}
+
+static void testOrder() {
+    traceSide();
+    addPlaylist("A", 60);
+    addPlaylist("B", 9);
+    Panel p;
+    [p.window makeFirstResponder:p.view()];
+    state().playlists[1].selected[4] = true;
+    state().playlists[1].focus = 4;
+    state().playingPlaylist = 1;
+    state().playingItem = 5;
+    g_log.clear();
+    g_tracing = true;
+    state().active = 1;
+    [p.controller handlePlaylistSwitched];
+    p.settled();
+    EXPECT("a switch",
+           {"tracksMayHaveChanged", "anchor read", "anchor read", "leftPlaylist", "art 1:", "rowsMayHaveMoved",
+            "adoptStyleForOpen:", "headerSortNoteShowing:", "linksNoteShowing:", "closeTagEdit", "findNoteShowing",
+            "setPlaylistToken:", "groupsChanged", "applyDisplayLayout:", "reload", "rowsReplaced", "restoreDidEnd",
+            "art 1: o:/music/B/0#0#128 o:/music/B/3#0#128 o:/music/B/6#0#128", "setGroupDurations:",
+            "applySelection:", "setFocusIndex:4", "setPlayingIndex:-1", "setPlayingIndex:5", "setEchoIndex:-1",
+            "reload", "setGroupDurations:", "anchor read"});
+    CHECK(p.view().focusIndex == 4 && p.view().playingIndex == 5 && p.view().echoIndex == -1, "what the host has");
+    removeLastTwo(p, 1, false);
+    p.settled();
+    EXPECT("an edit",
+           {"anchor read", "groupsChanged", "applyDisplayLayout:", "reload", "rowsReplaced", "scroll to 0 at -25",
+            "setGroupDurations:", "anchor read", "tracksMayHaveChanged", "editFinished", "applySelection:",
+            "setFocusIndex:4", "setPlayingIndex:-1", "setPlayingIndex:5", "setEchoIndex:-1", "reload"});
+    removeLastTwo(p, 1, true);
+    p.settled();
+    EXPECT("one that opens the list again",
+           {"anchor read", "tracksMayHaveChanged", "rowsMayHaveMoved", "headerSortNoteShowing:", "linksNoteShowing:",
+            "findNoteShowing", "setPlaylistToken:", "groupsChanged", "applyDisplayLayout:", "reload", "header hidden",
+            "rowsReplaced", "scroll to 0 at -25", "restoreDidEnd", "art 1: o:/music/B/0#0#128 o:/music/B/3#0#128",
+            "setGroupDurations:", "applySelection:", "setFocusIndex:4", "setPlayingIndex:-1", "setPlayingIndex:5",
+            "setEchoIndex:-1", "reload", "setGroupDurations:", "anchor read"});
+    [p.controller handlePlaybackNewTrack];
+    EXPECT("a new track",
+           {"setPlayingIndex:-1", "setPlayingIndex:5", "setEchoIndex:-1"});
+    [p.controller handleSelectionChangedInPlaylist:std::nullopt bound:NO];
+    EXPECT("a selection",
+           {"applySelection:"});
+    state().active = SIZE_MAX;
+    [p.controller handlePlaylistSwitched];
+    p.settled();
+    EXPECT("none",
+           {"tracksMayHaveChanged", "anchor read", "rowsMayHaveMoved", "groupsChanged", "applyDisplayLayout:",
+            "reload", "rowsReplaced", "headerSortNoteShowing:", "linksNoteShowing:", "closeTagEdit",
+            "findNoteShowing", "setPlaylistToken:"});
+
+    g_tracing = false;
+    Panel b(@{@"jl_bind": guidOf(0)});
+    b.settled();
+    g_log.clear();
+    g_tracing = true;
+    removeLastTwo(b, 0, false);
+    b.settled();
+    EXPECT("an edit in a panel of its own playlist",
+           {"anchor read", "groupsChanged", "applyDisplayLayout:", "reload", "rowsReplaced", "scroll to 0 at -34",
+            "setGroupDurations:", "anchor read", "tracksMayHaveChanged", "editFinished", "applySelection:",
+            "setFocusIndex:-1", "setPlayingIndex:-1", "setEchoIndex:-1", "reload"});
+    g_tracing = false;
+}
+
+static NSUInteger g_buttons = 0;
+static void liveScroll(const Panel &p, NSNotificationName name) {
+    [[NSNotificationCenter defaultCenter] postNotificationName:name object:p.scroll()];
+}
+static void testKnob() {
+    method_setImplementation(class_getClassMethod([NSEvent class], @selector(pressedMouseButtons)),
+                             imp_implementationWithBlock(^NSUInteger(id) { return g_buttons; }));
+    for (int i = 0; i < 6; i++) addPlaylist("P" + std::to_string(i), 3000);
+    Panel p;
+    const auto detected = [&] { return p.view().detectedGroupRange.length; };
+    const auto open = [&](size_t playlist) {
+        state().active = playlist;
+        [p.controller handlePlaylistSwitched];
+    };
+    CHECK_EQ(detected(), 1000, "all groups");
+    liveScroll(p, NSScrollViewWillStartLiveScrollNotification);
+    open(1);
+    CHECK(waitFor([&] { return detected() == 1000; }), "a gesture holds nothing back");
+    g_buttons = 1;
+    open(2);
+    CHECK(detected() < 1000, "a window first");
+    settle(0.4);
+    CHECK(detected() < 1000 && !p.controller.isIdleForBackgroundBuild, "the rest waits while the knob is held");
+    liveScroll(p, NSScrollViewDidEndLiveScrollNotification);
+    CHECK_EQ(detected(), 1000, "and is taken as it's let go");
+    open(3);
+    CHECK(waitFor([&] { return detected() == 1000; }), "a button alone holds nothing back");
+    liveScroll(p, NSScrollViewWillStartLiveScrollNotification);
+    open(4);
+    settle(0.3);
+    CHECK(detected() < 1000, "held again");
+    g_buttons = 0;
+    CHECK(detected() < 1000, "not at once");
+    CHECK(waitFor([&] { return detected() == 1000; }), "an end that isn't told is found");
+    g_buttons = 1;
+    open(5);
+    CHECK(waitFor([&] { return detected() == 1000; }), "and that scroll is over");
+}
+
 // --- The end ---
 
 static void testEnd() {
@@ -628,5 +777,7 @@ int main(int argc, char **argv) {
                      {"tag field", testTagField},
                      {"find", testFind},
                      {"links", testLinks},
+                     {"order", testOrder},
+                     {"knob", testKnob},
                      {"end", testEnd}});
 }
