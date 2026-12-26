@@ -17,6 +17,7 @@
 #import "queue_manager/fb2k/QueueOperations.h"
 #import "queue_manager/fb2k/StoredSettings.h"
 #import "../../../../shared/UIStyles.h"
+#import "../../../../shared/jl_pasteboard.h"
 
 using namespace jl::queue_manager;
 
@@ -201,6 +202,7 @@ static NSColor* textColourOf(const ColumnInfo& column, BOOL selected) {
     [_tableView registerForDraggedTypes:@[
         ownRowsType(),                // Internal reorder
         playlistRowsType(),           // From SimPlaylist component
+        jl_pb::kEntities,             // Tracks from a JL component, e.g. SimPlaylist's Browser results
         NSPasteboardTypeFileURL,      // From Finder
         NSPasteboardTypeString        // Track URLs from Tidal browser etc.
     ]];
@@ -263,6 +265,7 @@ static DropKind dropKindOf(NSPasteboard* pasteboard) {
     return dropKind({
         .ownRows = (bool)[types containsObject:ownRowsType()],
         .playlistRows = (bool)[types containsObject:playlistRowsType()],
+        .tracks = (bool)[types containsObject:jl_pb::kEntities],
         .files = (bool)[types containsObject:NSPasteboardTypeFileURL],
         .text = (bool)[types containsObject:NSPasteboardTypeString],
     });
@@ -271,6 +274,17 @@ static DropKind dropKindOf(NSPasteboard* pasteboard) {
 // Only for a drop of text: another program may have to make it first
 static std::string droppedText(DropKind kind, NSPasteboard* pasteboard) {
     return kind == DropKind::Text ? jl::str([pasteboard stringForType:NSPasteboardTypeString]) : std::string();
+}
+
+static std::optional<jl::drag::OrderedDrop> droppedTracks(NSPasteboard* pasteboard) {
+    const std::optional<jl_pb::OrderedDrop> read = jl_pb::readEntities(pasteboard);
+    if (!read) return std::nullopt;
+    jl::drag::OrderedDrop drop;
+    for (NSUInteger i = 0; i < read->locations.count; ++i) {
+        drop.locations.push_back(jl::str(read->locations[i]));
+        drop.subsongs.push_back(read->subsongs[i].unsignedIntValue);
+    }
+    return drop;
 }
 
 // Validate drop operation
@@ -312,6 +326,7 @@ static std::string droppedText(DropKind kind, NSPasteboard* pasteboard) {
             }
             return insertRows(*dragged, before, *_reload);
         }
+        case DropKind::Tracks: return insertTracks(droppedTracks(pasteboard), before, *_reload);
         case DropKind::Files: {
             NSArray<NSURL*>* urls = [pasteboard readObjectsForClasses:@[[NSURL class]]
                                                               options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];

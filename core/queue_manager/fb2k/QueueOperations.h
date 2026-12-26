@@ -66,6 +66,11 @@ void insertFromPlaylist(const std::vector<t_playback_queue_item>& contents,
                         size_t playlist,
                         const std::vector<size_t>& playlistItems);
 
+// The same for tracks by handle, which no playlist holds (orphans).
+void insertHandles(const std::vector<t_playback_queue_item>& contents,
+                   size_t destRow,
+                   const std::vector<metadb_handle_ptr>& handles);
+
 // Snapshot the current queue as location + playlist position entries
 std::vector<SavedEntry> captureForPersistence();
 

@@ -21,7 +21,8 @@ TEST(formatNames) {
 TEST(theFirstKindOfferedCounts) {
     CHECK_EQ(dropKind({}), DropKind::None);
     CHECK_EQ(dropKind({.ownRows = true, .playlistRows = true, .files = true, .text = true}), DropKind::OwnRows);
-    CHECK_EQ(dropKind({.playlistRows = true, .files = true, .text = true}), DropKind::PlaylistRows);
+    CHECK_EQ(dropKind({.playlistRows = true, .tracks = true, .files = true, .text = true}), DropKind::PlaylistRows);
+    CHECK_EQ(dropKind({.tracks = true, .files = true, .text = true}), DropKind::Tracks);   // a result from the Browser
     CHECK_EQ(dropKind({.files = true, .text = true}), DropKind::Files);
     CHECK_EQ(dropKind({.text = true}), DropKind::Text);
 }
@@ -30,6 +31,7 @@ TEST(hover) {
     CHECK_EQ(hoverEffect(DropKind::None, "tidal://track/1"), DropEffect::None);
     CHECK_EQ(hoverEffect(DropKind::OwnRows, ""), DropEffect::Move);
     CHECK_EQ(hoverEffect(DropKind::PlaylistRows, ""), DropEffect::Copy);
+    CHECK_EQ(hoverEffect(DropKind::Tracks, ""), DropEffect::Copy);
     CHECK_EQ(hoverEffect(DropKind::Files, ""), DropEffect::Copy);   // although the drop is refused then
     CHECK_EQ(hoverEffect(DropKind::Text, "tidal://track/1"), DropEffect::Copy);
     CHECK_EQ(hoverEffect(DropKind::Text, "see tidal://track/1"), DropEffect::Copy);   // the same: no line begins with it

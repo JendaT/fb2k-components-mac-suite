@@ -97,6 +97,25 @@ bool insertRows(const PlaylistRows& dragged, std::size_t before, PanelReload& pa
     return true;
 }
 
+bool insertTracks(const std::optional<drag::OrderedDrop>& dragged, std::size_t before, PanelReload& panel) {
+    if (!dragged || dragged->locations.empty()) {
+        console::error("[Queue Manager] The drag has no tracks to queue");
+        return false;
+    }
+    bool queued = false;
+    panel.rebuild([&] {
+        std::vector<metadb_handle_ptr> tracks;
+        const auto db = metadb::get();
+        for (std::size_t i = 0; i < dragged->locations.size(); ++i) {
+            metadb_handle_ptr track = db->handle_create(dragged->locations[i].c_str(), dragged->subsongs[i]);
+            if (track.is_valid()) tracks.push_back(std::move(track));
+        }
+        queue_ops::insertHandles(queue_ops::getContentsVector(), before, tracks);
+        queued = !tracks.empty();
+    }, [] { console::error("[Queue Manager] Queue rebuild failed mid-insert"); });
+    return queued;
+}
+
 bool queueLinks(std::string_view text) {
     std::vector<std::string> links = trackLinks(text);
     if (links.empty()) return false;

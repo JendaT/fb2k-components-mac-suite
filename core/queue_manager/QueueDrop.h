@@ -6,9 +6,10 @@ JL_COMPONENT_BEGIN(queue_manager)
 constexpr const char* kOwnRowsFormat = "com.foobar2000.queue-manager.queue-item";
 constexpr const char* kPlaylistRowsFormat = "com.foobar2000.simplaylist.rows";
 
-// What a drag offers. If it's several things, the first in this order counts.
-struct DropOffer { bool ownRows = false, playlistRows = false, files = false, text = false; };
-enum class DropKind { None, OwnRows, PlaylistRows, Files, Text };
+// What a drag offers. If it's several things, the first in this order counts. Tracks: the suite's list of them, see
+// common/DragEntities.h. A result from SimPlaylist's Browser also carries a file.
+struct DropOffer { bool ownRows = false, playlistRows = false, tracks = false, files = false, text = false; };
+enum class DropKind { None, OwnRows, PlaylistRows, Tracks, Files, Text };
 DropKind dropKind(const DropOffer& offer);
 
 // What the pointer promises. A drop on a row goes in front of it. The text is looked at only for DropKind::Text.

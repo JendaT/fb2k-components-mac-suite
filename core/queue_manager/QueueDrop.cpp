@@ -12,6 +12,7 @@ constexpr std::string_view kTrackLink = "tidal://track/";
 DropKind dropKind(const DropOffer& offer) {
     if (offer.ownRows) return DropKind::OwnRows;
     if (offer.playlistRows) return DropKind::PlaylistRows;
+    if (offer.tracks) return DropKind::Tracks;
     if (offer.files) return DropKind::Files;
     if (offer.text) return DropKind::Text;
     return DropKind::None;
@@ -22,6 +23,7 @@ DropEffect hoverEffect(DropKind kind, std::string_view dragged) {
         case DropKind::None: return DropEffect::None;
         case DropKind::OwnRows: return DropEffect::Move;
         case DropKind::PlaylistRows:
+        case DropKind::Tracks:
         case DropKind::Files: return DropEffect::Copy;
         case DropKind::Text: return text::find(dragged, kTrackLink, 0) ? DropEffect::Copy : DropEffect::None;
     }

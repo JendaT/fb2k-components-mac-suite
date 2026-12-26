@@ -889,6 +889,7 @@ Also contains 1.1.0 and 1.0.2, which were not released on their own.
 ### [Unreleased]
 
 #### Fixed
+- **Drag from the Browser**: Tracks dragged from SimPlaylist's Browser results go into the queue where you drop them.
 - **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 - **Quitting**: foobar2000 quitting while the component is still at work no longer risks a crash.
 

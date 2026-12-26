@@ -128,25 +128,42 @@ void rebuildInOrder(const std::vector<t_playback_queue_item>& contents,
     }
 }
 
-void insertFromPlaylist(const std::vector<t_playback_queue_item>& contents,
+// add(i) appends the i-th of insertCount new items.
+template <typename Add>
+static void insertItems(const std::vector<t_playback_queue_item>& contents,
                         size_t destRow,
-                        size_t playlist,
-                        const std::vector<size_t>& playlistItems) {
-    if (playlistItems.empty()) return;
+                        size_t insertCount,
+                        const Add& add) {
+    if (insertCount == 0) return;
 
     if (destRow >= contents.size()) {
-        for (size_t item : playlistItems) addItemFromPlaylist(playlist, item);
+        for (size_t i = 0; i < insertCount; i++) add(i);
         return;
     }
 
     clear();
-    for (const auto& slot : planInsert(contents.size(), playlistItems.size(), destRow)) {
+    for (const auto& slot : planInsert(contents.size(), insertCount, destRow)) {
         if (slot.inserted) {
-            addItemFromPlaylist(playlist, playlistItems[slot.index]);
+            add(slot.index);
         } else {
             readdItem(contents[slot.index]);
         }
     }
+}
+
+void insertFromPlaylist(const std::vector<t_playback_queue_item>& contents,
+                        size_t destRow,
+                        size_t playlist,
+                        const std::vector<size_t>& playlistItems) {
+    insertItems(contents, destRow, playlistItems.size(),
+                [&](size_t i) { addItemFromPlaylist(playlist, playlistItems[i]); });
+}
+
+void insertHandles(const std::vector<t_playback_queue_item>& contents,
+                   size_t destRow,
+                   const std::vector<metadb_handle_ptr>& handles) {
+    insertItems(contents, destRow, handles.size(),
+                [&](size_t i) { addOrphanItem(handles[i]); });
 }
 
 std::vector<SavedEntry> captureForPersistence() {
