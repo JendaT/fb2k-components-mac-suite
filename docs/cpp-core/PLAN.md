@@ -1,6 +1,6 @@
 # Plan: shared C++ core for the Mac and Windows components
 
-Branch `dev/cpp-core`, base `492ccaa1`, 24 December 2026. Details of each file (line ranges, behaviour lists, defects) are in `docs/cpp-core/map/`; this plan says what to build, in what order, and by which rules.
+Branch `dev/cpp-core`, base `492ccaa1`, 24 December 2026. Details of each file (line ranges, behaviour lists, defects) are in `docs/cpp-core/map/`; this plan says what to build, in what order, and by which rules. What came of it, with figures, is in [CONVERSION.md](CONVERSION.md).
 
 ## 1. What will be done
 
