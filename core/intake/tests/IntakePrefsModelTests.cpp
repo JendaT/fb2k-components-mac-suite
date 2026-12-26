@@ -112,7 +112,7 @@ struct Player {
         const auto exists = [this](const std::string &p) { return diskAsked++, there.count(p) > 0; };
         const auto check = [exists](const std::string &p) { return exists(p) ? PathCheck::Ok : PathCheck::Missing; };
         h.disk = {{exists, exists}, check, check, check, exists,
-                  [] { return std::vector<MountEntry>{{"/", "/dev/disk1", "apfs", true}}; },
+                  [this] { return std::vector<MountEntry>{{in(""), "disk1", "local", true}}; },
                   [this](const std::string &path, std::string &target) {
                       if (links.count(path) == 0) return LinkCheck::NotLink;
                       target = links[path];
@@ -274,7 +274,7 @@ void testStyle(jl::path::Style style) {
     CHECK_EQ(p.view.marks[PrefsPart::WatchedFolders], std::size_t{1}, "and only that");
     CHECK(shows(PrefsPart::ShareLinks, windows ? "Line 1 (/a): not an abs" : "Line 2 (D:\\a): not an abs"),
           "its share link");
-    CHECK(shows(PrefsPart::ShareLinks, windows ? "Line 2 (D:\\a): not supported" : "Line 1 (/a): not a symlink"),
+    CHECK(shows(PrefsPart::ShareLinks, windows ? "Line 2 (D:\\a): not a symlink" : "Line 1 (/a): not a symlink"),
           "this system's");
     CHECK(p.model->page().find(PrefsPart::AutoScan)->row.help.find(windows ? "this computer" : "this Mac") !=
               std::string::npos,
