@@ -42,6 +42,7 @@ struct FileInfoEvents {
     std::function<void()> focus;                             // the active playlist's focus moved, or another is active
     std::function<void()> playback;                          // a new track, or playback stopped
     std::function<void(metadb_handle_list_cref)> changed;    // tracks whose info changed, sorted by pointer
+    std::function<void()> quit;                              // foobar2000 quits, after the last event: let go of its tracks
 };
 
 class FileInfoWatch {
@@ -55,6 +56,7 @@ public:
     // The callbacks let go of; nothing more comes. on_quit does it for every watch.
     void detach();
     bool attached() const;
+    void quit();  // detaches, then hands the quit on
 
     struct Callbacks;
 

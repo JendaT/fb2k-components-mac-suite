@@ -23,6 +23,12 @@ void HostFileInfoTracks::start(fileinfo::FileInfoPanel &panel) {
     events.changed = [this, &panel](metadb_handle_list_cref tracks) {
         if (m_shown.is_valid() && metadb_handle_list_helper::bsearch_by_pointer(tracks, m_shown) != SIZE_MAX) panel.infoChanged();
     };
+    // The panel may stay until exit(), which comes after foobar2000 has shut down.
+    events.quit = [this] {
+        m_selection.remove_all();
+        m_playing.release();
+        m_shown.release();
+    };
     m_watch = std::make_unique<FileInfoWatch>(std::move(events));
     if (!m_watch->attached()) return;
     runGuarded("File Info selection seed", [&] { readSelection(m_selection); });

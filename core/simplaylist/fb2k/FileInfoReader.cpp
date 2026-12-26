@@ -16,7 +16,8 @@ JL_COMPONENT_BEGIN(simplaylist)
 namespace {
 
 std::vector<FileInfoWatch *> &liveWatches() {
-    static std::vector<FileInfoWatch *> watches;
+    // Never destroyed: a panel let go of while exit() runs still looks here.
+    static auto &watches = *new std::vector<FileInfoWatch *>;
     return watches;
 }
 
@@ -163,6 +164,11 @@ void FileInfoWatch::detach() {
     m_callbacks.reset();
 }
 
+void FileInfoWatch::quit() {
+    detach();
+    if (m_events.quit) m_events.quit();
+}
+
 bool FileInfoWatch::attached() const {
     return m_callbacks != nullptr;
 }
@@ -171,7 +177,7 @@ void fileInfoQuit() {
     g_quitting = true;
     // A copy: detach takes each out of the list.
     const std::vector<FileInfoWatch *> watches = liveWatches();
-    for (FileInfoWatch *watch : watches) watch->detach();
+    for (FileInfoWatch *watch : watches) watch->quit();
 }
 
 size_t fileInfoWatchCount() {
