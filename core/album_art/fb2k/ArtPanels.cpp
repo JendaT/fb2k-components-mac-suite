@@ -24,7 +24,7 @@ metadb_handle_ptr selectedTrack() {
 }  // namespace
 
 ArtPanels& ArtPanels::instance() {
-    static ArtPanels panels;
+    static ArtPanels& panels = *new ArtPanels;                     // never destroyed: a panel let go of during exit() removes itself here
     return panels;
 }
 

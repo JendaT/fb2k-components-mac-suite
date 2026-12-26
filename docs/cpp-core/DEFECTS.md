@@ -166,3 +166,22 @@ Each one is moved as it is, with a test that records it where the last column na
 | Intake | `LaneRuns::proposeAfterAssignOrEnd` | When the assign succeeded but its propose can't start, the status bar says "Assign failed: propose not started" | session "assign, then propose" |
 | Intake | `ExecuteActions`, `recheckPlaceable` | An album that left the view while the Execute question was open is still handed to `execute`; only the CLI checks it again | session "execute is checked" |
 | Intake | `AfterExecute::removeCopies` | If another run holds the lane when a run's swap ends, the chosen delete is refused for good ("local copy kept") instead of waiting | session "swap and delete after runs" |
+
+# Corrected: what exit() destroys, and what was kept past the quit
+
+Found by clang's `-Wexit-time-destructors` over all components and by reading. These were corrected on this branch, the only defects that were besides those named so above. None was tried with a real quit of foobar2000.
+
+| Component | Where | What happened | Recorded by |
+|---|---|---|---|
+| Waveform Seekbar | "Beat loop" DSP, `LoopDeck` | Its mutex was destroyed while the playback thread could still use it | `BeatLoopReferenceTests` |
+| Waveform Seekbar | `PlaybackEvents`, `SeekbarHost` | A panel let go of during `exit()` would lock a destroyed mutex; its track, its listener in BPM Analyzer and a late new track were kept past the quit | `SeekbarControllerTests` |
+| Intake | empty `LibraryIndex`, `MountAliases`, `IntakeSnapshot`, `VolumeTable`, the doctor's tool list | Destroyed while the loader could still read them | `IntakeAtExitTests`, the tool list by reading |
+| Tidal | refusal codes of a token refresh | Destroyed while a request could still end | reading |
+| Tidal | `g_installedLocks` | The playlist locks were kept until `exit()` | `TidalSyncTests` |
+| Queue Manager | panel, compiled patterns, Stop After Queue | Tracks and patterns were kept, or set again, after the quit | `QueueQuitTests`, `PanelReloadTests` |
+| SimPlaylist | `TitleFormatHelper`, `LocalSource` | Compiled patterns were kept past the quit | `PlaylistCallbacksTests`, `LocalSourceTests` |
+| SimPlaylist | File Info | The selected, playing and shown tracks were kept past the quit | `FileInfoTracksTests` |
+| SimPlaylist | `SearchHost` | Other components' services and the rows' tracks were kept past the quit | `SearchHostTests`, `SourceHostTests` |
+| SimPlaylist | `g_controllersMutex` | A panel let go of during `exit()` would lock a destroyed mutex | `PlaylistCallbacksTests` |
+| Biography | `ArtistWatch` | The playing and selected tracks were kept past the quit | `PanelTests` |
+| Album Art | `ArtPanels` | A panel let go of during `exit()` would lock a destroyed mutex | reading |
