@@ -248,7 +248,6 @@ void testOtherSystemsKeys() {
     ListInput input({.backspaceRemoves = false, .showInBrowser = ModPrimary, .resizeColumn = ModShift});
     View view;
     view.selected.focus = 2;
-    view.answersNo.insert("locked");
     CHECK(!input.key(view, {.key = Key::Backspace}), "removes nothing");
     HEARD(view, "delete?");
     CHECK(input.key(view, {.key = Key::Delete}), "removes");

@@ -1498,7 +1498,7 @@ TEST(the_quit_lets_go_of_every_track) {
         Rig rig;
         if (with == 2) rig.set(simplaylist_config::kDisplayStyle, kDisplayStyleGrid);
         const metadb_handle_ptr track = playlists()[0].items[with == 2 ? 3 : 4];   // an open album is known by its first
-        const long before = holdersOf(track);
+        const int64_t before = holdersOf(track);
         FakeWindow &window = rig.open();
         const Point where = with == 2 ? Point{} : at(window, 4);
         if (with == 1) window.input->pressed(PanelPart::List, pointer(where));

@@ -119,7 +119,7 @@ struct View : LinkHost {
     void playPause() override { say("playPause"); }
     void queueSelected() override { say("queue"); }
     void removeSelected() override { say("remove"); }
-    bool takesDelete(const KeyInput &) override { return ask("delete?", "locked"); }
+    bool takesDelete(const jl::KeyInput &) override { return ask("delete?", "locked"); }
     bool showInBrowser(int64_t focus) override { return ask("browser?" + std::to_string(focus), "browser"); }
     bool showSource(int step) override { return ask("source" + std::to_string(step), "source"); }
     bool upToField() override { return ask("field?", "field"); }

@@ -325,7 +325,7 @@ inline size_t &active() { return state().active; }
 inline Lines &log() { return state().log; }
 inline std::function<void()> &changed() { return state().changed; }
 inline std::string pathOf(const metadb_handle_ptr &track) { return songOf(track).song.path; }
-inline long holdersOf(const metadb_handle_ptr &track) { return track->service_add_ref(), track->service_release(); }
+inline int64_t holdersOf(const metadb_handle_ptr &track) { return track->service_add_ref(), track->service_release(); }
 inline void setTitle(const metadb_handle_ptr &track, const std::string &pattern, const std::string &title) { songOf(track).song.titles[pattern] = title; }
 inline void setPlaying(size_t playlist, size_t item) {
     state().playingPlaylist = playlist;
