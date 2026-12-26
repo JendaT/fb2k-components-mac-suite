@@ -1,10 +1,10 @@
 # The move to portable C++: what was converted
 
-State: branch `dev/cpp-core`, commit `bc58c84b1`, 26 December 2026. Not on main and not released.
+State: commit `bf387ac17`, 26 December 2026, merged into main that day. Not released yet.
 
 The logic of all 19 components was moved out of Mac-only code into C++ that knows neither the Mac nor Windows. The Mac components
-run on it, and the Windows versions are written on the same code. C++ went from 19 % to 73 % of the component code, and the
-Mac-only code from 221,568 to 79,247 lines.
+run on it, and the Windows versions are written on the same code. C++ went from 19 % to 74 % of the component code, and the
+Mac-only code from 221,568 to 79,806 lines.
 
 - [PLAN.md](PLAN.md): the rules and the order of the work
 - [COMMON-NOTES.md](COMMON-NOTES.md): how the common library behaves
@@ -27,29 +27,29 @@ names in `core/common`.
 
 | Component | Before: total | Mac-only | C++ | Now: total | Mac-only | foobar2000 layer | C++ logic | C++ share |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|
-| SimPlaylist | 72,440 | 55,627 | 16,813 | 76,471 | 21,305 | 13,243 | 41,923 | 23 → 72 % |
+| SimPlaylist | 72,440 | 55,627 | 16,813 | 80,580 | 21,758 | 14,186 | 44,636 | 23 → 73 % |
 | Intake | 46,991 | 38,942 | 8,049 | 51,519 | 9,405 | 2,864 | 39,250 | 17 → 82 % |
-| Tidal | 24,907 | 24,399 | 508 | 26,292 | 5,105 | 3,298 | 17,889 | 2 → 81 % |
+| Tidal | 24,907 | 24,399 | 508 | 26,250 | 5,105 | 3,281 | 17,864 | 2 → 81 % |
 | Waveform Seekbar | 19,363 | 12,170 | 7,193 | 21,401 | 3,518 | 2,407 | 15,476 | 37 → 84 % |
 | Playlist Organizer | 25,296 | 24,332 | 964 | 26,574 | 10,612 | 788 | 15,174 | 4 → 60 % |
 | Scrobbler | 12,281 | 11,555 | 726 | 9,540 | 1,797 | 112 | 7,631 | 6 → 81 % |
-| Album Art | 11,881 | 10,731 | 1,150 | 12,998 | 3,887 | 1,561 | 7,550 | 10 → 70 % |
-| Cloud Streamer | 9,110 | 7,701 | 1,409 | 8,664 | 1,157 | 1,234 | 6,273 | 15 → 87 % |
+| Album Art | 11,881 | 10,731 | 1,150 | 13,024 | 3,887 | 1,561 | 7,576 | 10 → 70 % |
+| Cloud Streamer | 9,110 | 7,701 | 1,409 | 8,674 | 1,157 | 1,244 | 6,273 | 15 → 87 % |
 | JL Shell | 11,265 | 8,689 | 2,576 | 13,631 | 6,735 | 426 | 6,470 | 23 → 51 % |
 | Biography | 8,152 | 8,101 | 51 | 9,120 | 3,475 | 228 | 5,417 | 1 → 62 % |
-| Playback Controls | 2,989 | 2,679 | 310 | 9,948 | 4,778 | 919 | 4,251 | 10 → 52 % |
+| Playback Controls | 2,989 | 2,679 | 310 | 10,071 | 4,869 | 919 | 4,283 | 10 → 52 % |
 | BPM | 4,662 | 2,274 | 2,388 | 5,912 | 928 | 808 | 4,176 | 51 → 84 % |
 | Spectrum | 4,920 | 3,811 | 1,109 | 5,026 | 1,296 | 186 | 3,544 | 23 → 74 % |
 | Level Meter | 4,561 | 2,284 | 2,277 | 4,752 | 983 | 330 | 3,439 | 50 → 79 % |
 | Spectrogram | 3,619 | 2,599 | 1,020 | 3,971 | 1,395 | 175 | 2,401 | 28 → 65 % |
 | Vectorscope | 3,472 | 1,903 | 1,569 | 3,305 | 901 | 259 | 2,145 | 45 → 73 % |
-| Effects DSP | 3,285 | 943 | 2,342 | 2,404 | 490 | 241 | 1,673 | 71 → 80 % |
+| Effects DSP | 3,285 | 943 | 2,342 | 2,406 | 490 | 241 | 1,675 | 71 → 80 % |
 | LAN Remote | 2,055 | 1,035 | 1,020 | 2,725 | 541 | 226 | 1,958 | 50 → 80 % |
-| Queue Manager | 2,898 | 1,793 | 1,105 | 2,803 | 939 | 879 | 985 | 38 → 67 % |
-| **All 19** | 274,147 | 221,568 | 52,579 | 297,056 | 79,247 | 30,184 | 187,625 | 19 → 73 % |
+| Queue Manager | 2,898 | 1,793 | 1,105 | 2,865 | 954 | 923 | 988 | 38 → 67 % |
+| **All 19** | 274,147 | 221,568 | 52,579 | 301,346 | 79,806 | 31,164 | 190,376 | 19 → 74 % |
 
-Beside these: `core/common` 16,271 lines (about 5,000 of them generated character tables), `shared/mac` 2,660,
-`core/fb2k` 294, and 218,048 lines of tests in `core`.
+Beside these: `core/common` 16,325 lines (about 5,000 of them generated character tables), `shared/mac` 2,660,
+`core/fb2k` 326, and 222,591 lines of tests in `core`.
 
 How it was counted:
 
@@ -73,6 +73,7 @@ In C++:
 
 - **The panel**: The controller behind every playlist panel: what it shows, when it loads, and how it answers clicks, keys, drags and playback.
 - **The list itself**: Grouping and subgroups, row layout for very large lists, scrolling, selection, sorting, columns, header, keyboard and mouse rules, and the plan of what each row paints.
+- **Notes**: Notes between tracks and sticky notes: where they stand as the playlist changes, their size and place, and how they are saved.
 - **Covers**: Finding, sizing, caching and storing them, and in which order they load.
 - **Display styles and File Info**: The list and grid styles, colours by kind of playlist, and the File Info panel's contents.
 - **Search and Browser**: Search field, results, navigation, the local library index, links to related music, and the play and queue commands.
@@ -408,18 +409,29 @@ reviewed separately, and tests and builds were repeated after each merge. The la
 
 | Parts | Mac | Windows (Wine) |
 |---|--:|--:|
-| All 19 components and the common library | 725 of 725 | 717 of 717 |
+| All 19 components and the common library | 733 of 733 | 725 of 725 |
 
-Each number is a test program with many checks inside. The Windows tests ran under Wine on a Mac, not on a real Windows PC. Beside them, all 19 components were built in full for the Mac from the same commit, each with its own Mac tests.
+Each number is a test program with many checks inside. The Windows tests ran under Wine on a Mac, not on a real Windows PC. Beside them, all 19 components were built in full for the Mac, each with its own Mac tests.
 
-Afterwards the old and new code of all components were compared: ids and services, stored settings and files, visible texts, and SimPlaylist's panel function by function. In that last comparison three things turned up that the move had changed by mistake (a scroll under a held mouse button counted as a drag, a click on the column header saved an open tag edit, and Control-click on the strip above the list opened no menu). They work as before again and have tests now.
+Afterwards the old and new code of all components were compared: ids and services, stored settings and files, visible texts, and SimPlaylist's panel function by function. What the move had changed by mistake works as before again and has tests now: a scroll under a held mouse button counted as a drag, a click on the column header saved an open tag edit, Control-click on the strip above the list opened no menu, and a new search result was drawn one frame late.
 
-Old defects moved along on purpose, so that the move itself changes nothing. Each is listed in [DEFECTS.md](DEFECTS.md) and gets corrected separately. The exceptions, corrected on this branch, are named there: above all what components kept or destroyed while foobar2000 quits.
+Old defects moved along on purpose, so that the move itself changes nothing. Each is listed in [DEFECTS.md](DEFECTS.md). These are corrected already: what components kept or destroyed while foobar2000 quits, signed stream addresses in Cloud Streamer's messages, and in Effects DSP the Phaser's breakdown and the loud noise of Pitch, Tempo and Rate Shift when a track with more channels follows.
+
+### Speed, old and new code
+
+SimPlaylist, measured in turns in a separate foobar2000 on 26 December 2026:
+
+| | Old | New |
+|---|--:|--:|
+| New search result in the Browser | 77 ms (70–88) | 79 ms (73–86) |
+| Slowest step of Instant search | 35–37 ms | 36–44 ms |
+
+Before the late drawing was corrected, a new search result took 99 to 101 ms.
 
 ## Still open
 
-- **Trials in foobar2000.** Only Biography, Playback Controls and Album Art have run in a separate foobar2000 so far. The rest is tested outside it, and so are the corrections for quitting.
-- **Speed.** Measured for SimPlaylist's list and the Waveform Seekbar's analysis only. SimPlaylist's first panel after a start takes about 2 to 8 ms longer, once. The seekbar's track analysis is about 1.5 times slower, in the background, and its results are not identical to the last bit.
-- **Changelogs** of the components for what changed on the way.
-- **The merge to main** and the releases.
-- **Windows.** Vectorscope and Effects DSP are built on this code, and SimPlaylist's first pieces. The rest waits for the merge. Nothing has run on a real Windows PC yet.
+- **Trials in foobar2000.** SimPlaylist, Biography, Playback Controls and Album Art have run in a separate foobar2000. The other 15 are tested outside it only, and so are the corrections for quitting. The newest sticky notes, the volume slider and the Effects DSP fixes haven't been tried by hand yet.
+- **Speed.** SimPlaylist's first panel after a start takes about 2 to 8 ms longer, once. The seekbar's track analysis is about 1.5 times slower, in the background. The other components haven't been measured. The analysis results are not identical to the last bit.
+- **Old defects.** More than 100 old defects are listed and still to be decided on.
+- **Releases.** Each component's next release brings this code.
+- **Windows.** Vectorscope and Effects DSP are built on this code, and SimPlaylist's first pieces. Nothing has run on a real Windows PC yet.
