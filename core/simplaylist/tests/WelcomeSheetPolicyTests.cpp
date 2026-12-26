@@ -1210,7 +1210,7 @@ int main() {
     // --- The texts (4.2, one wording, L1) ---
 
     g_context = "texts";
-    CHECK_STR(kWelcomeTitle, "SimPlaylist 2.0", "the title");
+    CHECK_STR(kWelcomeTitle, "SimPlaylist 2", "the title");
     CHECK_STR(kWelcomeIntro, "Choose how your playlists look. They show each choice as you pick it; Skip puts them back.",
               "the subtitle (P9-2, D310): the look only, previewed live, and Skip puts it back");
     CHECK(std::strstr(kWelcomeIntro, "Until you do") == nullptr, "no promise that nothing changes until Done (D310)");

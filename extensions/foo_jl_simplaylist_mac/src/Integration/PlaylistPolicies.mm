@@ -21,7 +21,7 @@ using jl::simplaylist::FinderOpenResult;
 using jl::simplaylist::LibrarySelectionSort;
 using jl::simplaylist::PlayingPlaylistGuard;
 
-// Browsing is a cached flag, so with it off (every install: Browsing is built but hidden, D250) no role is read.
+// Browsing is a cached flag, so with it off no role is read.
 jl_router::Role roleWithBrowsingOn(t_size playlist) {
     return simplaylist::browsingOn() ? simplaylist::roleOfIndex(playlist) : jl_router::Role::None;
 }

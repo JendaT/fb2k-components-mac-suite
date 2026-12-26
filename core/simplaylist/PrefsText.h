@@ -429,6 +429,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kStyleHeading", kStyleHeading, false},
     {"kLinkedStyleHeading", kLinkedStyleHeading, false},
     {"kSearchStyleHeading", kSearchStyleHeading, false},
+    {"kRadioStyleHeading", kRadioStyleHeading, false},
     {"kRowsHeading", kRowsHeading, false},
     {"kGridHeading", kGridHeading, false},
     {"kRowSizeHeading", kRowSizeHeading, false},

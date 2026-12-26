@@ -651,6 +651,17 @@ void layoutLines() {
     page.click("copy_layout_line");
     CHECK_TEXT(str([g_pasteboard stringForType:NSPasteboardTypeString]),
              std::string("simplaylist jl_bind=guid:{ABCDEF01-0002-0003-0405-060708090A0B}"), "its line");
+    const auto opened = [&] { [popup.menu.delegate menuNeedsUpdate:popup.menu]; };
+    [popup selectItemAtIndex:2];
+    lists.erase(lists.begin());
+    lists[0].name = "Renamed";
+    opened();
+    CHECK(popup.numberOfItems == 2 && [[popup itemTitleAtIndex:0] isEqual:@"Renamed"], "read again as it opens");
+    CHECK_EQ(popup.indexOfSelectedItem, 1, "the chosen one kept, wherever it is now");
+    lists.pop_back();
+    fake_host::state().active = 0;
+    opened();
+    CHECK_EQ(popup.indexOfSelectedItem, 0, "gone: the active one");
 }
 
 void welcomeSheet() {

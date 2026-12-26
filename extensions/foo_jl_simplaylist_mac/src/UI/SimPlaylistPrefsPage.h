@@ -254,6 +254,7 @@ typedef struct {
 @property (nonatomic, readonly) NSArray<NSButton *> *helpButtons;
 @property (nonatomic, readonly) NSTextField *titleLabel;
 @property (nonatomic, readonly) NSButton *infoButton;
+@property (nonatomic, readonly, nullable) NSView *suiteButton;  // left of it
 
 // Grouping
 @property (nonatomic, readonly) NSPopUpButton *presetPopup;
@@ -414,6 +415,7 @@ typedef struct {
 @property (nonatomic, readonly) NSArray<NSBox *> *cards;
 @property (nonatomic, readonly) NSTextField *titleLabel;
 @property (nonatomic, readonly) NSButton *infoButton;
+@property (nonatomic, readonly, nullable) NSView *suiteButton;  // left of it
 @property (nonatomic, readonly) NSScrollView *tableScrollView;
 @property (nonatomic, readonly) NSTextField *hintLabel;
 @property (nonatomic, readonly) NSTableView *tableView;  // its columns, no data source: the controller is that

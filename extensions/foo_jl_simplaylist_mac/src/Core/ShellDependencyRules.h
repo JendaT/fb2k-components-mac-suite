@@ -14,9 +14,7 @@
 //  Releases (release_component.sh, p9-design section 5): tag shell-v<version>, asset foo_jl_shell.fb2k-component, both in
 //  the suite's one repository, with a SHA256SUMS asset beside them; jl_dependency refuses a release without one.
 //
-//  kShellMinVersion is the shell's first release (p9-design section 12, question 5). No shell release exists yet, so it
-//  is the version the design names as the example; it must be set to the real first release before that release is
-//  checked from the card.
+//  kShellMinVersion is the shell's first release (p9-design section 12, question 5): 0.2.0, tag shell-v0.2.0.
 //
 //  The shared core, shared/jl_dependency/jl_dependency_core.h, is included under hidden visibility (N10), after the
 //  standard headers it uses, and the functions here with it, so none of its inline functions, and nothing naming its

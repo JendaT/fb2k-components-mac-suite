@@ -105,8 +105,9 @@ int main() {
           "the checkbox");
     CHECK(std::string(kBrowsingNote) ==
               "Adds two playlists, Browser and Now Playing, the first time they're needed. \xE2\x8C\x98Z in Now Playing "
-              "brings back what a Play replaced. Turning this off leaves them as ordinary playlists. Other JL components "
-              "follow this setting once they support it.",
+              "brings back what a Play replaced. Turning this off leaves them as ordinary playlists; turning it on again "
+              "uses the same two and replaces what is in them. Other JL components follow this setting once they "
+              "support it.",
           "the note, with the command key sign");
     CHECK(std::string(kCopyBrowserLineTitle) == "Copy Browser Panel Line", "the first button");
     CHECK(std::string(kCopyNowPlayingLineTitle) == "Copy Now Playing Panel Line", "the second button");

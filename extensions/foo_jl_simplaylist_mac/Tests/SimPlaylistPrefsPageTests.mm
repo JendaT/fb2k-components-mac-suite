@@ -81,8 +81,18 @@
 #include <vector>
 
 // The "?" brings the suite popover's button along (PreferencesCommon.h); the popover needs the
-// foobar2000 SDK, so this page is laid out without it.
-extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *, NSButton *) {}
+// foobar2000 SDK, so a button of its size stands in.
+extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *container, NSButton *infoButton) {
+    NSButton *button = [NSButton buttonWithTitle:@"" target:nil action:nil];
+    button.bordered = NO;
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    [container addSubview:button];
+    [NSLayoutConstraint activateConstraints:@[
+        [button.widthAnchor constraintEqualToConstant:19], [button.heightAnchor constraintEqualToConstant:19],
+        [button.trailingAnchor constraintEqualToAnchor:infoButton.leadingAnchor constant:-6],
+        [button.centerYAnchor constraintEqualToAnchor:infoButton.centerYAnchor],
+    ]];
+}
 extern "C" __attribute__((visibility("hidden"))) NSButton *JLSuiteGuideButton(NSButton *) { return [[NSButton alloc] init]; }
 
 using namespace simplaylist::prefs_cards;
@@ -628,7 +638,7 @@ void checkMainPage() {
     CHECK_EQ(c.cardViews.count, 5u, "the five column cards' views recorded");
     {
         // Every page view is the title row's, one card's, or Try JL Shell's, once; each card's views hold its box.
-        NSMutableArray<NSView *> *seen = [NSMutableArray arrayWithObjects:c.titleLabel, c.infoButton, nil];
+        NSMutableArray<NSView *> *seen = [NSMutableArray arrayWithObjects:c.titleLabel, c.infoButton, c.suiteButton, nil];
         bool boxes = c.cardViews.count == 5;
         for (NSUInteger i = 0; i < c.cardViews.count && i < c.cards.count; i++) {
             boxes = boxes && [c.cardViews[i] indexOfObjectIdenticalTo:c.cards[i]] != NSNotFound;
@@ -1107,7 +1117,7 @@ void checkBehaviorPage() {
 
     g_context = "Behavior: every view in a card";
     {
-        NSMutableArray<NSView *> *seen = [NSMutableArray arrayWithObjects:c.titleLabel, c.infoButton, nil];
+        NSMutableArray<NSView *> *seen = [NSMutableArray arrayWithObjects:c.titleLabel, c.infoButton, c.suiteButton, nil];
         for (NSArray<NSView *> *views in c.cardViews) [seen addObjectsFromArray:views];
         CHECK_EQ(seen.count, page.subviews.count, "the title row's or one card's, once");
         const SimPlaylistPrefsLayoutReport report = [c layoutReport];
