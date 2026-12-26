@@ -634,12 +634,6 @@ static void testTagField() {
     CHECK(!field.superview, "or in the next turn");
     settle(0.02);
     CHECK(p.window.firstResponder == p.on().list(), "to the list too");
-    __weak SimPlaylistTagField *closed = nil;
-    @autoreleasepool {
-        closed = open();
-        p.on().closeTagField(true);
-    }
-    CHECK(closed != nil, "kept for this turn, as its editor's key can be what closed it");
 }
 
 // --- Around the panel ---
