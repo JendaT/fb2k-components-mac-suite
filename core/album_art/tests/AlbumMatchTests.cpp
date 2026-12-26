@@ -128,7 +128,11 @@ TEST(notProved) {
         return letter(against(tracks(10), theirs).level);
     };
     CHECK_EQ(level([](TrackList& t) { t[4].seconds += 3; }), 'P');
-    CHECK_EQ(level([](TrackList& t) { t[4].seconds += 3.1; }), 'L');
+    // One of ten may have another length, if the others are equal
+    CHECK_EQ(level([](TrackList& t) { t[4].seconds += 90; }), 'P');
+    CHECK_EQ(level([](TrackList& t) { t[4].seconds += 90; t[5].seconds -= 1.1; }), 'P');
+    CHECK_EQ(level([](TrackList& t) { t[4].seconds += 3.1; t[5].seconds += 1.3; }), 'L');
+    CHECK_EQ(level([](TrackList& t) { t[4].seconds += 3.1; t[5].seconds += 3.1; }), 'L');
     CHECK_EQ(level([](TrackList& t) { t[4].seconds = 0; }), 'L');
     CHECK_EQ(level([](TrackList& t) { t[4].number = 11; }), 'L');
     CHECK_EQ(level([](TrackList& t) { t[4].number = 4; }), 'L');
@@ -140,6 +144,17 @@ TEST(notProved) {
     CHECK_EQ(level([](TrackList& t) { t[0].title = t[1].title = t[2].title = "Otherwise"; }), 'L');
     CHECK_EQ(level([](TrackList& t) { t[0].title += " (2011 Remastered)"; }), 'P');
     for (const char* other : {" (Live)", " - Live at Wembley", " (Someone Remix)", " (Instrumental)", " (Demo)", " [Karaoke]", " (Acoustic)"}) CHECK_EQ(level([&](TrackList& t) { t[0].title += other; }), 'L');
+    TrackList seven = tracks(7);
+    seven[6].seconds += 3.1;
+    CHECK(against(tracks(7), seven).level == MatchLevel::Likely);
+    // A mix is a remix, but not the song itself
+    TrackList mixes = tracks(10), remixes = tracks(10);
+    for (std::size_t i = 0; i < 10; ++i) {
+        mixes[i].title += " (Mad Professor mix)";
+        remixes[i].title += " (Mad Professor remix)";
+    }
+    CHECK(against(mixes, remixes).level == MatchLevel::Proved);
+    CHECK(against(tracks(10), remixes).level == MatchLevel::Likely);
     TrackList four = tracks(4);
     four[0].title = "Otherwise";
     CHECK(against(tracks(4), four).level == MatchLevel::Likely);
@@ -275,9 +290,11 @@ TEST(realAlbums) {
              "Led Zeppelin IV (Remaster) = Led Zeppelin IV (Remastered)\n"
              "Led Zeppelin IV = Led Zeppelin IV (Remaster)\n"
              "Led Zeppelin IV = Led Zeppelin IV (Remastered)\n"
-             "Rumours (Live) = Rumours Live");
-    // Of ten albums called "Weezer" the one of 2026 is found twice, and "The Wall" of 2023 with its two tracks is none of the others.
-    CHECK_EQ(text::join(std::vector<std::string>(sameNames.begin(), sameNames.end()), "\n"), "049f9c4c-a4a6-48c0-8ab4-34660cdfe525 = 6772364953");
+             "Rumours (Live) = Rumours Live\n"
+             "Weezer = Weezer (2024 Remaster)");
+    // Of ten albums called "Weezer" the one of 2026 is found twice, the first one of 2004 is that of 2024, and "The Wall" of 2023 with its two tracks is none of the others.
+    CHECK_EQ(text::join(std::vector<std::string>(sameNames.begin(), sameNames.end()), "\n"), "049f9c4c-a4a6-48c0-8ab4-34660cdfe525 = 6772364953\n"
+             "1890580956 = 2279443f-991e-3f3e-9705-861d0aba339d");
 }
 
 }  // namespace

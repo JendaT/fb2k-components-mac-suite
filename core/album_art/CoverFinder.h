@@ -20,9 +20,10 @@ struct FinderResult {
 std::optional<std::string> coverFlaw(const Picture& picture, int smallest);
 
 // Finds a front cover that nobody has to look at: only of an album that is Exact or Proved. Asks one source after the other and
-// stops at the first cover. Owned by a shared_ptr; main thread.
+// stops at the first cover of kLarge. If there is none, it is the largest one. Owned by a shared_ptr; main thread.
 class CoverFinder final : public std::enable_shared_from_this<CoverFinder> {
 public:
+    static constexpr double kLarge = 1000;                         // pixels of the shorter side
     static constexpr Millis kSourceTime{90000};                    // for each source, with its track lists and pictures
     using MakeSources = std::function<ArtworkSources()>;           // new ones for each album
     using Done = std::function<void(FinderResult result)>;
@@ -61,6 +62,7 @@ private:
     MonoTime until_{};
     std::vector<RemoteArtwork> candidates_;                        // of the source at work, the best first
     std::optional<RejectedCover> rejected_;
+    bool sourceHadOne_ = false;                                    // that would do
     TimerToken limit_;
     CancelToken loading_;
     FinderResult result_;

@@ -12,6 +12,8 @@ JL_COMPONENT_BEGIN(album_art)
 namespace {
 
 constexpr double kSameLength = 3;                                  // seconds
+constexpr double kEqualLength = 1.2;                               // the same, where a service has whole seconds
+constexpr std::size_t kTracksForOneOff = 8;                        // one in so many may have another length if all others are equal
 constexpr std::size_t kFewestTracks = 3;                           // that prove an album
 constexpr int kCloseCount = 2;
 
@@ -272,22 +274,34 @@ bool wholeDiscs(const TrackList& tracks) {
     return std::ranges::all_of(discs, [](const auto& d) { return d.second.first == d.second.second; });
 }
 
+// "Money (Mad Professor mix)" is also written "(Mad Professor remix)".
+void unifyMixes(Words& a, Words& b) {
+    const auto isMix = [](const std::string& w) { return among(w, {"mix", "remix"}); };
+    if (std::ranges::any_of(a, isMix) && std::ranges::any_of(b, isMix)) for (Words* words : {&a, &b}) std::ranges::replace_if(*words, isMix, std::string("mix"));
+}
+
 bool sameTracks(const TrackList& mine, const TrackList& theirs) {
     const std::set<int> discs = discsOf(mine);
     TrackList onMyDiscs;
     std::ranges::copy_if(theirs, std::back_inserter(onMyDiscs), [&](const TrackFact& t) { return discs.contains(t.disc); });
     const auto a = placesOf(mine), b = placesOf(onMyDiscs);
     if (!a || !b || a->size() < kFewestTracks || a->size() != b->size()) return false;
-    std::size_t otherTitles = 0;
+    std::size_t otherTitles = 0, otherLengths = 0, unequal = 0;
     for (const auto& [place, track] : *a) {
         const auto found = b->find(place);
-        if (found == b->end() || std::fabs(track->seconds - found->second->seconds) > kSameLength) return false;
-        const Words x = titleOf(track->title).all(), y = titleOf(found->second->title).all();
+        if (found == b->end()) return false;
+        const double off = std::fabs(track->seconds - found->second->seconds);
+        if (off > kSameLength) ++otherLengths;
+        else if (off > kEqualLength) ++unequal;
+        Words x = titleOf(track->title).all(), y = titleOf(found->second->title).all();
+        unifyMixes(x, y);
         if (closeUp(x) == closeUp(y)) continue;
         if (recordings(x) != recordings(y)) return false;
         ++otherTitles;
     }
-    return otherTitles <= a->size() / 5;
+    // A last track with another silence at its end, or one faded earlier, makes no other album.
+    const bool lengths = otherLengths == 0 || (unequal == 0 && otherLengths <= a->size() / kTracksForOneOff);
+    return lengths && otherTitles <= a->size() / 5;
 }
 
 std::string counted(std::size_t n) { return text::counted(static_cast<std::int64_t>(n), "track", "tracks"); }

@@ -67,6 +67,7 @@ void CoverFinder::askNext() {
     ArtworkSource& source = *sources_[asked_++];
     until_ = clock_->awake() + kSourceTime;
     rejected_.reset();
+    sourceHadOne_ = false;
     source.search(trackOf(album_), kSourceTime, current([this, &source](std::vector<RemoteArtwork> artwork, std::optional<SourceError> error) {
         if (error) failed(*error);
         std::erase_if(artwork, [](const RemoteArtwork& a) { return a.type != RemoteType::Front; });
@@ -129,13 +130,22 @@ void CoverFinder::tried(const RemoteArtwork& artwork, const Result<Picture>& pic
     std::optional<std::string> flaw = !picture ? "The picture couldn't be loaded" : coverFlaw(picture.value(), smallest_);
     if (!flaw && !decoded) flaw = "The picture is broken";
     if (!flaw) {
+        const auto side = [](const Picture& p) { return std::min(p.pixels.w, p.pixels.h); };
+        // One of the very release that the tags name stays, whatever others have.
+        if (!result_.cover || (artwork.match.level <= result_.cover->artwork.match.level && side(picture.value()) > side(result_.cover->picture)))
+            result_.cover = FoundCover{artwork, picture.value()};
+        rejected_.reset();
+        sourceHadOne_ = true;
+        if (side(result_.cover->picture) < kLarge) {
+            tryNext();
+            return;
+        }
         limit_.reset();
-        result_.cover = FoundCover{artwork, picture.value()};
         finish();
         return;
     }
     if (!picture || picture.value().thumbnail) result_.everySourceAnswered = false;
-    if (!rejected_) rejected_ = RejectedCover{artwork, std::move(*flaw)};
+    if (!rejected_ && !sourceHadOne_) rejected_ = RejectedCover{artwork, std::move(*flaw)};
     tryNext();
 }
 
