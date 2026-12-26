@@ -8,24 +8,28 @@
 #include "../fb2k_sdk.h"
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
+#include "PreferencesPage.h"
 #include "../../../../shared/version.h"
 #import "../UI/PlaybackControlsController.h"
+#import "../UI/PlaybackControlsPreferences.h"
+#include "playback_controls/fb2k/ControlsHost.h"
+#include "playback_controls/fb2k/SdkPlayer.h"
 
 // Component version declaration with unified branding
 JL_COMPONENT_ABOUT(
     "Playback Controls",
     PLAYBACK_CONTROLS_VERSION,
-    "Customizable playback controls panel for foobar2000.\n\n"
-    "Layout element: " JL_LAYOUT_NAME "\n"
+    "Playback controls that you arrange yourself.\n\n"
+    "Layout element: " JL_LAYOUT_NAME " (parameter: " JL_LAYOUT_PARAMETERS ")\n"
     "(playback-controls with a hyphen is the built-in element)\n"
     "Preferences: " JL_PREFERENCES_PATH "\n\n"
     "Features:\n"
-    "- Transport buttons (play/pause, stop, previous, next)\n"
-    "- Volume slider with mute toggle\n"
-    "- Now playing info: artist, title and playback time\n"
-    "- Click track info to navigate to playing item\n"
-    "- Drag-to-reorder buttons (long-press or right-click)\n"
-    "- Compact and full display modes"
+    "- Buttons, volume, seek slider, times, track text and cover, in up to three rows\n"
+    "- Playback order, output, DSP and ReplayGain lists\n"
+    "- Any menu command as a button\n"
+    "- Add, move and group the controls by dragging or by keyboard, with undo\n"
+    "- Several arrangements, one for each panel, also in JL Shell\n"
+    "- Controls that don't fit move into a \"...\" menu"
 );
 
 // Validate bundle filename
@@ -78,21 +82,14 @@ FB2K_SERVICE_FACTORY(playback_controls_ui_element);
 // Preferences page registration
 namespace {
 
-// Preferences GUID
-// {B2C3D4E5-F678-90AB-CDEF-123456789012}
-static const GUID g_guid_prefs =
-    {0xb2c3d4e5, 0xf678, 0x90ab, {0xcd, 0xef, 0x12, 0x34, 0x56, 0x78, 0x90, 0x12}};
-
-// Forward declaration - preferences controller would be implemented separately
-// For now, we'll skip the preferences page as settings can be changed via context menu
-
-/*
-class playback_controls_preferences : public preferences_page {
+class playback_controls_preferences_page : public preferences_page {
 public:
     service_ptr instantiate() override {
         @autoreleasepool {
-            // Would return PlaybackControlsPreferencesController
-            return service_ptr();
+            namespace controls = jl::playback_controls;
+            return fb2k::wrapNSObject([[PlaybackControlsPreferences alloc] initWithShared:controls::panelShared()
+                                                                                    player:std::make_unique<controls::SdkPlayer>()
+                                                                            shellInstalled:controls::shellInstalled()]);
         }
     }
 
@@ -101,7 +98,7 @@ public:
     }
 
     GUID get_guid() override {
-        return g_guid_prefs;
+        return kPlaybackControlsPreferencesPage;
     }
 
     GUID get_parent_guid() override {
@@ -109,7 +106,6 @@ public:
     }
 };
 
-preferences_page_factory_t<playback_controls_preferences> g_prefs_factory;
-*/
+preferences_page_factory_t<playback_controls_preferences_page> g_preferences_page;
 
 } // anonymous namespace

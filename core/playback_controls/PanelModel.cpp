@@ -6,33 +6,46 @@
 JL_COMPONENT_BEGIN(playback_controls)
 
 PanelModel::PanelModel(const HostParameters& parameters, const PanelShared& shared, std::unique_ptr<Player> player, PanelDisplay& display)
-    : key_(PanelKey::of(parameters)), store_(shared.store), log_(shared.log), player_(std::move(player)), updates_(shared.updates),
+    : PanelModel(PanelKey::of(parameters), {}, shared, std::move(player), display) {}
+
+PanelModel::PanelModel(std::function<std::string()> shows, const PanelShared& shared, std::unique_ptr<Player> player, PanelDisplay& display)
+    : PanelModel(PanelKey{}, std::move(shows), shared, std::move(player), display) {}
+
+PanelModel::PanelModel(PanelKey key, std::function<std::string()> shows, const PanelShared& shared, std::unique_ptr<Player> player,
+                       PanelDisplay& display)
+    : key_(std::move(key)), previews_(std::move(shows)), store_(shared.store), log_(shared.log), player_(std::move(player)), updates_(shared.updates),
       memory_(shared.memory), selectors_(shared.selectors), commands_(shared.commands), settings_(shared.settings),
-      display_(display), arrangement_(store_.forPanel(key_)) {
+      display_(display), arrangement_(currentArrangement()) {
     takeArrangement();
     // Any change may be of this panel's choice, whatever its id.
-    changes_ = store_.changed().add([this](const std::string&) {
-        Arrangement now = store_.forPanel(key_);
-        if (now.id == arrangement_.id && sameContent(now, arrangement_)) {
-            arrangement_.name = std::move(now.name);           // no item shows it
-            return;
-        }
-        arrangement_ = std::move(now);
-        takeArrangement();
-        readTrack();
-        readCover(false);
-        if (shown_) {
-            followMenus();
-            readSelectors();
-            readCommands();
-        }
-        this->display("show the arrangement", [this] { display_.showArrangement(); });
-    });
+    changes_ = store_.changed().add([this](const std::string&) { arrangementChanged(); });
 }
 
 PanelModel::~PanelModel() {
     updates_.leave(*this);
     commands_.leave(*this);
+}
+
+Arrangement PanelModel::currentArrangement() {
+    return previews_ ? store_.find(previews_()).value_or(defaultFor(key_.slot())) : store_.forPanel(key_);
+}
+
+void PanelModel::arrangementChanged() {
+    Arrangement now = currentArrangement();
+    if (now.id == arrangement_.id && sameContent(now, arrangement_)) {
+        arrangement_.name = std::move(now.name);               // no item shows it
+        return;
+    }
+    arrangement_ = std::move(now);
+    takeArrangement();
+    readTrack();
+    readCover(false);
+    if (shown_) {
+        followMenus();
+        readSelectors();
+        readCommands();
+    }
+    display("show the arrangement", [this] { display_.showArrangement(); });
 }
 
 std::optional<Size> PanelModel::wishedSize() const {
@@ -299,11 +312,11 @@ void PanelModel::choose(const MenuChoice& choice) {
     }
 }
 
-ArrangementMenu PanelModel::contextMenu() const { return arrangementMenu(key_, store_.list(), arrangement_.id); }
+ArrangementMenu PanelModel::contextMenu() const { return previews_ ? ArrangementMenu{} : arrangementMenu(key_, store_.list(), arrangement_.id); }
 
 bool PanelModel::customizesByHolding() const {
     const HostSlot slot = key_.slot();
-    return slot != HostSlot::Bar && slot != HostSlot::Top && settings_->getBool(kHoldToCustomize, true);
+    return !previews_ && slot != HostSlot::Bar && slot != HostSlot::Top && settings_->getBool(kHoldToCustomize, true);
 }
 
 std::string PanelModel::result(const std::string& format) {

@@ -29,6 +29,8 @@ typedef NS_ENUM(NSInteger, VolumeSliderOrientation) {
 - (void)volumeSliderView:(VolumeSliderView *)view didStepVolume:(int)direction;
 // The mouse wheel or two fingers over the control: +1 louder, -1 quieter.
 - (void)volumeSliderView:(VolumeSliderView *)view didTurnWheel:(int)direction;
+// Without it, YES
+- (BOOL)volumeSliderViewTakesWheel:(VolumeSliderView *)view;
 // The mute button beside the steps
 - (void)volumeSliderViewDidToggleDeviceMute:(VolumeSliderView *)view;
 @end

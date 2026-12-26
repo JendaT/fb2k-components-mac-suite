@@ -17,6 +17,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// One is no longer edited. Another may be right after it.
+extern NSNotificationName const PlaybackControlsEditingEndedNotification;
+
 @interface PlaybackControlsPanelView : NSView
 
 // The model and the memory have to outlive the view, or clearModel is called before they go
@@ -33,6 +36,10 @@ NS_ASSUME_NONNULL_BEGIN
 // The items can be picked and moved and don't work until that ends: by Return or Escape, endEditing, clearModel, or because
 // the panel has another arrangement, or another panel is edited: there is one at a time. The editor is for the arrangement that the panel shows, and for its key.
 - (void)beginEditing:(std::shared_ptr<jl::playback_controls::ArrangementEditor>)editor;
+// In a page it doesn't take the keys by itself, and Return and Escape don't end it but select nothing.
+- (void)beginEditing:(std::shared_ptr<jl::playback_controls::ArrangementEditor>)editor inPage:(BOOL)inPage;
+// The one that is edited now
++ (nullable PlaybackControlsPanelView *)edited;
 - (void)endEditing;
 @property (nonatomic, copy, nullable) void (^onEditingEnded)(void);
 

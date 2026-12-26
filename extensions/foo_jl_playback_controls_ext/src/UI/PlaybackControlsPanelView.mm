@@ -15,6 +15,8 @@
 
 using namespace jl::playback_controls;
 
+NSNotificationName const PlaybackControlsEditingEndedNotification = @"PlaybackControlsEditingEnded";
+
 namespace {
 struct Shown {
     Item item;                 // with the size that it has now, which a low panel makes smaller
@@ -228,17 +230,28 @@ __weak PlaybackControlsPanelView *g_edited = nil;
 
 #pragma mark - Editing
 
++ (PlaybackControlsPanelView *)edited {
+    return g_edited;
+}
+
 - (void)beginEditing:(std::shared_ptr<ArrangementEditor>)editor {
+    [self beginEditing:std::move(editor) inPage:NO];
+}
+
+- (void)beginEditing:(std::shared_ptr<ArrangementEditor>)editor inPage:(BOOL)inPage {
     [g_edited endEditing];
     if (!_model) return;
     g_edited = self;
     __weak PlaybackControlsPanelView *weakSelf = self;
-    _overlay = [[PlaybackControlsEditOverlay alloc] initWithEditor:std::move(editor) onEnd:^{ [weakSelf endEditing]; }];
+    const std::weak_ptr<ArrangementEditor> edited = editor;
+    void (^end)(void) = ^{ [weakSelf endEditing]; };
+    void (^deselect)(void) = ^{ if (const auto now = edited.lock()) now->select(std::nullopt); };
+    _overlay = [[PlaybackControlsEditOverlay alloc] initWithEditor:std::move(editor) onEnd:inPage ? deselect : end];
     _overlay.frame = self.bounds;
     _overlay.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [self addSubview:_overlay];
     [self showArrangement];  // with views that take no keys
-    [self.window makeFirstResponder:_overlay];
+    if (!inPage) [self.window makeFirstResponder:_overlay];
 }
 
 - (void)endEditing {
@@ -248,6 +261,7 @@ __weak PlaybackControlsPanelView *g_edited = nil;
     if (g_edited == self) g_edited = nil;
     [self showArrangement];
     if (self.onEditingEnded) self.onEditingEnded();
+    [NSNotificationCenter.defaultCenter postNotificationName:PlaybackControlsEditingEndedNotification object:nil];
 }
 
 - (const Solved &)places {
@@ -335,6 +349,10 @@ __weak PlaybackControlsPanelView *g_edited = nil;
 
 - (void)volumeSliderView:(VolumeSliderView *)view didTurnWheel:(int)direction {
     if (_model) _model->turnVolume(direction);
+}
+
+- (BOOL)volumeSliderViewTakesWheel:(VolumeSliderView *)view {
+    return _model && _model->turnsByWheel();
 }
 
 - (void)volumeSliderViewDidToggleDeviceMute:(VolumeSliderView *)view {

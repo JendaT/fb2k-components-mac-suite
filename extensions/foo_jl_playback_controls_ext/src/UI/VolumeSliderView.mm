@@ -257,6 +257,7 @@ namespace slider = jl::playback_controls::slider;
 
 - (BOOL)takeWheel:(NSEvent *)event {
     if (![self.delegate respondsToSelector:@selector(volumeSliderView:didTurnWheel:)]) return NO;
+    if ([self.delegate respondsToSelector:@selector(volumeSliderViewTakesWheel:)] && ![self.delegate volumeSliderViewTakesWheel:self]) return NO;
     const CGFloat dy = event.scrollingDeltaY;
     const int direction = _wheel.take({.dx = event.scrollingDeltaX,
                                        .dy = event.isDirectionInvertedFromDevice ? -dy : dy,

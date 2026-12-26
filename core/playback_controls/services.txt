@@ -8,5 +8,5 @@ PlayingCoverWatch
 SelectorWatch
 StopAfterCurrentWatch
 componentversion_myimpl
-jl_info_preferences_page
+playback_controls_preferences_page
 playback_controls_ui_element

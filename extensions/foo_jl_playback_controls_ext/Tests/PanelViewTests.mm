@@ -360,11 +360,12 @@ static NSEvent *mouse(NSEventType type, NSPoint at, NSWindow *window) {
 
 // What the host around the panel gets
 @interface HostView : NSView
-@property (nonatomic) int presses, rightPresses;
+@property (nonatomic) int presses, rightPresses, wheels;
 @end
 @implementation HostView
 - (void)mouseDown:(NSEvent *)event { self.presses++; }
 - (void)rightMouseDown:(NSEvent *)event { self.rightPresses++; }
+- (void)scrollWheel:(NSEvent *)event { self.wheels++; }
 @end
 
 static void checkContextMenu() {
@@ -595,6 +596,13 @@ static void checkWheel() {
     CHECK(volume.collapsed, "a speaker button");
     [[volume valueForKey:@"button"] scrollWheel:wheel(inverted ? -1 : 1, 103)];
     CHECK(s.take() == "set -29;", "turns too");
+
+    s.settings->setBool(kVolumeScroll, false);
+    [[volume valueForKey:@"button"] scrollWheel:wheel(inverted ? -1 : 1, 104)];
+    panel.resize(NSMakeSize(320, 60));
+    const int before = host.wheels;
+    [slider scrollWheel:wheel(inverted ? -1 : 1, 105)];
+    CHECK(s.take().empty() && host.wheels == before + 1, "switched off it is the host's");
 }
 
 static void checkMenusOfFoobar() {
