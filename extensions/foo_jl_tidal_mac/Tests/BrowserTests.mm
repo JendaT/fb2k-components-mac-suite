@@ -209,7 +209,8 @@ struct MacRig final : Rig {
         g_clickedRow = row;
         NSMenu *const menu = table().menu;
         for (NSMenuItem *item in menu.itemArray) {
-            if (item.action) item.enabled = [(id<NSMenuItemValidation>)controller validateMenuItem:item];
+            // One with a submenu is always on: the system doesn't ask.
+            if (item.action && !item.submenu) item.enabled = [(id<NSMenuItemValidation>)controller validateMenuItem:item];
             for (NSMenuItem *child in item.submenu.itemArray) child.enabled = [(id<NSMenuItemValidation>)controller validateMenuItem:child];
         }
         return menu;
