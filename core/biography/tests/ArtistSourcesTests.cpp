@@ -412,6 +412,17 @@ TEST(a_service_says_when) {
     CHECK_EQ(w.end, "found");
 }
 
+TEST(musicbrainz_refuses_many) {
+    HttpResponse soon = FakeHttp::text(503, "");
+    soon.headers = {{"Retry-After", "1"}};
+    Busy w(std::vector<HttpResponse>(9, soon));
+    w.sources.links(kId, {}, w.done());
+    CHECK(w.after(4900) <= 5);                                     // no faster than one a second
+    CHECK_EQ(w.end, "");
+    CHECK_EQ(w.after(6000), 10);
+    CHECK_EQ(w.end, "found");
+}
+
 TEST(a_service_that_stays_busy) {
     Busy w(std::vector<HttpResponse>(3, FakeHttp::text(503, "")));
     w.sources.lastFmBiography("Quiet Harbour", {}, w.done());

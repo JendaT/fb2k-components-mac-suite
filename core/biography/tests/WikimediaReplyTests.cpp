@@ -68,6 +68,12 @@ TEST(introductions) {
     CHECK(of("\"x\""));
     CHECK(!of("\" \\n\""));
     CHECK(!of("5"));
+    const auto text = [&](const std::string& extract) { const auto t = of("\"" + extract + "\""); return t ? t->text : std::string("nothing"); };
+    CHECK_EQ(text("Echo is a British   musician"), "Echo is a British musician");
+    CHECK_EQ(text("Echo  (, EK-oh, Danish: [eko] ; born 1965) sings"), "Echo (EK-oh, Danish: [eko]; born 1965) sings");
+    CHECK_EQ(text("Echo (; born 1965) and () others ( ) end"), "Echo (born 1965) and others end");
+    CHECK_EQ(text("Un mot ; un autre (1965).\\n\\nDeux, trois [1] (a)"), "Un mot ; un autre (1965).\n\nDeux, trois [1] (a)");
+    CHECK_EQ(text("()"), "nothing");
     for (const char* none : {"{}", R"({"query": {"pages": []}})", R"({"query": {"pages": [{"missing": true}]}})"}) CHECK(!introduction(json(none), "en", ""));
 }
 

@@ -21,6 +21,20 @@ std::optional<std::string> languageOfWiki(std::string_view site) {
     return text::replaceAll(name, "_", "-");
 }
 
+// Sounds, footnotes and the like are missing in the plain text, but not what stood around them: "Bj\u00F6rk  (, BYURK, ...] ; born 1965)".
+std::string withoutLeftovers(std::string_view extract) {
+    std::string out;
+    for (const char c : extract) {
+        const char last = out.empty() ? '\n' : out.back();
+        if (c == ' ' && (last == ' ' || last == '(')) continue;
+        if ((c == ',' || c == ';') && last == '(') continue;
+        if (c == ')' && last == '(') { out.pop_back(); continue; }
+        if ((c == ';' || c == ',') && out.ends_with("] ")) out.pop_back();
+        out += c;
+    }
+    return out;
+}
+
 // The text of a statement: the preferred one, else the first.
 std::string statement(const Json& entity, std::string_view property) {
     const Json* claims = entity.find("claims");
@@ -180,9 +194,9 @@ std::optional<ArtistText> introduction(const Json& reply, const std::string& lan
     const Json* about = page ? page->find("pageprops") : nullptr;
     if (!about || about->find("disambiguation") || about->stringOr("wikibase_item") != wikidataId) return std::nullopt;
     const std::string extract = page->stringOr("extract");
-    const std::string_view text = text::trim(extract);
+    std::string text = withoutLeftovers(text::trim(extract));
     if (text.empty()) return std::nullopt;
-    return ArtistText{.source = BiographySource::Wikipedia, .language = language, .text = std::string(text),
+    return ArtistText{.source = BiographySource::Wikipedia, .language = language, .text = std::move(text),
                       .credit = wikipediaCredit(page->stringOr("fullurl"))};
 }
 
