@@ -271,6 +271,8 @@ TEST(writing) {
     CHECK(rig.session->writeRunning() && !rig.session->readRunning() && rig.lookups->cancels > 1, "the lookup is dropped");
     CHECK(rig.controls().apply.tip == "A tag write is running" && !rig.session->window().picksAllowed(), "everything is off");
     CHECK(!rig.session->window().progress().stoppable, "no Stop");
+    rig.session->window().events.undo("u_000000000001");
+    CHECK_EQ(rig.jobs.size(), 1u, "never two writes");
     CHECK(rig.session->window().mayClose(), "its picks are being written: closing asks nothing");
 
     Rig again;
@@ -311,6 +313,13 @@ TEST(writing) {
 
 TEST(playback) {
     g_context = "playback";
+    Rig income;
+    income.opened();
+    income.pickArtist();
+    income.playing = true;
+    income.press(TagRequest::Apply);
+    CHECK(income.jobs.size() == 1 && income.view->prompts.empty(), "a store writes no file: not asked");
+
     Rig rig;
     rig.open("placed");
     const std::string library = placedReply();

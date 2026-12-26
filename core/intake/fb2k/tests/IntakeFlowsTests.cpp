@@ -401,6 +401,15 @@ TEST(leftovers) {
     executor().runAll();
     CHECK(logged("a tag write from an earlier session has ended (pid 77, Some Artist)"), "said");
     CHECK(activityHub().model().runningCount() == 0 && g_rest.held == 0, "nothing runs");
+
+    // In no playlist: read when they use its drive, else it would be a new track to foobar2000.
+    for (const std::string &other : {"file://Z:\\Library\\Else\\01.flac", "file://D:\\Other\\x.flac"}) {
+        reader().asked.clear();
+        playlists().all[1].tracks = {other};
+        tagFlowFinishLeftover(run, parseDetachedOutput(kReply));
+        CHECK_EQ(reader().asked.ends_with(" " + kPlaced), other.starts_with("file://Z:"), "by the drives in use");
+    }
+    executor().runAll();
 }
 
 TEST(findRecord) {

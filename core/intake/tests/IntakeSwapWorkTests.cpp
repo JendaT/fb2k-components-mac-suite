@@ -254,6 +254,10 @@ TEST(conversions) {
     resolves = "/Volumes/else";
     SwapConverter none({"file://"}, c, kPosix);
     CHECK(none.canonicalFor(row("x.wav"), skip).empty() && skip == SwapSkip::NoMatchingMount, "no mount");
+    SwapConversions noWayBack = c;
+    noWayBack.native = [](const std::string &) { return std::string(); };
+    SwapConverter lost({}, noWayBack, kPosix);
+    CHECK(lost.canonicalFor(row("x.wav"), skip).empty(), "nor one foobar2000 can't resolve");
 
     resolves = "/Volumes/music-1";
     each = milliseconds(50);
