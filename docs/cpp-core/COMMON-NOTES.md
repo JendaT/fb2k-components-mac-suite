@@ -351,6 +351,7 @@ The build folders and generated Xcode projects are deleted, and no job of mine i
 - **HTTP errors** hold the address without its query. Take the reason with `failureReason`, never by cutting off the request's address.
 - **Settings rows:** `offers`, `separatorsBefore`, `spokenName`, `prompt`; `storedSetting` doesn't clamp; `SettingsStore::onFailedWrite`. `MenuItem::indent`.
 - **Files:** `visit` lists without a stat per entry and can be stopped. `rename` refuses a read-only target, in the fake too; `replaceFile` takes it.
+- **Accented letters:** the Mac's `Files` and `Processes` hand on the bytes they get; `NSFileManager` and `NSTask` decomposed them. `decomposing()` in `shared/mac/Services.h` does as they did, for new names that the user sees and for arguments.
 - **SDK:** `X::get()` ends the process when the service is missing; `tryGet()` doesn't. `core/<c>/fb2k/tests/*Tests.cpp` run against the SDK on Windows.
 - **Tests that must run alone:** `jl_component(x ALONE NameTests)`. A fake that waits must sleep, not spin: a global queue runs only as many busy blocks as there are cores.
 - **Differences:** `NSTextField.floatValue` skips line breaks, so `text::trim` first. `std::fma` on floats is wrong under Wine. `splitLikeNSURL` differs from `componentsWithString:` when an address has both an escape and a stray character.

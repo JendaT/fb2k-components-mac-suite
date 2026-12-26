@@ -5,6 +5,10 @@ std::shared_ptr<Clock> makeClock();
 std::shared_ptr<Executor> makeExecutor();
 std::shared_ptr<Files> makeFiles();
 std::shared_ptr<Processes> makeProcesses();
+// Those with every accented letter in paths and arguments decomposed, as NSFileManager, NSData and NSTask pass them on: for files
+// that get their name from the user or from tags. What Files gives back is spelled as it is on the disk.
+std::shared_ptr<Files> decomposing(std::shared_ptr<Files> files);
+std::shared_ptr<Processes> decomposing(std::shared_ptr<Processes> processes);
 std::shared_ptr<HttpClient> makeHttpClient(const HttpClientOptions& options = {});
 std::shared_ptr<SecretStore> makeSecretStore(std::string service);  // the service as the Keychain shows it: a component keeps the one it has
 
