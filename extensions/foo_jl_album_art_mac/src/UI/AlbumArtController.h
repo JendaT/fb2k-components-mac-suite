@@ -13,7 +13,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface AlbumArtController : NSViewController <AlbumArtViewDelegate, AlbumArtHeroViewDelegate>
+@interface AlbumArtController : NSViewController <AlbumArtViewDelegate, AlbumArtHeroViewDelegate, NSMenuDelegate>
 
 // Initialize with layout parameters
 - (instancetype)initWithParameters:(nullable NSDictionary<NSString*, NSString*>*)params NS_DESIGNATED_INITIALIZER;

@@ -17,6 +17,7 @@
 #include "Downloads.h"
 #include "album_art/fb2k/ArtworkEmbed.h"
 #include "common/Path.h"
+#include "../src/UI/AlbumArtRowView.mm"
 #include "../src/UI/ArtworkLightboxController.mm"
 #include "../src/UI/SaveDialogs.mm"
 
@@ -498,7 +499,7 @@ void testRemembered() {
     answers.push_back({.button = 1});
     saveOne(p, "icon", 62);
     act("reset");
-    AlbumArtResetSaveChoice();
+    storeSaveManual(*AlbumArtSettings(), SaveManual::Ask);          // as the preferences do
     writeChoice();
 
     // Not to ask is remembered only with something to do instead.
@@ -739,6 +740,62 @@ void testDigitsWithOption() {
     p.click(@"cancelButton");
 }
 
+// From 480 x 420 up, in both appearances. JL_STORY_PICTURES names a folder for pictures of it.
+void testWindow() {
+    reset("the window");
+    Panel p;
+    p.find({"front2", "back", "disc", "booklet", "small only", "icon", "other"});
+    p.open(0);
+    p.arrives(400);
+    ArtworkLightboxController *box = p.lightbox();
+    NSWindow *window = [box valueForKey:@"lightboxWindow"];
+    CHECK_TRUE(window.styleMask & NSWindowStyleMaskResizable, "resizable");
+    CHECK_TRUE(NSEqualSizes(window.contentMinSize, NSMakeSize(480, 420)), "not smaller");
+    CHECK_STR_EQ([[box valueForKey:@"prevButton"] accessibilityLabel], @"Previous Image", "an arrow's name");
+    CHECK_STR_EQ([[box valueForKey:@"nextButton"] accessibilityLabel], @"Next Image", "the other's");
+    NSView *image = [box valueForKey:@"imageView"];
+    const auto drawn = [&](NSString *name, bool dark) {
+        window.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+        NSView *all = box.view;
+        [all layoutSubtreeIfNeeded];
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:(NSInteger)NSWidth(all.bounds) * 2 pixelsHigh:(NSInteger)NSHeight(all.bounds) * 2 bitsPerSample:8 samplesPerPixel:4
+                                                                          hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        rep.size = all.bounds.size;
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+        [window.effectiveAppearance performAsCurrentDrawingAppearance:^{ [NSColor.windowBackgroundColor setFill]; NSRectFill(NSMakeRect(0, 0, 5000, 5000)); }];
+        [NSGraphicsContext restoreGraphicsState];
+        [all cacheDisplayInRect:all.bounds toBitmapImageRep:rep];
+        if (NSString *folder = NSProcessInfo.processInfo.environment[@"JL_STORY_PICTURES"]) {
+            NSString *file = [NSString stringWithFormat:@"lightbox-%@-%@.png", name, dark ? @"dark" : @"light"];
+            [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[folder stringByAppendingPathComponent:file] atomically:YES];
+        }
+        // Beside the wide picture, against the window's own ground
+        NSUInteger ground[5], behind[5];
+        [rep getPixel:ground atX:4 y:(NSInteger)NSHeight(all.bounds)];
+        [rep getPixel:behind atX:(NSInteger)NSMinX(image.frame) * 2 + 40 y:(NSInteger)(NSHeight(all.bounds) - NSMaxY(image.frame)) * 2 + 8];
+        return (int)behind[0] - (int)ground[0];
+    };
+    CHECK_TRUE(drawn(@"700", false) < 0, "darker than a light window");
+    CHECK_TRUE(drawn(@"700", true) > 0, "lighter than a dark one");
+    [window setContentSize:NSMakeSize(480, 420)];
+    drawn(@"480", true);
+    drawn(@"480", false);
+    CHECK_TRUE(NSEqualSizes(box.view.frame.size, NSMakeSize(480, 420)), "the controls let it");
+    CHECK_EQ(NSWidth(image.frame), 380.0, "the picture gives way");
+    CHECK_TRUE(NSHeight(image.frame) > 200, "and has room");
+    NSScrollView *row = [box valueForKey:@"typeFilterRow"];
+    CHECK_TRUE(NSWidth(row.documentView.frame) > 480, "eight filters are wider");
+    p.key('8');
+    NSButton *last = p.filters().lastObject;
+    CHECK_TRUE([last.title hasPrefix:@"Other"] && last.state == NSControlStateValueOn, "the last filter");
+    CHECK_TRUE(NSContainsRect(row.contentView.bounds, [last convertRect:last.bounds toView:row.documentView]), "is scrolled to");
+    [window setContentSize:NSMakeSize(1000, 800)];
+    [box.view layoutSubtreeIfNeeded];
+    CHECK_EQ(NSWidth(image.frame), 900.0, "larger");
+    p.click(@"cancelButton");
+}
+
 // On a volume that only foobar2000 can name
 void testOnAVolume() {
     reset("on a volume");
@@ -756,10 +813,10 @@ void testOldChoice() {
     reset("the old choice");
     dialogs::defaults.kept[@"ArtworkShowSaveConfirmation"] = @NO;
     dialogs::defaults.kept[@"ArtworkDefaultSaveOptions"] = @2;
-    CHECK_FALSE(AlbumArtSaveAsks(), "taken over");
+    CHECK_TRUE(storedSaveManual(*AlbumArtSettings()) == SaveManual::Tags, "taken over");
     CHECK_EQ(fakes::settings->getInt(kManual, -1), 2, "into the tags");
-    AlbumArtResetSaveChoice();
-    CHECK_TRUE(AlbumArtSaveAsks(), "only once");
+    storeSaveManual(*AlbumArtSettings(), SaveManual::Ask);
+    CHECK_TRUE(storedSaveManual(*AlbumArtSettings()) == SaveManual::Ask, "only once");
     CHECK_EQ(dialogs::defaults.kept.count, 2u, "and it stays there");
 }
 
@@ -850,6 +907,7 @@ int main(void) {
         for (const auto test : tests) @autoreleasepool { test(); }
         const std::vector<std::string> recorded(fakes::story.begin(), fakes::story.end());
         @autoreleasepool { testDigitsWithOption(); }
+        @autoreleasepool { testWindow(); }
         @autoreleasepool { testOnAVolume(); }
         @autoreleasepool { testPng(); }
         @autoreleasepool { testOldChoice(); }

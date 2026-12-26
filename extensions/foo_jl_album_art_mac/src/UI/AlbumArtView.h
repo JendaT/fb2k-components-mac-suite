@@ -2,9 +2,10 @@
 //  AlbumArtView.h
 //  foo_jl_album_art_mac
 //
-//  Custom NSView for displaying album artwork with navigation arrows
-//  and footer area for search progress/thumbnails. What it decides lives in
-//  album_art/ArtViewModel.h; the drawing and the system's events are here.
+//  Custom NSView for displaying album artwork with navigation arrows, and
+//  under it the results bar (AlbumArtResultsBar.h), here called the footer.
+//  What it decides lives in album_art/ArtViewModel.h; the drawing and the
+//  system's events are here.
 //
 
 #pragma once
@@ -26,18 +27,21 @@ typedef NS_ENUM(NSInteger, AlbumArtFooterState) {
 
 @protocol AlbumArtViewDelegate <NSObject>
 @optional
-- (void)albumArtViewRequestsContextMenu:(AlbumArtView*)view atPoint:(NSPoint)point;
+- (nullable NSMenu*)albumArtViewMenu:(AlbumArtView*)view;
 - (void)albumArtViewNavigatePrevious:(AlbumArtView*)view;
 - (void)albumArtViewNavigateNext:(AlbumArtView*)view;
 
 /// Called when user clicks a thumbnail in the footer
 - (void)albumArtView:(AlbumArtView*)view didSelectThumbnailAtIndex:(NSInteger)index;
 
-/// Called when user clicks Cancel in the search footer
+/// Cancel, the footer's close button, or Escape: the search ends and the footer goes
 - (void)albumArtViewDidRequestCancelSearch:(AlbumArtView*)view;
 
 /// Called when the footer's state changes (search, thumbnails, error, idle)
 - (void)albumArtViewFooterStateDidChange:(AlbumArtView*)view;
+
+/// The view reached or left a window, or was hidden or shown.
+- (void)albumArtViewVisibilityDidChange:(AlbumArtView*)view;
 @end
 
 @interface AlbumArtView : NSView
@@ -59,10 +63,19 @@ typedef NS_ENUM(NSInteger, AlbumArtFooterState) {
 // Current artwork type name (displayed when no image)
 @property (nonatomic, copy, nullable) NSString *artworkTypeName;
 
+// In a JL Shell slot the view has no background of its own: the shell's shows
+@property (nonatomic) BOOL inShellSlot;
+
+// "Drive not available" instead of it
+@property (nonatomic) BOOL driveMissing;
+
+// In a window and neither hidden nor under a hidden ancestor
+@property (nonatomic, readonly) BOOL showable;
+
 #pragma mark - Hero
 
-/// YES while the Hero view shows the art: this view then draws only the
-/// footer (when shown), no art, placeholder, arrows or fill, ignores the arrow
+/// YES while the Hero view shows the art: this view then draws nothing, no art,
+/// placeholder, arrows or fill, ignores the arrow
 /// zones and keeps canNavigatePrevious and canNavigateNext at NO. With NO every
 /// path is Classic's.
 @property (nonatomic, assign) BOOL heroMode;
@@ -73,7 +86,8 @@ typedef NS_ENUM(NSInteger, AlbumArtFooterState) {
 
 #pragma mark - Footer (Search UI)
 
-// The rules, texts and layout are in album_art/FooterModel.h.
+// The rules, texts and layout are in album_art/FooterModel.h, its controls in
+// AlbumArtResultsBar.h.
 
 @property (nonatomic, readonly) AlbumArtFooterState footerState;
 @property (nonatomic, readonly, copy, nullable) NSString *footerMessage;

@@ -77,6 +77,17 @@ TEST(symbol) {
     CHECK_EQ(r.y, 33.0);                                           // 32.5 goes up
 }
 
+TEST(noticeUnderTheSymbol) {
+    const HeroRect cover{50, 60, 200, 200}, symbol = heroSymbolRect(cover), notice = heroNoticeRect(cover);
+    CHECK_EQ(notice.y, symbol.maxY() + 6);
+    CHECK_EQ(notice.x, 6.0);
+    CHECK_EQ(notice.w, 188.0);
+    CHECK(notice.maxY() <= cover.h);
+    CHECK(heroNoticeRect({0, 0, 119, 119}).empty());               // too narrow for the words
+    CHECK(heroNoticeRect({0, 0, 300, 40}).empty());                // too low
+    CHECK(heroNoticeRect({}).empty());
+}
+
 TEST(focusRing) {
     HeroLayout l;
     l.coverRadius = 10;

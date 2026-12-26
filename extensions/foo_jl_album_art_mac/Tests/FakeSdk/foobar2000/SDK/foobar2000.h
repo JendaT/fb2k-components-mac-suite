@@ -133,4 +133,8 @@ public:
 
 // For the headers of core/fb2k alone
 class audio_chunk {};
+class album_art_extractor_instance_v2 : public service_base {
+public:
+    typedef service_ptr_t<album_art_extractor_instance_v2> ptr;
+};
 class visualisation_stream_v2 : public service_base {};

@@ -3,6 +3,7 @@
 #include "album_art/HostText.h"
 #include "album_art/fb2k/ArtFetch.h"
 #include "album_art/fb2k/ArtPanels.h"
+#include "album_art/fb2k/HostCover.h"
 #include "album_art/fb2k/HostExecutor.h"
 #include "fb2k/SdkServices.h"
 
@@ -22,9 +23,9 @@ struct Fetch final : PanelFetch {
     explicit Fetch(ArtTickets::Ticket t) : ticket(std::move(t)) {}
     ArtFetchWork& work() { return ticket->value(); }
     bool over() const override { return ticket->value().abort.is_aborting() || hostIsShuttingDown(); }
-    std::vector<int> types() override { return availableTypes(work().track, work().abort); }
-    SharedBytes picture(ArtworkType type) override { return fetchArtwork(work().track, type, work().abort); }
+    ClassicArt classic(ArtworkType type) override { return fetchClassicArt(work().track, type, work().abort); }
     void hero(ArtworkType start, int keepType, const OnHeroImage& onImage) override { fetchHeroArt(work().track, start, keepType, true, work().abort, onImage); }
+    bool driveThere() override { return album_art::driveThere(work().track, work().abort); }
     const ArtTickets::Ticket ticket;
 };
 
@@ -72,12 +73,16 @@ template <class T> std::shared_ptr<T> unowned(T& object) { return {std::shared_p
 
 }  // namespace
 
-// Host, store and list are for all panels and never destroyed: a panel may outlast the static destructors.
+ObserverList<>& artSettingsChanged() {
+    static auto* const changed = new ObserverList<>;
+    return *changed;
+}
+
+// Host and store are for all panels and never destroyed: a panel may outlast the static destructors.
 std::shared_ptr<PanelModel> makePanel(PanelOptions options, std::shared_ptr<PanelView> view, std::shared_ptr<PanelPictures> pictures) {
     static auto* const host = new Host;
     static auto* const settings = new std::shared_ptr<SettingsStore>(fb2kx::makeSettingsStore());
-    static auto* const settingsChanged = new ObserverList<>;
-    return PanelModel::create({unowned<PanelHost>(*host), std::move(pictures), std::move(view), unowned(hostExecutor()), *settings, hostShutdownGate(), *settingsChanged},
+    return PanelModel::create({unowned<PanelHost>(*host), std::move(pictures), std::move(view), unowned(hostExecutor()), *settings, hostShutdownGate(), artSettingsChanged()},
                               std::move(options));
 }
 
@@ -93,6 +98,11 @@ public:
         if (!panel || !panel->showsTrackArt()) return;
         if (metadb_handle_list_helper::bsearch_by_pointer(tracks, trackOf(*panel)) < tracks.get_count()) panel->playingTrackInfoChanged();
     }
+    void artChanged(metadb_handle_list_cref tracks) override {
+        const auto panel = panel_.lock();
+        if (panel && panel->track() && metadb_handle_list_helper::bsearch_by_pointer(tracks, trackOf(*panel)) < tracks.get_count()) panel->refresh();
+    }
+    void drivesChanged() override { if (const auto panel = panel_.lock()) panel->drivesChanged(); }
     void releaseTracksForQuit() override { if (const auto panel = panel_.lock()) panel->releaseTracks(); }
 private:
     std::weak_ptr<PanelModel> panel_;

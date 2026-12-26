@@ -14,6 +14,8 @@
 #include "PanelFakes.h"
 #include "PanelUnderTest.h"
 #include "ViewStory.h"
+#include "../src/UI/AlbumArtResultsBar.mm"
+#include "../src/UI/AlbumArtRowView.mm"
 #include "../src/UI/AlbumArtView.mm"
 
 #pragma clang diagnostic ignored "-Wnonnull"
@@ -191,7 +193,7 @@ void testClearing() {
     click(p);
     CHECK_EQ(lightboxes(), 2, "but forgets the results");
 
-    // The user's cancel keeps the results, so the downloads it ends come back as failed ones
+    // Nor do the downloads that the user's cancel ends bring anything back
     p.search.started();
     http->waiting.clear();
     p.finds(2);
@@ -199,9 +201,10 @@ void testClearing() {
     check(p, "gone", "cancelled");
     CHECK_EQ(cancelledRequests(), 2, "with its downloads");
     answerAll();
-    check(p, "2 thumbnails", "back again");
+    check(p, "gone", "and stays so");
     click(p);
-    CHECK_EQ(lightboxes(), 3, "and they open");
+    CHECK_EQ(lightboxes(), 2, "nothing to open");
+    p.search.started();
     p.fails("One");
     plays(fakes::track("D"));
     check(p, "gone", "an error too");

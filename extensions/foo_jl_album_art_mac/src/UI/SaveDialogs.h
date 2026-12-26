@@ -17,8 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 JL_HIDDEN void AlbumArtSave(std::vector<jl::album_art::ChosenPicture> pictures, const jl::album_art::TrackInfo &track, std::uint64_t search,
                             std::shared_ptr<jl::album_art::SavePanel> panel, NSWindow *_Nullable window);
 
-/// Whether a save asks where to, and that it does so again
-bool AlbumArtSaveAsks(void);
-void AlbumArtResetSaveChoice(void);
+/// The component's settings, with the choice that versions up to 1.2 remembered
+JL_HIDDEN std::shared_ptr<jl::SettingsStore> AlbumArtSettings(void);
 
 NS_ASSUME_NONNULL_END

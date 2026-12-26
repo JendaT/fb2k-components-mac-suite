@@ -68,22 +68,40 @@ Right-click for quick access to:
 - Hero View or Classic View
 - Switch to specific artwork type (in Hero: show that image)
 - Slideshow and its interval (Hero)
-- Fetch missing artwork from online sources (1.1.0, not released yet)
+- Fetch missing artwork from online sources
 
 <!-- Screenshot: Context menu -->
 
+### Preferences
+
+*New in 1.3.0.*
+
+**Preferences > Display > Album Art** has the online sources that are asked,
+the file name and place for covers you save, the view for panels in layouts,
+and the slideshow.
+
 ### Fetch Missing Artwork
 
-*Coming in 1.1.0, not released yet.*
+Right-click the panel and choose **Fetch Missing...** to look for pictures of
+the current track's album online. What is found appears as a row of small
+pictures under the cover:
 
-Search online sources for artwork matching the current track (right-click >
-**Fetch Missing...**). Results appear as thumbnails in a footer; click one to
-open a lightbox with type filters (Front/Back/Disc/...), pick the images you
-want, then save them to the album folder and/or embed them into the file tags.
+- Scroll the row sideways if it is wider than the panel. Point at a picture to
+  see its source and size.
+- Click a picture to open the viewer. There you can look through all of them,
+  show one type only, and tick what you want, one of each type.
+- **Save Selected** saves to the album folder, into the file's tags, or both. A
+  picture that is already there is replaced only after you agree.
+- **Cancel** stops the search. The **x** button closes the row, and so does
+  Escape while the panel has keyboard focus.
+
+From 1.3.0, pictures that look like another album are hidden behind **Show other
+albums** in the viewer.
 
 Sources: Cover Art Archive (via MusicBrainz), iTunes, Deezer - no setup
-required. TIDAL is available as an additional source with free developer
-credentials (see the component README for setup).
+required. From 1.3.0, TIDAL is asked too if the Tidal component is installed and
+signed in; without that component it needs free developer credentials (see the
+component README for setup).
 
 ### Per-Panel Artwork Type
 

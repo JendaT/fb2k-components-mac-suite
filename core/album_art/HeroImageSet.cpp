@@ -3,7 +3,7 @@
 
 JL_COMPONENT_BEGIN(album_art)
 
-void HeroImageSet::clearArt() {
+void HeroImageSet::clearShown() {
     ++artSet_;
     hasArt_ = false;
     types_.clear();
@@ -15,7 +15,7 @@ void HeroImageSet::clearArt() {
 }
 
 void HeroImageSet::clear() {
-    clearArt();
+    clearShown();
     fetch_.reset();
 }
 
@@ -24,12 +24,12 @@ void HeroImageSet::beginFetch() { fetch_.emplace(); }
 void HeroImageSet::noArt() {
     if (!fetch_) return;
     fetch_->started = true;
-    clearArt();
+    clearShown();
 }
 
 void HeroImageSet::start(const std::vector<int>& available, int type, SharedBytes bytes, AnyPicture picture) {
     if (!fetch_) return;
-    clearArt();                                                    // what is being decoded now read the previous pictures' bytes
+    clearShown();                                                    // what is being decoded now read the previous pictures' bytes
     fetch_->started = true;
     types_ = fetch_->available.value_or(available);
     std::erase_if(types_, [&](int t) { return fetch_->missing.contains(t); });

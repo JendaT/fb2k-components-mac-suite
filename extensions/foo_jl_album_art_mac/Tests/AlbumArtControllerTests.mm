@@ -13,6 +13,7 @@
 
 #include "PanelFakes.h"
 #include "PanelUnderTest.h"
+#include "../src/UI/AlbumArtPreferences.mm"
 
 #pragma clang diagnostic ignored "-Wnonnull"   // the controller doesn't look at who calls
 
@@ -20,6 +21,14 @@ extern "C" void *objc_autoreleasePoolPush(void);
 extern "C" void objc_autoreleasePoolPop(void *);
 
 using namespace fakes;
+
+// The suite's popover, which every page's "?" brings
+extern "C" void JLSuiteAddButton(NSView *, NSButton *) {}
+extern "C" NSButton *JLSuiteGuideButton(NSButton *) { return nil; }
+
+static jl::album_art::TidalState tidal = jl::album_art::TidalState::Ready;
+jl::album_art::TidalState AlbumArtTidalState(void) { return tidal; }
+
 using jl::album_art::hostShutdownGate;
 
 namespace {
@@ -124,7 +133,7 @@ void reset(const char *name) {
     section(name);
     playing.release();
     selected.release();
-    online = confirmation = searchable = showable = gateOpen = true;
+    online = searchable = showable = gateOpen = true;
     for (const std::string &key : settings->keys("foo_jl_album_art.")) settings->erase(key);
 }
 void stored() {
@@ -571,10 +580,9 @@ void testMenus() {
     startWithThree(track("A"));
     panel.step(1);
     act("offline, with a remembered choice");
-    online = confirmation = false;
+    online = false;
     panel.showMenu();
-    panel.choose(@"Reset Artwork Save Options");
-    online = confirmation = true;
+    online = true;
     panel.choose(@"Disc");
     panel.choose(@"Disc");
     panel.choose(@"Front Cover");
@@ -651,7 +659,7 @@ void testThumbnails() {
     deliver(picture(81));
     act("a click on the second");
     [panel.view() albumArtView:(id)[NSNull null] didSelectThumbnailAtIndex:1];
-    act("cancelled by the user: what was asked for ends, and fails");
+    act("cancelled by the user: what was asked for ends, and shows nothing");
     [panel.view() albumArtViewDidRequestCancelSearch:nil];
     deliver(picture(82));
     note(std::to_string(cancelledRequests()) + " cancelled");
@@ -667,6 +675,233 @@ void testThumbnails() {
 }
 
 #pragma mark - The end
+
+// The tests from here on have their own checks: the story was recorded before what they look at.
+
+bool told(size_t from, const char *line) {
+    return std::find(story.begin() + (ptrdiff_t)from, story.end(), std::string("  ") + line) != story.end();
+}
+
+void testDriveComesBack() {
+    TEST_CONTEXT("the drive comes back");
+    for (NSString *layout in @[ @"hero", @"classic" ]) for (NSNotificationName event in @[ NSWorkspaceDidMountNotification, NSWorkspaceDidWakeNotification ]) {
+        reset("the drive comes back");
+        driveThere = false;
+        playing = track("A");
+        Panel panel(@{@"view" : layout});
+        const auto noPicture = [&] {
+            if ([layout isEqual:@"hero"]) give({}, kFront, nullptr, true);
+            end();
+        };
+        size_t before = story.size();
+        noPicture();
+        CHECK_TRUE(told(before, "view: drive missing"), "it is said");
+        [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:event object:NSWorkspace.sharedWorkspace];
+        settle();
+        CHECK_EQ(inside.size(), 1u, "fetched again");
+        driveThere = true;
+        before = story.size();
+        if (!inside.empty()) noPicture();
+        CHECK_TRUE(told(before, "view: drive there"), "no longer said");
+        [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:event object:NSWorkspace.sharedWorkspace];
+        settle();
+        CHECK_EQ(inside.size(), 0u, "not without a reason");
+    }
+    driveThere = true;
+}
+
+void testHiddenClassic() {
+    TEST_CONTEXT("Classic hidden");
+    reset("Classic hidden");
+    playing = track("A");
+    showable = false;
+    {
+        Panel panel(@{@"view" : @"classic"});
+        CHECK_EQ(inside.size(), 0u, "nothing is fetched");
+        showable = true;
+        [panel.view() albumArtViewVisibilityDidChange:(AlbumArtView *)[*panel view]];
+        settle();
+        CHECK_EQ(inside.size(), 1u, "fetched once shown");
+        answer({kFront}, picture(31));
+    }
+    showable = true;
+}
+
+// What the controller tells its views: the place it is in, and that the bar's menu is open.
+void testShellAndMenu() {
+    TEST_CONTEXT("the shell and the menu");
+    reset("the shell and the menu");
+    for (const bool shell : {false, true}) {
+        Panel panel(shell ? @{@"view" : @"classic", @"jl_host" : @"shell", @"jl_slot" : @"sidebar"} : @{@"view" : @"classic"});
+        CHECK_EQ([(AlbumArtView *)[*panel view] inShellSlot], shell, shell ? "in the shell" : "in a layout");
+    }
+    Panel panel(@{@"view" : @"hero"});
+    AlbumArtHeroView *hero = [(NSObject *)*panel valueForKey:@"heroView"];
+    CHECK_TRUE(hero != nil, "a Hero view");
+    NSMenu *menu = [panel.view() albumArtViewMenu:nil];
+    CHECK_TRUE(menu.delegate == (id)*panel, "the panel hears of its menu");
+    CHECK_FALSE(hero.externalMenuOpen, "not yet open");
+    [menu.delegate menuWillOpen:menu];
+    CHECK_TRUE(hero.externalMenuOpen, "the slideshow waits");
+    [menu.delegate menuDidClose:menu];
+    CHECK_FALSE(hero.externalMenuOpen, "and goes on");
+}
+
+// What is left for the main thread is a fraction of the decoding.
+void testDecodedOnTheWorker() {
+    TEST_CONTEXT("decoding");
+    CHECK_TRUE(Pictures().whole(rubbish()) == nullptr, "no picture");
+    constexpr int kSide = 3000;
+    NSBitmapImageRep *noise = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:kSide pixelsHigh:kSide bitsPerSample:8 samplesPerPixel:3 hasAlpha:NO isPlanar:NO
+                                                                  colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    arc4random_buf(noise.bitmapData, (size_t)(noise.bytesPerRow * kSide));
+    const auto bytes = std::make_shared<const jl::Bytes>(jl::bytes([noise representationUsingType:NSBitmapImageFileTypeJPEG properties:@{}]));
+    const auto seconds = [](NSImage *image) {
+        NSBitmapImageRep *into = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:64 pixelsHigh:64 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                                                                     colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:into];
+        const double start = clock();                              // the process's own time, so that a busy machine doesn't count
+        [image drawInRect:NSMakeRect(0, 0, 64, 64)];
+        const double taken = (clock() - start) / CLOCKS_PER_SEC;
+        [NSGraphicsContext restoreGraphicsState];
+        return taken;
+    };
+    const AnyPicture made = Pictures().whole(bytes);
+    const double ready = seconds(shown<NSImage>(made)), raw = seconds([[NSImage alloc] initWithData:jl::data(bytes)]);
+    CHECK_TRUE(ready * 3 < raw, "decoded before it is drawn");
+}
+
+#pragma mark - Preferences
+
+AlbumArtPreferences *newPage() {
+    AlbumArtPreferences *page = [[AlbumArtPreferences alloc] init];
+    (void)page.view;
+    [page viewWillAppear];
+    return page;
+}
+NSView *rowsOf(AlbumArtPreferences *page) { return static_cast<NSScrollView *>(page.view).documentView; }
+// By its name for VoiceOver.
+id control(AlbumArtPreferences *page, NSString *name) {
+    for (NSView *view in rowsOf(page).subviews) if ([view isKindOfClass:NSControl.class] && [view.accessibilityLabel isEqual:name] && [(NSControl *)view action]) return view;
+    printf("FAIL no control %s\n", name.UTF8String), exit(1);
+}
+void pick(AlbumArtPreferences *page, NSString *name, NSString *choice) {
+    NSPopUpButton *popup = control(page, name);
+    [popup selectItemWithTitle:choice];
+    [popup sendAction:popup.action to:popup.target];
+    settle();
+}
+void press(AlbumArtPreferences *page, NSString *name) {
+    [(NSButton *)control(page, name) performClick:nil];
+    settle();
+}
+bool says(AlbumArtPreferences *page, NSString *text) {
+    for (NSView *view in rowsOf(page).subviews) if ([view isKindOfClass:NSTextField.class] && [[(NSTextField *)view stringValue] isEqual:text]) return true;
+    return false;
+}
+
+void testPageLayout() {
+    TEST_CONTEXT("the page's layout");
+    reset("the page's layout");
+    for (const auto state : {jl::album_art::TidalState::Ready, jl::album_art::TidalState::SignedOut, jl::album_art::TidalState::Offline, jl::album_art::TidalState::NotInstalled, jl::album_art::TidalState::DeveloperAccount}) {
+        tidal = state;
+        AlbumArtPreferences *page = newPage();
+        [page.view layoutSubtreeIfNeeded];
+        CHECK_EQ(page.view.frame.size.width, 460.0, "its width");
+        CHECK_TRUE(says(page, @(jl::album_art::tidalStateText(state))), "TIDAL's state");
+        CHECK_EQ([control(page, @"Covers from TIDAL") isEnabled], state != jl::album_art::TidalState::NotInstalled, "its switch");
+        NSArray<NSView *> *all = rowsOf(page).subviews;
+        CHECK_TRUE(all.count > 20, "all of it");
+        const NSRect inside = NSInsetRect(rowsOf(page).bounds, 15, 15);
+        for (NSUInteger i = 0; i < all.count; i++) {
+            const NSRect frame = [all[i] alignmentRectForFrame:all[i].frame];
+            CHECK_TRUE(NSContainsRect(inside, frame), all[i].description.UTF8String);
+            for (NSUInteger j = 0; j < i; j++) {
+                NSString *both = [NSString stringWithFormat:@"%@ over %@", all[i], all[j]];
+                CHECK_FALSE(NSIntersectsRect(frame, [all[j] alignmentRectForFrame:all[j].frame]), both.UTF8String);
+            }
+            if (![all[i] isKindOfClass:NSTextField.class]) continue;
+            const NSSize needed = [[(NSTextField *)all[i] cell] cellSizeForBounds:NSMakeRect(0, 0, all[i].frame.size.width, CGFLOAT_MAX)];
+            CHECK_TRUE(needed.width <= all[i].frame.size.width + 1 && needed.height <= all[i].frame.size.height + 1, [@"cut: " stringByAppendingString:[(NSTextField *)all[i] stringValue]].UTF8String);
+        }
+    }
+    tidal = jl::album_art::TidalState::Ready;
+}
+
+void testPageScrolls() {
+    TEST_CONTEXT("a window shorter than the page");
+    reset("a window shorter than the page");
+    AlbumArtPreferences *page = newPage();
+    const CGFloat whole = page.view.frame.size.height;
+    CHECK_TRUE(whole > 300, "as high as its rows");
+    NSView *around = [[NSView alloc] initWithFrame:page.view.frame];
+    [around addSubview:page.view];
+    around.frameSize = NSMakeSize(460, 200);
+    [around layoutSubtreeIfNeeded];
+    CHECK_EQ(page.view.frame.size.height, 200.0, "follows the window");
+    CHECK_EQ(rowsOf(page).frame.size.height, whole, "its rows stay");
+    NSView *title = rowsOf(page).subviews.firstObject, *last = control(page, @"Change every:");
+    CHECK_TRUE(NSContainsRect(rowsOf(page).visibleRect, title.frame), "begins at the top");
+    CHECK_FALSE(NSIntersectsRect(rowsOf(page).visibleRect, last.frame), "the last row is below");
+    [last scrollRectToVisible:last.bounds];
+    CHECK_TRUE(NSContainsRect(rowsOf(page).visibleRect, last.frame), "and can be reached");
+}
+
+// Panels and page follow each other, and what the user had chosen before is there.
+void testPreferences() {
+    TEST_CONTEXT("preferences");
+    reset("preferences");
+    settings->setInt("foo_jl_album_art.save.manual", 2);
+    settings->setString("foo_jl_album_art.view.layout", "classic");
+    AlbumArtPreferences *page = newPage();
+    CHECK_STR_EQ([control(page, @"When I save a cover myself:") titleOfSelectedItem], @"Audio file tags", "the remembered choice");
+    CHECK_STR_EQ([control(page, @"Panels in layouts:") titleOfSelectedItem], @"Classic", "the view");
+    pick(page, @"When I save a cover myself:", @"Ask every time");
+    CHECK_EQ(settings->getInt("foo_jl_album_art.save.manual", -1), 0, "asks again");
+    {
+        Panel panel, fixed(@{@"view" : @"classic"}), page_(@{@"jl_host" : @"shell", @"jl_slot" : @"page"});
+        const auto isHero = [](const Panel &p) { return [(NSObject *)*p valueForKey:@"heroView"] != nil; };
+        CHECK_TRUE(!isHero(panel) && !isHero(fixed) && isHero(page_), "as chosen");
+        pick(page, @"Panels in layouts:", @"Hero");
+        CHECK_TRUE(isHero(panel), "an open panel follows");
+        CHECK_TRUE(!isHero(fixed), "the layout's word counts");
+        size_t before = story.size();
+        pick(page, @"Change every:", @"30 seconds");
+        CHECK_TRUE(told(before, "hero: every 30.0 s"), "in the panel");
+        before = story.size();
+        press(page, @"Slideshow");
+        CHECK_TRUE(told(before, "hero: slideshow off"), "off");
+        CHECK_FALSE([control(page, @"Change every:") isEnabled], "nothing to change");
+        pick(page, @"Panels in layouts:", @"Classic");
+        CHECK_TRUE(!isHero(panel) && isHero(page_), "the shell's places keep theirs");
+
+        // The other way.
+        page_.choose(@"Slideshow");
+        page_.choose(@"5 Seconds");
+        CHECK_TRUE([control(page, @"Change every:") isEnabled], "on in the menu");
+        CHECK_STR_EQ([control(page, @"Change every:") titleOfSelectedItem], @"5 seconds", "and its time");
+        panel.choose(@"Hero View");
+        CHECK_STR_EQ([control(page, @"Panels in layouts:") titleOfSelectedItem], @"Hero", "the view from the menu");
+    }
+    press(page, @"Covers from Deezer");
+    CHECK_FALSE(jl::album_art::storedSourceOn(*settings, "deezer"), "off");
+    CHECK_TRUE(jl::album_art::storedSourceOn(*settings, "itunes"), "the others stay on");
+    CHECK_EQ([control(newPage(), @"Covers from Deezer") state], NSControlStateValueOff, "another page shows it");
+
+    // What changed elsewhere shows once the user is back.
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:page.view.frame styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
+    window.releasedWhenClosed = NO;
+    window.contentView = page.view;
+    settings->setInt("foo_jl_album_art.save.manual", 1);
+    tidal = jl::album_art::TidalState::SignedOut;
+    [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidBecomeKeyNotification object:window];
+    CHECK_STR_EQ([control(page, @"When I save a cover myself:") titleOfSelectedItem], @"Album folder", "remembered by a save");
+    CHECK_TRUE(says(page, @"Sign in in the Tidal component"), "signed out");
+    tidal = jl::album_art::TidalState::Ready;
+}
+
+#pragma mark - Quit
 
 void testQuit() {
     reset("quit");
@@ -702,8 +937,11 @@ int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         void (*const tests[])() = {testHeroSteps, testHeroArrival, testHeroUndecodable, testHeroSlideshow, testHeroTracks, testHeroRefresh, testHeroHidden,
-                                   testViews, testTwoPanels, testParameters, testClassic, testMenus, testThumbnails, testQuit};
+                                   testViews, testTwoPanels, testParameters, testClassic, testMenus, testThumbnails};
+        for (const auto test : {testDriveComesBack, testHiddenClassic, testDecodedOnTheWorker, testPageLayout, testPageScrolls, testPreferences, testShellAndMenu}) @autoreleasepool { test(); }
+        story.clear();
         for (const auto test : tests) @autoreleasepool { test(); }
+        @autoreleasepool { testQuit(); }                           // no fetch starts after it
 
         NSString *path = [[@__FILE__ stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Reference/panel.txt"];
         NSString *made = [[jl::ns(story) componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"];

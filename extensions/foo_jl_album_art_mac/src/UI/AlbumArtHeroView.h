@@ -103,6 +103,9 @@ typedef NS_ENUM(NSInteger, AlbumArtHeroTransition) {
 // No track: the placeholder and "Not Playing".
 - (void)showNoTrackWithTransition:(AlbumArtHeroTransition)transition;
 
+// The placeholder says "Drive not available" under its symbol.
+@property (nonatomic) BOOL driveMissing;
+
 @property (nonatomic, readonly) BOOL hasArt;
 // NO while "Not Playing" shows (no track shown yet, or after a stop).
 @property (nonatomic, readonly) BOOL showsTrack;

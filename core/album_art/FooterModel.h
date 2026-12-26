@@ -14,11 +14,13 @@ inline constexpr const char* kFooterSearching = "Searching";        // a search 
 inline constexpr const char* kFooterFailed = "Search failed";       // an error that says nothing
 inline constexpr const char* kFooterNoTags = "Insufficient metadata for search";
 inline constexpr const char* kFooterCancel = "Cancel";
+inline constexpr const char* kFooterClose = "Close";                // the button's name, which it doesn't show
 
 struct FooterThumbnail {
     AnyPicture picture;
     Size size;                                                     // of the picture, in any unit
     std::optional<std::string> label;                              // what it shows
+    std::string spoken;                                            // the same with source and size, for a screen reader and as a tooltip
 };
 
 // What a search and a save say in the panel.
@@ -33,43 +35,44 @@ struct PanelFooter {
     virtual void hide() = 0;
 };
 
-// One line of text, centred across its box and from its top down. A label's box is lower than some fonts' lines are high.
+// Centred across its box, from its top down; wraps at the box's width.
 struct FooterText {
     std::string text;
     Rect box;
     double size = 0;                                               // of the regular font
-    Role role = Role::Text;
-    double opacity = 1;                                            // in place of the colour's own, unless it is 1
-    bool underlined = false;
+    Role role = Role::SecondaryText;
+    int most = 1;                                                  // lines; what is longer is cut
 };
+// The bar, as wide as it was asked for; y runs down from its top. An empty rectangle: not there.
 struct FooterPlan {
-    struct Thumbnail {
+    struct Thumbnail {                                             // a button
         AnyPicture picture;
-        Rect box, fitted;                                          // fitted: the picture; empty if it has no size
-        bool lit = false;                                          // under the pointer
+        Rect box, fitted;                                          // in the row. fitted: the picture; empty if it has no size
         std::optional<FooterText> label;
+        std::string spoken;
     };
-    Rect rect, line;                                               // line: along the top, in the text's colour with kLineOpacity
-    std::vector<FooterText> texts;
+    double height = 0;                                             // 0: no bar
+    std::optional<FooterText> message;
+    Rect cancel, close;                                            // buttons
+    Rect strip;                                                    // the row of small pictures scrolls sideways in it
+    double row = 0;                                                // how wide the row is; never narrower than the strip
     std::vector<Thumbnail> thumbnails;
 };
 
-// The strip under the picture, in both views: a search with its moving dots and "Cancel", the small pictures it has found, or
-// an error. It is there unless it is idle. Main thread.
+// The bar under the picture, in both views: a search with its moving dots and "Cancel", the small pictures it has found, or an
+// error. Each can be closed. It is there unless it is idle. Main thread.
 class FooterModel final : public PanelFooter {
 public:
-    static constexpr double kHeight = 80;
+    static constexpr double kHeight = 80;                         // at least; a message of several lines needs more
     static constexpr Millis kDotsPause{400}, kErrorStays{3000};
-    static constexpr double kShade = 0.05, kLineOpacity = 0.1;     // the ground: the view's own, with so much black mixed in
+    static constexpr double kShade = 0.05, kLineOpacity = 0.1;     // the ground: the view's own, with so much black mixed in. On its top edge a line of one point in the text's colour
     static constexpr double kThumbnailShade = 0.1;                 // black behind a small picture
-    static constexpr double kLitOpacity = 0.3, kLitBorder = 2, kLitInset = 0.5;   // in the system's blue, over the picture; the border's middle lies kLitInset inside
+    static constexpr double kLitOpacity = 0.3, kLitBorder = 2, kLitInset = 0.5;   // under the pointer: in the system's blue, over the picture; the border's middle lies kLitInset inside
 
     struct Client {
         virtual ~Client() = default;
         virtual void footerStateChanged() = 0;
-        virtual void footerHeightChanged() = 0;                    // draws all, places the Hero view
-        virtual void redrawAll() = 0;
-        virtual void redrawFooter() = 0;                           // the picture above is large and slow to draw
+        virtual void footerChanged() = 0;                          // anything of plan(), its height too
     };
     FooterModel(std::shared_ptr<Executor> executor, Client& client) : executor_(std::move(executor)), client_(client) {}
     FooterModel(const FooterModel&) = delete;
@@ -85,21 +88,14 @@ public:
     void stopDots();                                               // the view is off its window. The next word of a search starts them again
 
     FooterState state() const { return state_; }
-    double height() const { return visible_ ? kHeight : 0; }
     const std::optional<std::string>& message() const { return message_; }
     const std::vector<FooterThumbnail>& thumbnails() const { return thumbnails_; }
 
-    // In a view of this size, whose y runs down. What is under the pointer stays so when it leaves the view.
-    void pointerMoved(Point at, Size view, TextMeasurer& measurer);
-    bool cancelAt(Point at, Size view, TextMeasurer& measurer) const;
-    std::optional<std::size_t> thumbnailAt(Point at, Size view) const;
-    Rect rect(Size view) const;                                    // empty if it isn't there
-    FooterPlan plan(Size view, TextMeasurer& measurer) const;
+    double height(double width, TextMeasurer& measurer) const { return plan(width, measurer).height; }
+    FooterPlan plan(double width, TextMeasurer& measurer) const;
 
 private:
     void set(FooterState state, std::optional<std::string> message, std::vector<FooterThumbnail> thumbnails = {});
-    void setVisible(bool visible);
-    Rect thumbnailBox(std::size_t i, const Rect& footer) const;
 
     const std::shared_ptr<Executor> executor_;
     Client& client_;
@@ -107,9 +103,6 @@ private:
     std::optional<std::string> message_;
     std::vector<FooterThumbnail> thumbnails_;
     std::string note_;
-    bool visible_ = false;
-    std::optional<std::size_t> lit_;
-    bool overCancel_ = false;
     std::size_t dots_ = 0;
     TimerToken dotsTimer_, errorTimer_;
 };

@@ -11,7 +11,6 @@
 #include "SavePrompts.h"
 #include "../../../shared/mac/Services.h"
 #import "../src/Core/TidalConvert.h"
-#import "../src/Integration/DecomposedNames.h"
 #include "TestHarness.h"
 #include <condition_variable>
 #include <mutex>
@@ -37,7 +36,7 @@ static const std::vector<std::string> &names() {
 }
 
 static void testNames(NSString *folder) {
-    const auto files = tidal::decomposing(jl::makeFiles());
+    const auto files = jl::decomposing(jl::makeFiles());
     NSString *const theirs = [folder stringByAppendingPathComponent:@"theirs"], *const ours = [folder stringByAppendingPathComponent:@"ours"];
     for (const std::string &name : names()) {
         [NSFileManager.defaultManager createDirectoryAtPath:[theirs stringByAppendingPathComponent:jl::ns(name)] withIntermediateDirectories:YES attributes:nil error:nil];
@@ -69,7 +68,7 @@ static void testArguments() {
     std::mutex mutex;
     std::condition_variable ended;
     std::optional<std::string> output;
-    const auto processes = tidal::decomposing(jl::makeProcesses());
+    const auto processes = jl::decomposing(jl::makeProcesses());
     const auto started = processes->start({.program = "/bin/echo", .arguments = arguments}, [&](jl::ProcessResult result) {
         const std::lock_guard lock(mutex);
         output = result.output;
@@ -85,7 +84,7 @@ static void testArguments() {
 int main() {
     @autoreleasepool {
         NSString *const folder = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"jl-tidal-save-tests-" stringByAppendingString:NSUUID.UUID.UUIDString]];
-        disk() = {tidal::decomposing(jl::makeFiles()), str([folder stringByAppendingPathComponent:@"disk"]), str([folder stringByAppendingPathComponent:@"temporary"])};
+        disk() = {jl::decomposing(jl::makeFiles()), str([folder stringByAppendingPathComponent:@"disk"]), str([folder stringByAppendingPathComponent:@"temporary"])};
         beginSaving();
         foobar2000_get_interface(&jl::tidal::player::program(), nullptr)->services_init(true);
         replaceSavePrompts();
@@ -102,7 +101,7 @@ int main() {
         CHECK_EQ(recorded.size(), all.size(), "every scenario recorded");
         for (const Check &check : checks()) CHECK(check.got(rig) == check.wanted, "%s: %s", check.name, check.got(rig).c_str());
         CHECK(waysOfWriting(rig) == kWaysOfWriting, "%s", waysOfWriting(rig).c_str());
-        MacRig &asItRuns = *new MacRig(tidal::decomposing(std::make_shared<FfmpegProcesses>()));
+        MacRig &asItRuns = *new MacRig(jl::decomposing(std::make_shared<FfmpegProcesses>()));
         const std::string accented = accents(asItRuns);
         CHECK(accented == wantedAccents("e\u0301", "i\u0308", "o\u0308"), "%s", accented.c_str());
         testNames(folder);

@@ -138,7 +138,7 @@ TEST(askedAgainWhileBusy) {
     CHECK_EQ(s.asked(), 1u);
     s.run(Millis(1));
     CHECK_EQ(s.asked(), 2u);
-    s.run(Millis(4999));
+    s.run(Millis(2999));
     CHECK_EQ(a->calls, 0);
     s.run(Millis(1));
     CHECK_EQ(a->calls, 1);
@@ -167,8 +167,8 @@ TEST(busyToTheEnd) {
     const auto a = s.lookup("a"), hasty = s.lookup("b", {}, Millis(2500));
     s.run(Millis(1000));
     CHECK_EQ(hasty->calls, 1);                                     // no time for another
-    for (int i = 0; i < 16; ++i) s.run(Millis(1000));
-    CHECK_EQ(s.asked(), 5u);
+    for (int i = 0; i < 27; ++i) s.run(Millis(1000));
+    CHECK_EQ(s.asked(), 7u);
     CHECK_EQ(a->calls, 1);
     CHECK(a->error && a->error->code == ArtworkError::RateLimited);
     CHECK_EQ(a->error ? a->error->service : "", "MusicBrainz");
@@ -182,6 +182,38 @@ TEST(goneWhileWaiting) {
     s.run(Millis(5000));
     CHECK_EQ(s.asked(), 1u);
     CHECK_EQ(b->calls, 0);
+}
+
+TEST(claims) {
+    const auto releases = musicBrainzReleases(R"({"releases":[{"id":"a","title":"Bookends","date":"1968-04-03","track-count":14,"artist-credit":[{"name":"Simon","joinphrase":" & "},{"name":"Garfunkel"}]},{"id":"b"}]})");
+    CHECK_EQ(releases.at(0).artist, "Simon & Garfunkel");
+    CHECK_EQ(releases.at(0).album, "Bookends");
+    CHECK(releases.at(0).year == 1968 && releases.at(0).trackCount == 14);
+    CHECK(releases.at(1).artist.empty() && releases.at(1).year == 0);
+}
+
+TEST(trackLists) {
+    Setup s;
+    s.http->setAnswer([](const HttpRequest& r) {
+        return r.url.find("?query=") != std::string::npos ? FakeHttp::text(200, kFound) :
+               FakeHttp::text(200, R"({"media":[{"position":1,"tracks":[{"position":1,"title":"One","length":61500},{"position":2,"title":"Two","length":null}]},{"position":2,"tracks":[{"position":1,"title":"Three","length":1000}]}]})");
+    });
+    s.lookup("a");
+    std::optional<TrackList> got;
+    s.subject->tracks(kId, Millis(35000), {}, [&got](std::optional<TrackList> t, std::optional<SourceError> e) { got = std::move(t); CHECK(!e); });
+    s.run(Millis(999));
+    CHECK_EQ(s.asked(), 1u);                                       // the same one request a second
+    s.run(Millis(1));
+    CHECK_EQ(s.http->requests().back().url, std::string("https://musicbrainz.org/ws/2/release/") + kId + "?inc=recordings&fmt=json");
+    CHECK(got && got->size() == 3);
+    CHECK(got->at(0).seconds == 61.5 && got->at(1).seconds == 0 && got->at(2).disc == 2 && got->at(2).title == "Three");
+    CHECK(!musicBrainzTracks("{}"));
+
+    s.http->setAnswer([](const HttpRequest&) { return HttpResponse{.status = 404}; });
+    std::optional<SourceError> error;
+    s.subject->tracks(kId, Millis(35000), {}, [&error](std::optional<TrackList> t, std::optional<SourceError> e) { CHECK(!t); error = std::move(e); });
+    s.run(Millis(1000));
+    CHECK(error && error->service == "MusicBrainz");
 }
 
 }  // namespace

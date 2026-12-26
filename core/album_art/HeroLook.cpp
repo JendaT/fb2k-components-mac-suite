@@ -37,6 +37,13 @@ HeroRect heroSymbolRect(const HeroRect& cover) {
     return {std::round((cover.w - side) / 2), std::round((cover.h - side) / 2), side, side};
 }
 
+HeroRect heroNoticeRect(const HeroRect& cover) {
+    constexpr double kInset = 6, kHeight = 15, kNarrowest = 120;
+    const HeroRect symbol = heroSymbolRect(cover);
+    const HeroRect notice{kInset, symbol.maxY() + kInset, cover.w - 2 * kInset, kHeight};
+    return cover.w < kNarrowest || notice.maxY() > cover.h ? HeroRect{} : notice;
+}
+
 HeroRing heroFocusRing(const HeroLayout& layout, double width, double height) {
     const HeroRect rect = layout.cover.empty() ? HeroRect{2, 2, width - 4, height - 4} : layout.cover;
     return {rect, std::min(layout.coverRadius, std::min(rect.w, rect.h) / 2)};

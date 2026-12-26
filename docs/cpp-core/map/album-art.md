@@ -2,6 +2,8 @@
 
 Slice: `extensions/foo_jl_album_art_mac` at version 1.2.0, branch `dev/cpp-core`. Every file under `src/` was read. Nothing was built.
 
+It describes the code as it was then. The lines about the lightbox, saving, the results bar and the preferences page say how it is since 1.3.0: the rules are in `core/album_art` (`LightboxModel`, `PanelSave`, `CoverWriter`, `PanelSearch`, `ThumbnailStrip`, `FooterModel`, `ArtPreferences`).
+
 Classes: **P** already plain C++, **M** mechanical conversion, **S** split needed, **F** foobar2000 SDK layer for both platforms, **N** native only.
 
 Target folders are proposals: `core/` = `shared/album_art/core/`, `fb2k/` = `shared/album_art/fb2k/`, `common/` = the suite-wide common library, `mac/` = stays in this component. Line numbers are those of the file named in the row.
@@ -35,8 +37,8 @@ The total is counted. The split is an estimate: it adds up the line ranges named
 | `ArtworkEmbedController.mm` | 206 | S | `core/EmbedRules.cpp`, `fb2k/ArtworkEmbed.cpp`, `mac/JpegEncode.mm` | Core: `RemoteToLocalArtworkType` (18-28), the format rule in `formatSupportsEmbedding:` (32-46), the messages. fb2k: editor open/set/commit and exception mapping (86-160), taking JPEG bytes and the host path. Native: writability (50-57), JPEG encoding (165-204) | None |
 | `ArtworkResult.h` | 84 | M | `core/ArtworkResult.h` | NSObject, NSURL, CGSize | `ArtworkResultTests` |
 | `ArtworkResult.mm` | 132 | M | `core/ArtworkResult.cpp` | Same. `ArtworkImageHash` (118-132) and `resultWithImageHash:` (53-62) have no caller in `src/`, only tests; `typeDescription` (72-81) likewise. `isEqual:` (91-112) compares the full-size URL only and is used by the thumbnail, click and lightbox code: keep it as `operator==` | `ArtworkResultTests` |
-| `ArtworkSaveController.h` | 105 | S | `core/SavePlan.h`, `mac/` | Cocoa types, delegate protocol | None |
-| `ArtworkSaveController.mm` | 428 | S | `core/SavePlan.cpp`, `mac/ArtworkSaveController.mm` | Core: target name (39-49), show-dialog decision (76-90), dialog texts (98-110, 154-161), option flags (183-206), the outcome sequence in `saveDirectlyWithOptions:` (212-247), embed result to save result (256-276), preference defaults (400-425). `canSaveToFolder` (55-63) has no caller. Native: NSAlert, NSSavePanel, file-exists check, atomic write, JPEG encoding, NSUserDefaults | None |
+| `ArtworkSaveController.h` | 105 | S | gone | Now `core/album_art/PanelSave.h`: `SaveHost`, `SaveChoice` and `SavePanel` are what a platform supplies | `PanelSaveTests` |
+| `ArtworkSaveController.mm` | 428 | S | gone | Names, questions, order and outcomes are in `PanelSave` and `CoverWriter`, the queue and the quit in `WriteGate`, the remembered choice in `ArtSettings` (`SaveManual`). Native: `src/UI/SaveDialogs.mm` and `src/Integration/FileTrash.mm` | `PanelSaveTests`, `CoverWriterTests`, `WriteGateTests` |
 | `ArtworkSourceProvider.h` | 108 | S | `core/ArtworkSource.h`, `mac/` | Protocol with blocks, NSURLSession in the base class | Through the search tests |
 | `ArtworkSourceProvider.mm` | 182 | S | `core/ArtworkSource.cpp`, `common/` HTTP client | Core: transport error mapping (85-104) once the HTTP layer returns an error enum. `sharedSession`, `userAgentString`, `executeRequest:` and `performRequest:` (20-31, 108-180) have no caller: do not port them | None |
 | `CoverArtArchiveProvider.h` | 35 | M | `core/CoverArtArchive.h` | Foundation types, singleton | See next row |
@@ -61,7 +63,7 @@ The total is counted. The split is an estimate: it adds up the line ranges named
 | `iTunesProvider.h` | 28 | M | `core/ITunes.h` | Foundation types | See next row |
 | `iTunesProvider.mm` | 202 | S | `core/ITunes.cpp` | Core: URL (77-78, 115-124), status (96-102), parser (128-188), size replacement (190-200) | `ProviderParsingTests` |
 | `TrackMetadata.h` | 80 | M | `core/TrackMetadata.h` | NSString, NSURL | `TrackMetadataTests` |
-| `TrackMetadata.mm` | 77 | M | `core/TrackMetadata.cpp` | Path rule assumes `/` (35-59): Windows needs drive and UNC paths. It returns nothing for `mac-volume://` (defect 9) | `TrackMetadataTests` |
+| `TrackMetadata.mm` | 77 | M | `core/TrackMetadata.cpp` | Path rule assumes `/` (35-59): Windows needs drive and UNC paths. It returned nothing for `mac-volume://` (defect 9) | `TrackMetadataTests` |
 | `TrackMetadata+FB2K.h` | 28 | F | `fb2k/TrackMetadataReader.h` | Category syntax only | None |
 | `TrackMetadataFB2K.mm` | 72 | F | `fb2k/TrackMetadataReader.cpp` | NSString construction. `stringWithUTF8String:` returns nil for invalid UTF-8, which then counts as an empty field; a plain `std::string` would keep the bad bytes, so validate. Only the first value of a field is read |
 | `cfg_var_legacy_stubs.cpp` | 9 | F | drop or keep in `mac/` | An include and nothing else | None |
@@ -75,10 +77,10 @@ The total is counted. The split is an estimate: it adds up the line ranges named
 | `AlbumArtController.mm` | 1,844 | S | `core/PanelOptions`, `core/HeroImageSet`, `core/ClassicNavigation`, `core/ArtMenu`, `core/ThumbnailStrip`, `core/SaveBatch`, `fb2k/HeroText`, `mac/` | See "Logic to pull out of the UI" | None for its own logic |
 | `AlbumArtHeroView.h` | 135 | N | `mac/` | NSView API. The transition kinds (enum) go to `core/HeroTransition` | None |
 | `AlbumArtHeroView.mm` | 1,136 | S | `core/HeroLayout` (measure hook), `core/HeroGestures`, `core/HeroViewState`, `mac/` | Core Animation layers, NSButton, NSTextField, tracking areas | `Tests/Render/HeroRenderTests.mm`: images for review, not part of the build gate |
-| `AlbumArtView.h` | 111 | N | `mac/` | NSView API. The footer states (enum) go to `core/FooterModel` | None |
-| `AlbumArtView.mm` | 969 | S | `core/ClassicLayout`, `core/FooterModel`, `mac/` | Drawing mixed with geometry, hit testing and footer state | None |
-| `ArtworkLightboxController.h` | 77 | N | `mac/` | NSViewController API | None |
-| `ArtworkLightboxController.mm` | 806 | S | `core/LightboxModel`, `mac/` | Selection, filter and load decisions mixed with controls and downloads | None |
+| `AlbumArtView.h` | 107 | N | `mac/` | NSView API. The rules are in `ArtViewModel` | None |
+| `AlbumArtView.mm` | 468 | N | `mac/` | Done: Classic's drawing and events, and the places of the Hero view and of the results bar (`AlbumArtResultsBar.mm`), whose layout is `FooterModel::plan` | `AlbumArtViewTests`, `ResultsBarTests` |
+| `ArtworkLightboxController.h` | 37 | N | `mac/` | NSViewController API. Takes the results, the first one and a `PictureLoader` | None |
+| `ArtworkLightboxController.mm` | 426 | N | `mac/` | Done: only the controls and the window are left, all else is `LightboxModel` | `LightboxModelTests`, `PanelSaveTests` (Mac) |
 
 ### Integration and prefix
 
@@ -102,7 +104,7 @@ The total is counted. The split is an estimate: it adds up the line ranges named
 | `addViewItemsToMenu:` to `contextMenu` 995-1137 | `ArtMenu` | A list of items: id, title, enabled, checked, submenu. Both platforms render it |
 | `thumbnailKeyForResult:` 1313, `downloadThumbnailsForResults:` 1318-1370, `updateThumbnailDisplay` 1372-1393, `didSelectThumbnailAtIndex:` 1433-1447 | `ThumbnailStrip` | First 10 results, key by thumbnail URL, in-flight set, loaded ones only, click resolved to the full result list |
 | `didSelectResults:` 1524-1541, `saveMultipleResults:` 1543-1663, `saveFailedResults:` 1665-1731, `showMultiSaveResult:` 1733-1751 | `SaveBatch` | Options, per-item results, counts and all messages. Dialogs and writes stay native |
-| `didCompleteWithResult:` 1778-1822, `scheduleErrorAutoHide` 1830-1842 | `FooterModel` | 3 s auto-hide with a generation |
+| `didCompleteWithResult:` 1778-1822, `scheduleErrorAutoHide` 1830-1842 | `FooterModel` | Done. An error of a search goes after 3 s; all can be closed |
 | `HeroFormatText` 77-105, `trackToShow` 386-388, `tracksDidChange:` 413-418 | `fb2k/HeroText` | Title formatting through `playback_format_title_ex`, so stream titles show |
 
 The palette and backdrop pipeline (621-654) is a sequence of core steps around two native decodes. Keep the sequence in core and pass in `decode(bytes, maxPixels)`.
@@ -124,20 +126,24 @@ The palette and backdrop pipeline (621-654) is a sequence of core steps around t
 | Methods and lines | Core unit | Notes |
 |---|---|---|
 | `currentFooterRect`, `arrowStripRectForDirection:` 218-232, `drawImage:` 234-273, `layoutHeroView` 554-561 | `ClassicLayout` | Fit rectangle with the `square` option, 40 pt arrow zones, art area above the footer |
-| `mouseMoved:` 407-440, `mouseDown:` 442-478 | `ClassicHitTest` | Click priority: Cancel, thumbnail, left arrow, right arrow. Arrow clicks need the pointer to have entered the view. The arrow click zones run the full height, footer included, while the drawn strips stop above the footer. Returns which regions to redraw |
-| `cancelButtonRectInFooter:`, `thumbnailRectAtIndex:` 662-687, `isCancelButtonAtPoint:`, `thumbnailIndexAtPoint:` 934-967, `drawThumbnail:` 757-765, label rectangles 711-742 | `FooterLayout` | The Cancel text size comes from the platform |
-| Footer state changes 821-892, animation frame 614-622 and 896-930 | `FooterModel` | Idle, Searching, Thumbnails, Error; dots cycle through 0 to 3 every 0.4 s. By reading, the "animated" footer height (829-835) and arrow opacity (490-504) change at once: the code sets plain properties, not animatable ones. Copying the 0.25 s and 0.2 s as real animations on Windows would be a visible difference |
+| `mouseMoved:` 407-440, `mouseDown:` 442-478 | `ArtViewModel` | Done. Arrow clicks need the pointer to have entered the view, and end where the footer begins |
+| `cancelButtonRectInFooter:`, `thumbnailRectAtIndex:` 662-687, `drawThumbnail:` 757-765, label rectangles 711-742 | `FooterModel::plan` | Done: message, "Cancel", close button and the row that scrolls, for a given width. The buttons are the platform's, which also finds out what was hit |
+| Footer state changes 821-892, animation frame 614-622 and 896-930 | `FooterModel` | Done. Idle, Searching, Thumbnails, Error; dots cycle through 0 to 3 every 0.4 s. At least 80 pt high, more for long messages; the height isn't animated |
 
 ### `ArtworkLightboxController.mm`
 
-| Methods and lines | Core unit | Notes |
-|---|---|---|
-| `autoSelectFirstOfEachType` 132-145, `toggleSelection:` 399-417, `updateConfirmButton` 419-428, `updateCheckboxState` 430-447, `handleLoadedImage:` 616-627, prune in `confirmSelection` 710-722 | `LightboxModel` | One selection per artwork type. Only the first shown image is preselected |
-| `updateTypeFilterButtons` 321-353, `filterByType:` 380-395 | `LightboxModel` | Button order: All, Front, Back, Disc, Booklet, Artist, Other. Icon has no button |
-| `navigateToPrevious`, `navigateToNext`, `updateDisplay` 451-509, `updateInfoLabel` 511-538 | `LightboxModel` | Wrap, clamp, information text |
-| `loadFullResolutionImageWithFallback:` 540-555, 585-605 | `LightboxModel` | Full image, then thumbnail, then an error with Retry. The HTTP status is not checked here or for the footer thumbnails: only undecodable bytes count as a failure |
-| `ArtworkImageCacheCost` 21-40 and limits 101-106 | `common/` LRU cache | 96 MiB or 10 images |
-| `keyDown:` 753-793 | `LightboxModel` | Arrows, Space, and 1 to 9 for the visible filter buttons |
+Done: `LightboxModel`, with `PictureLoader` for the downloads.
+
+| What | Rule |
+|---|---|
+| Ticks | One picture per artwork type. The type it opens with starts ticked, and its tick follows the picture on screen until the user ticks or unticks by hand. Only pictures that have come can be ticked, counted and saved |
+| Filters | All, Front, Back, Disc, Booklet, Artist, Icon, Other; only types with a result. The row scrolls when the window is narrower |
+| Other albums | Left out until "Show other albums", unless there are no others |
+| Steps | Wrap around. The line tells place, type, true size and source |
+| Loading | The largest picture first, then smaller ones, the thumbnail last, then an error with Retry. The HTTP status is checked. A download that was ended counts for nothing |
+| Kept pictures | 96 MiB or 10 |
+| Keys | Arrows, Space, and 1 to 9 for the filters. Escape and Return are the buttons' |
+| Window | 700 x 600 at first, not smaller than 480 x 420 |
 
 ## Behaviour that must not change
 
@@ -149,17 +155,20 @@ The palette and backdrop pipeline (621-654) is a sequence of core steps around t
 | `foo_jl_album_art.view.shell.<slot>` | configStore string | slot: `bar`, `top`, `pane`, `page`, `sidebar`, `inspector`, `drawer`, `shell` |
 | `foo_jl_album_art.hero.slideshow` | configStore int | 0 is off, everything else on, absent is on |
 | `foo_jl_album_art.hero.slideshow_seconds` | configStore int | 5, 10, 20, 30; anything else is 10 |
-| `ArtworkDefaultSaveOptions` | NSUserDefaults integer | Flags: 1 folder, 2 embed, 4 remember (removed before storing) |
-| `ArtworkShowSaveConfirmation` | NSUserDefaults bool | Absent means yes |
-| `JLAlbumArtTidalClientID`, `JLAlbumArtTidalClientSecret` | NSUserDefaults string | Both non-empty turns TIDAL on |
+| `foo_jl_album_art.save.manual` | configStore int | Without asking: 0 asks, 1 folder, 2 tags, 3 both. Absent: `ArtworkShowSaveConfirmation` and `ArtworkDefaultSaveOptions` in NSUserDefaults, where versions up to 1.2 kept it, are taken over once and left there |
+| `foo_jl_album_art.save.name` | configStore int | Front covers: 0 or absent `cover`, 1 `front`, 2 `folder` |
+| `foo_jl_album_art.source.caa`, `.tidal`, `.itunes`, `.deezer` | configStore int | 0 is off, absent is on |
+| `JLAlbumArtTidalClientID`, `JLAlbumArtTidalClientSecret` | NSUserDefaults string | Both non-empty: TIDAL by the developer account, only if the suite's Tidal component isn't installed |
 
-- The NSUserDefaults values sit in the host application's own domain, not in configStore. Moving them needs a one-time migration, so keep them where they are on the Mac and put a small settings interface in front.
+The preferences page is Display > Album Art (`ArtPreferences`, `src/UI/AlbumArtPreferences.mm`).
+
+- The NSUserDefaults values sit in the host application's own domain, not in configStore. Only the TIDAL keys are still read there each time.
 - "Absent" for the integers is detected by passing `INT64_MIN` as the default. Keep that in the store adapter.
 - Layout name `albumart_ext` and its five aliases, the element GUID, and the parameters `type`, `square`, `zoomable`, `view`. `zoomable` is read and has no effect.
 - An unknown `type=` value means Front but still counts as given, so the panel stays Classic.
 - `jl_host` and `jl_slot` values and `view=` compare ASCII case-insensitively; the parameter keys and the layout names compare exactly.
-- A write to a setting is announced to every open panel (`JLAlbumArtSettingsChangedNotification`), and each one reads its settings again. A panel whose view the layout decides, or whose view was picked for the session, keeps its view.
-- "Remember my choice" with neither folder nor embed ticked stores 0 and turns the confirmation off. The next single save then still shows the dialog, but a multi-image save writes to the folder without asking.
+- A write to a setting is announced to every open panel and the preferences page (`artSettingsChanged()`), and each one reads its settings again. A panel whose view the layout decides, or whose view was picked for the session, keeps its view.
+- "Remember my choice" with neither folder nor tags ticked remembers nothing. A remembered choice still asks before a picture is replaced.
 
 ### Strings
 
@@ -209,19 +218,18 @@ Checked with NSURLComponents and NSURL on macOS 27.3.1 through a script, so the 
 - Results are handed over before the progress text in the same main-thread turn; completion comes in a later turn.
 - An error from one source is only logged. The panel shows an error when no source gave a result, always as "No artwork found".
 - Searching needs the ARTIST and ALBUM tags. A track with only an album artist is refused; the query itself uses the album artist, else the artist.
-- A cancelled request also ends in a completion with an error. The providers drop it through their cancelled flag; the lightbox does not (defect 11). The shared HTTP client needs "cancelled" as an outcome of its own.
+- A cancelled request also ends in a completion with an error. `LightboxModel` and `ThumbnailStrip::drop` ignore it.
 - MusicBrainz user agent: application name and version come from the host's bundle, not from the component. Windows needs its own value with a contact URL.
 
 ### Files and tags
 
-- `front.jpg`, `back.jpg`, `disc.jpg`, `icon.jpg`, `artist.jpg`, `booklet.jpg`, `artwork.jpg`. JPEG quality 0.9 for files and 0.92 for tags. Written atomically, replacing an existing file.
-- No writability check before a write: the write is tried and its failure opens the save panel. The check on the audio file only drives the checkbox text and whether it can be ticked; the one for the folder has no caller.
-- Booklet and Other are embedded as Front.
-- Embedding is refused by extension: `wav`, `aiff`, `aif`, `pcm`, `raw`.
-- Paths from the host are `file://` plus an unencoded path, or `mac-volume://<id>/` for external and network volumes (defect 9). Never parse them as URLs.
-- Embedding runs on the main thread with an abort that never fires, outside the shutdown gate. A slow volume blocks the window until the write ends.
+- `cover` (or `front`, `folder` by the setting), `back`, `disc`, `icon`, `artist`, `booklet`, `artwork`, with the ending of the picture. The bytes are the service's; only what is neither JPEG nor PNG is encoded, as JPEG.
+- A picture that is there is replaced only after a question that names every file. The new one is written completely first; the old one then goes to the Trash or, without one, stays as `old-cover.*`.
+- A folder that can't be written opens the save panel. Folder and tags are separate results: one that fails or is cancelled doesn't stop the other.
+- Booklet and Other aren't embedded. The host says which formats take pictures.
+- Paths from the host are `file://` plus an unencoded path, or `mac-volume://<id>/` for external and network volumes, which the host resolves. Never parse them as URLs.
+- Files and tags are written on a lane of their own (`WriteGate`). What has begun is finished before the host quits.
 - Embedding errors: "not found" means the format does not support the type. The SDK's "unsupported format" and "unsupported entry" are I/O exceptions, so they come out as "file not writable" with the SDK's text.
-- With both options ticked, a failed folder write opens the save panel, and cancelling it skips the embedding too. If the file is written and the embedding fails, the user sees only the error and the art is not fetched again.
 
 ### Threads and shutdown
 
@@ -241,7 +249,7 @@ Checked with NSURLComponents and NSURL on macOS 27.3.1 through a script, so the 
 
 ## Defects found while reading
 
-Not fixed. Each needs a decision before the code moves, because an exact port would carry it over.
+All settled since. Number 3 is kept on purpose for "Insufficient metadata for search", which can now be closed; the text of the others describes version 1.2.0.
 
 1. **Lightbox can save the wrong image.** When you step to a result that is not cached, `selectedResult` changes at once but `selectedImage` keeps the previous image until the download ends (475-509, 557-575). The checkbox stays enabled, so ticking it (or pressing Space) during loading stores the previous image under the new result (399-409). `handleLoadedImage:` replaces it only for the automatically selected type. Clearing `selectedImage` when loading starts would fix it. Read again and confirmed in the code; not reproduced.
 2. **Errors in the multi-image save are hidden at once.** `saveMultipleResults:` calls `showError:` and then `hideFooter` (1640 then 1646; 1684, 1747 and 1749 then 1662).
@@ -326,8 +334,8 @@ Every step ends with a Mac build and passing tests, and the Mac component runs o
 6. **Provider parsers and request builders.** Before the change, record fixtures from the current code for every JSON and URL case listed above. Switch one provider at a time. NSURLSession stays.
 7. **Search state machine.** Inject executor, timer and reachability. Replace the real-time waits in its tests with a manual clock, and add tests for the timeout and for a cancel from a second panel.
 8. **`HeroImageSet` and `PanelFetchPolicy`.** Write tests from the current behaviour first: bytes arriving before the start image, a failed decode, quick steps adding up, a slideshow step dropped when the gate closes, a refetch that keeps the shown image. This step has the most risk and the least coverage.
-9. **Footer, Classic geometry and hit testing, thumbnail strip.** Move rectangles first, then state. Decide on defects 3, 5, 6 and 12 before this step.
-10. **Lightbox model and save plan.** Decide on defects 1, 2 and 7 to 11 before this step.
+9. **Footer, Classic geometry and hit testing, thumbnail strip.** Move rectangles first, then state.
+10. **Lightbox model and save plan.**
 11. **Menu, gestures, transitions, colour roles.** Small, and needed for the Windows view.
 12. **HTTP and JPEG behind interfaces.** Then the Windows component can start with step 8's code: panel, fetch, Hero drawing, Classic, search, lightbox, save.
 
@@ -336,6 +344,5 @@ The Windows panel does not need steps 6, 7 and 10 for a first version: showing a
 ## Open decisions
 
 - Whether online search, save and embed belong in the first Windows version.
-- Whether to fix the twelve defects before the move or after it. Recommended: 1, 8, 9 and 10 before, because they put a wrong image in the user's files or block saving.
 - Whether to keep `ArtworkImageHash`, `executeRequest:` and the other unused code. Recommended: drop it, together with its tests.
 - Whether a Windows panel stores view and type per panel, or shares the view choice as on the Mac.

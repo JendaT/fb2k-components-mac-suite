@@ -14,12 +14,11 @@ struct ArtMenuState {
     ArtworkType classicType = ArtworkType::Front;
     Slideshow slideshow;
     bool hasTrack = false, online = true;
-    bool saveRemembered = false;                                   // a save doesn't ask any more, which can be undone
 };
 std::vector<MenuItem> artMenu(const ArtMenuState& state);
 
 struct ArtMenuChoice {
-    enum class What { None, View, HeroType, ClassicType, Slideshow, Interval, FetchMissing, ResetSaveOptions, Refresh } what = What::None;
+    enum class What { None, View, HeroType, ClassicType, Slideshow, Interval, FetchMissing, Refresh, Preferences } what = What::None;
     int value = 0;                                                 // a ViewChoice, an ArtworkType, seconds
     bool operator==(const ArtMenuChoice&) const = default;
 };

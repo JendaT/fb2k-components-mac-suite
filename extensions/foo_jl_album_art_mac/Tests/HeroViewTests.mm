@@ -556,6 +556,45 @@ void testTimer() {
     CHECK_FALSE(h.view.slideshowEnabled, "off after the stop");
 }
 
+// Not in the story, which was recorded before it.
+void testNotice() {
+    TEST_CONTEXT("the drive isn't available");
+    const Hero h({300, 300});
+    NSTextField *notice = h.part<NSTextField>(@"_noticeLabel");
+    [h.view showArt:nil cover:nil transition:AlbumArtHeroTransitionNone];
+    [h.view layoutSubtreeIfNeeded];
+    CHECK_TRUE(notice.hidden, "without a reason");
+    h.view.driveMissing = YES;
+    CHECK_FALSE(notice.hidden, "said");
+    CHECK_STR_EQ(notice.stringValue, @"Drive not available", "its words");
+    CHECK_TRUE(NSContainsRect(h.part<CALayer>(@"_placeholderLayer").frame, notice.frame), "in the placeholder");
+    CHECK_TRUE(notice.intrinsicContentSize.width <= NSWidth(notice.frame), "in full");
+    [h.view showArt:art() cover:cover(40, 40) transition:AlbumArtHeroTransitionNone];
+    CHECK_TRUE(notice.hidden, "not over a cover");
+    [h.view showArt:nil cover:nil transition:AlbumArtHeroTransitionNone];
+    h.view.driveMissing = NO;
+    CHECK_TRUE(notice.hidden, "no longer");
+}
+
+void testSpoken() {
+    TEST_CONTEXT("for VoiceOver");
+    const Hero h({300, 400});
+    NSView *const picture = h.part<NSView>(@"_background");
+    CHECK_FALSE(picture.isAccessibilityElement, "no track");
+    [h.view showArt:art() cover:cover(40, 40) transition:AlbumArtHeroTransitionNone];
+    [h.view setPageNames:@[ @"Front Cover", @"Disc" ] current:1];
+    [h.view layoutSubtreeIfNeeded];
+    CHECK_TRUE(picture.isAccessibilityElement, "the cover");
+    CHECK_STR_EQ(picture.accessibilityRole, NSAccessibilityImageRole, "an image");
+    CHECK_STR_EQ(picture.accessibilityLabel, @"Disc", "which one");
+    CHECK_TRUE(NSEqualSizes(picture.accessibilityFrame.size, h.part<CALayer>(@"_coverLayer").frame.size), "its size, not the view's");
+    CHECK_TRUE([h.view.accessibilityChildren containsObject:picture], "VoiceOver gets there");
+    [h.view showArt:nil cover:nil transition:AlbumArtHeroTransitionNone];
+    CHECK_STR_EQ(picture.accessibilityLabel, @"No Artwork", "a track without");
+    h.view.driveMissing = YES;
+    CHECK_FALSE(picture.isAccessibilityElement, "the notice says it");
+}
+
 void setAnswer(Class c, SEL what, const BOOL *answer) {
     class_replaceMethod(c, what, imp_implementationWithBlock(^BOOL(id) { return *answer; }), "c@:");
 }
@@ -571,6 +610,8 @@ int main(void) {
         void (*const tests[])() = {testLayouts, testWithoutArt, testAppearance, testPages, testFades, testArrows, testKeys, testScrolls, testMenu, testGate, testTimer};
         for (const auto test : tests) @autoreleasepool { test(); }
         compare(__FILE__, @"hero-view.txt");
+        testNotice();
+        testSpoken();
     }
     return test_summary("HeroViewTests");
 }

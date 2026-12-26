@@ -2,11 +2,12 @@
 //  AlbumArtViewTests.mm
 //  foo_jl_album_art_mac
 //
-//  The root view from the outside: Classic's picture and arrows, and the
-//  footer under both views. What it draws where, which parts it draws again,
-//  what a click means, and its moving dots. The whole must be
-//  Reference/album-art-view.txt, which was recorded from the view as it was
-//  before its rules moved to core.
+//  The root view from the outside: Classic's picture and arrows, and what the
+//  footer leaves of them. What it draws where, which parts it draws again, and
+//  what a click means. The whole must be Reference/album-art-view.txt, which
+//  was recorded from the view as it was before its rules moved to core. What
+//  has changed since was changed in it by hand; it is never recorded again.
+//  The footer itself is ResultsBarTests'.
 //
 //  JL_STORY_PICTURES names a folder for the pictures that it looks at.
 //
@@ -14,6 +15,8 @@
 #pragma clang diagnostic ignored "-Wnullability-completeness"
 
 #include "ViewStory.h"
+#include "../src/UI/AlbumArtResultsBar.mm"
+#include "../src/UI/AlbumArtRowView.mm"
 #include "../src/UI/AlbumArtView.mm"
 
 using namespace story;
@@ -31,10 +34,18 @@ static bool g_watching = true, g_waiting = false;                  // while it w
 @implementation RootStory
 - (void)albumArtViewNavigatePrevious:(AlbumArtView *)view { note("back"); }
 - (void)albumArtViewNavigateNext:(AlbumArtView *)view { note("on"); }
-- (void)albumArtView:(AlbumArtView *)view didSelectThumbnailAtIndex:(NSInteger)index { note("thumbnail " + std::to_string(index)); }
-- (void)albumArtViewDidRequestCancelSearch:(AlbumArtView *)view { note("cancel"); }
-- (void)albumArtViewRequestsContextMenu:(AlbumArtView *)view atPoint:(NSPoint)point { note("menu at " + number(point.x) + " " + number(point.y)); }
+- (NSMenu *)albumArtViewMenu:(AlbumArtView *)view {
+    note("menu");
+    return nil;
+}
 - (void)albumArtViewFooterStateDidChange:(AlbumArtView *)view { note("footer state " + std::to_string(view.footerState)); }
+@end
+
+@interface VisibilityStory : NSObject <AlbumArtViewDelegate>
+@property (nonatomic) int changes;
+@end
+@implementation VisibilityStory
+- (void)albumArtViewVisibilityDidChange:(AlbumArtView *)view { _changes++; }
 @end
 
 namespace {
@@ -51,17 +62,6 @@ NSImage *filled(NSColor *colour, NSSize size) {
     [image addRepresentation:rep];
     return image;
 }
-// Those behind the labels have none.
-void showThumbnails(AlbumArtView *view, NSArray<NSImage *> *images, const std::vector<std::string> &labels = {}) {
-    std::vector<jl::album_art::FooterThumbnail> thumbnails;
-    for (NSImage *image in images) {
-        const size_t i = thumbnails.size();
-        thumbnails.push_back({.picture = jl::album_art::AnyPicture((__bridge_retained void *)image, CFRelease), .size = jl::size(image.size),
-                              .label = i < labels.size() ? std::optional(labels[i]) : std::nullopt});
-    }
-    view.footer.showThumbnails(std::move(thumbnails));
-}
-
 class Root {
 public:
     explicit Root(NSSize size) : window(StoryMakeWindow(size)), told([RootStory new]) {
@@ -138,28 +138,9 @@ public:
         };
         note(std::string("arrows: left ") + shade(1) + ", right " + shade(rep.pixelsWide - 2));
     }
-    // Only whether the footer has another look than the last time.
-    void footer() {
-        NSBitmapImageRep *rep = drawn();
-        NSMutableData *now = [NSMutableData data];
-        const NSInteger from = (NSInteger)((view.bounds.size.height - view.footerHeight) * 2);
-        if (from < rep.pixelsHigh) [now appendBytes:rep.bitmapData + from * rep.bytesPerRow length:(NSUInteger)((rep.pixelsHigh - from) * rep.bytesPerRow)];
-        note("footer " + number(view.footerHeight) + " high, state " + std::to_string(view.footerState) + ", " + jl::str(view.footerMessage) + ", " + std::to_string(view.footerThumbnailCount) + " thumbnails, "
-             + (now.length == 0 ? "not there" : [now isEqualToData:look] ? "as before" : "looks different"));
-        look = now;
-    }
-    void tick() const {
-        const size_t before = lines.size();
-        act("the dots move");
-        g_waiting = true;
-        waitFor("the dots", [&] { return lines.size() > before + 1; });
-        g_waiting = false;
-    }
-
     StoryWindow *const window;
     RootStory *const told;
     WatchedView *view = nil;
-    NSData *look = nil;
 };
 
 #pragma mark - Classic
@@ -236,7 +217,11 @@ void testArrows() {
     r.move(295, 50);
     r.press(295, 190);
     act("a right click");
-    [r.view rightMouseDown:r.at(12, 34)];
+    [r.view menuForEvent:r.at(12, 34)];
+    act("a click with Control");
+    StoryEvent *event = r.at(295, 50);
+    event.storyModifiers = NSEventModifierFlagControl;
+    [r.view mouseDown:event];
 }
 
 #pragma mark - Hero
@@ -285,115 +270,7 @@ void testHero() {
     r.arrows();
 }
 
-#pragma mark - Footer
-
-void testSearch() {
-    section("a search");
-    Root r({300, 200});
-    r.footer();
-    act("starts");
-    r.view.footer.searching("Starting search...");
-    r.footer();
-    act("goes on: seen when the dots move");
-    r.view.footer.searching("Searching");
-    r.footer();
-    for (int i = 0; i < 5; i++) {
-        r.tick();
-        r.footer();
-    }
-
-    const NSSize word = [@"Cancel" sizeWithAttributes:@{NSFontAttributeName : [NSFont systemFontOfSize:10]}];
-    const double left = 150 - word.width / 2 - 6, right = 150 + word.width / 2 + 6, top = 170 - word.height / 2 - 4, bottom = 170 + word.height / 2 + 4;
-    act("Cancel");
-    const std::pair<const char *, NSPoint> places[] = {
-        {"the middle", {150, 170}}, {"the left edge", {left + 0.25, 170}}, {"left of it", {left - 0.25, 170}}, {"right of it", {right + 0.25, 170}}, {"the right edge", {right - 0.25, 170}},
-        {"the top", {150, top + 0.25}}, {"above", {150, top - 0.25}}, {"the bottom", {150, bottom - 0.25}}, {"below", {150, bottom + 0.25}}};
-    for (const auto &[name, place] : places) {
-        act(name);
-        [r.view mouseMoved:r.at(place.x, place.y)];
-        [r.view mouseDown:r.at(place.x, place.y)];
-    }
-    act("and away");
-    [r.view mouseMoved:r.at(150, 170)];
-    [r.view mouseMoved:r.at(150, 30)];
-
-    act("off the window: the dots stop");
-    [r.view removeFromSuperview];
-    const size_t before = lines.size();
-    g_waiting = true;
-    turnFor(0.9);
-    if (lines.size() == before) note("they do");
-    [r.window.contentView addSubview:r.view];
-    turnFor(0.9);
-    g_waiting = false;
-    act("back: only the next word starts them");
-    r.view.footer.searching("Searching");
-    r.tick();
-    act("hidden");
-    r.view.footer.hide();
-    r.footer();
-    r.press(150, 170);
-    act("hidden again");
-    r.view.footer.hide();
-}
-
-void testThumbnails() {
-    section("thumbnails");
-    Root r({300, 200});
-    NSImage *red = filled([NSColor colorWithDeviceRed:1 green:0 blue:0 alpha:1], {40, 20}), *tall = filled([NSColor colorWithDeviceRed:1 green:0 blue:0 alpha:1], {20, 40});
-    act("one");
-    showThumbnails(r.view, @[ red ], {"Front"});
-    r.picture(true);
-    r.footer();
-    act("three, two of them with a type");
-    showThumbnails(r.view, @[ red, tall, red ], {"Back", "Booklet"});
-    r.picture(true);
-    r.footer();
-    // 48 wide, 8 apart: 70 to 118, 126 to 174, 182 to 230; from 142 to 190 down
-    for (const NSPoint p : {NSMakePoint(70, 142), NSMakePoint(117.5, 189.5), NSMakePoint(118, 150), NSMakePoint(126, 150), NSMakePoint(229.5, 150), NSMakePoint(230, 150), NSMakePoint(80, 141.5), NSMakePoint(80, 190),
-                            NSMakePoint(80, 119)}) {
-        r.toThePress(p.x, p.y);
-        r.footer();
-    }
-    act("over the second, and then out");
-    r.move(150, 150);
-    r.footer();
-    r.leave();
-    r.footer();
-    act("one more comes");
-    showThumbnails(r.view, @[ red, tall, red, tall ]);
-    r.footer();
-    act("seven: wider than the view");
-    showThumbnails(r.view, @[ red, red, red, red, red, red, red ]);
-    r.toThePress(0, 150);
-    r.toThePress(299, 150);
-    act("none");
-    showThumbnails(r.view, @[]);
-    r.footer();
-    r.press(150, 150);
-    act("a word of the search takes them away");
-    showThumbnails(r.view, @[ red ]);
-    r.view.footer.searching("1 images found");
-    r.footer();
-    r.tick();
-    r.footer();
-    act("an error");
-    r.view.footer.showError("Went wrong");
-    r.footer();
-    r.press(150, 170);
-    act("the same error again");
-    r.view.footer.showError("Went wrong");
-    r.footer();
-    act("another");
-    r.view.footer.showError("Went wrong again");
-    r.footer();
-    act("over a thumbnail, hidden, and there again");
-    showThumbnails(r.view, @[ red ]);
-    r.move(150, 150);
-    r.view.footer.hide();
-    showThumbnails(r.view, @[ red ]);
-    r.footer();
-}
+#pragma mark - Drawing
 
 void testParts() {
     section("only what is asked for is drawn");
@@ -413,8 +290,71 @@ void testParts() {
         [r.view.effectiveAppearance performAsCurrentDrawingAppearance:^{ [r.view drawRect:part]; }];
         [NSGraphicsContext restoreGraphicsState];
         note("picture " + Root::where(rep, 240, [](double red, double green, double) { return red > 0.8 && green < 0.4; }));
-        note("the line, which lets through what is behind " + Root::where(rep, 400, [](double, double, double alpha) { return alpha > 0.05 && alpha < 0.5; }));
     }
+}
+
+// Not in the story, which was recorded before it.
+void testVisibility() {
+    TEST_CONTEXT("visibility");
+    VisibilityStory *told = [[VisibilityStory alloc] init];
+    AlbumArtView *view = [[AlbumArtView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
+    view.delegate = told;
+    NSView *around = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
+    [around addSubview:view];
+    CHECK_FALSE(view.showable, "without a window");
+    StoryWindow *window = StoryMakeWindow(NSMakeSize(100, 100));
+    [window.contentView addSubview:around];
+    CHECK_TRUE(view.showable, "in a window");
+    CHECK_EQ(told.changes, 1, "told of the window");
+    around.hidden = YES;
+    CHECK_FALSE(view.showable, "in a hidden view");
+    CHECK_EQ(told.changes, 2, "told of the hiding");
+    around.hidden = NO;
+    CHECK_TRUE(view.showable, "shown again");
+    CHECK_EQ(told.changes, 3, "told of the showing");
+    [around removeFromSuperview];
+    CHECK_FALSE(view.showable, "out of the window");
+    CHECK_EQ(told.changes, 4, "told of the leaving");
+}
+
+// Nor these two.
+void testShell() {
+    TEST_CONTEXT("in the shell");
+    const Root r({300, 200});
+    r.view.image = filled([NSColor colorWithDeviceRed:1 green:0 blue:0 alpha:1], {100, 200});
+    const auto alphaBeside = [&] {
+        NSUInteger p[5];
+        [r.drawn() getPixel:p atX:20 y:200];
+        return p[3];
+    };
+    CHECK_EQ(alphaBeside(), 255u, "its own background");
+    r.view.inShellSlot = YES;
+    CHECK_EQ(alphaBeside(), 0u, "the shell's shows");
+    CHECK_STR_EQ(jl::ns(Root::where(r.drawn(), 400, [](double red, double green, double) { return red > 0.8 && green < 0.4; })), @"100 0 100x200", "the picture");
+}
+
+void testSpoken() {
+    TEST_CONTEXT("for VoiceOver");
+    const Root r({300, 200});
+    const auto spoken = [&] {
+        NSMutableArray *all = [NSMutableArray array];
+        for (id child in r.view.accessibilityChildren) [all addObject:[NSString stringWithFormat:@"%@ %@", [child accessibilityRole], [child accessibilityLabel]]];
+        return [all componentsJoinedByString:@"; "];
+    };
+    r.view.artworkTypeName = @"Front Cover";
+    CHECK_STR_EQ(spoken(), @"AXImage Front Cover, No Artwork", "nothing");
+    r.view.image = filled(NSColor.redColor, {30, 20});
+    r.view.canNavigatePrevious = r.view.canNavigateNext = YES;
+    CHECK_STR_EQ(spoken(), @"AXImage Front Cover; AXButton Previous Image; AXButton Next Image", "without the pointer");
+    lines.clear();
+    [r.view.accessibilityChildren[2] accessibilityPerformPress];
+    CHECK_STR_EQ(jl::ns(lines.back()), @"  on", "pressed");
+    CHECK_TRUE(NSEqualRects([r.view.accessibilityChildren[2] accessibilityFrameInParentSpace], NSMakeRect(260, 0, 40, 200)), "its place");
+    r.view.footer.showError("no");
+    CHECK_STR_EQ(spoken(), @"AXImage Front Cover; AXButton Previous Image; AXButton Next Image; AXGroup Cover Search", "with the footer");
+    CHECK_TRUE(NSEqualRects([r.view.accessibilityChildren[0] accessibilityFrameInParentSpace], NSMakeRect(0, 80, 300, 120)), "above it");
+    r.view.heroMode = YES;
+    CHECK_STR_EQ(spoken(), @"AXGroup Cover Search", "the Hero view speaks for itself");
 }
 
 }  // namespace
@@ -423,9 +363,12 @@ int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
-        void (*const tests[])() = {testPicture, testArrows, testHero, testSearch, testThumbnails, testParts};
+        void (*const tests[])() = {testPicture, testArrows, testHero, testParts};
         for (const auto test : tests) @autoreleasepool { test(); }
         compare(__FILE__, @"album-art-view.txt");
+        testVisibility();
+        testShell();
+        testSpoken();
     }
     return test_summary("AlbumArtViewTests");
 }

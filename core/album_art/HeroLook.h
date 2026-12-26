@@ -39,6 +39,9 @@ inline constexpr const char* kHeroDotShownValue = "Shown";
 
 // The placeholder's symbol, from the cover's corner: a music note, as large as fits, in the system's tertiary text colour.
 HeroRect heroSymbolRect(const HeroRect& cover);
+// kDriveNotAvailable under the symbol, also from the cover's corner: one centred line in the secondary text colour. Empty: no room.
+inline constexpr double kHeroNoticeSize = 11;
+HeroRect heroNoticeRect(const HeroRect& cover);
 
 struct HeroRing { HeroRect rect; double radius = 0; };
 HeroRing heroFocusRing(const HeroLayout& layout, double width, double height);   // around the cover, or in a view without room for one around everything

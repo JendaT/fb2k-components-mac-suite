@@ -62,9 +62,10 @@ std::vector<MenuItem> artMenu(const ArtMenuState& state) {
 
     menu.push_back(command(What::FetchMissing, state.online ? "Fetch Missing..." : "Fetch Missing... (Offline)"));
     menu.back().enabled = state.hasTrack && state.online;
-    if (state.saveRemembered) menu.push_back(command(What::ResetSaveOptions, "Reset Artwork Save Options"));
     menu.push_back(separator());
     menu.push_back(command(What::Refresh, "Refresh"));
+    menu.push_back(separator());
+    menu.push_back(command(What::Preferences, "Album Art Preferences..."));
     return menu;
 }
 

@@ -27,7 +27,7 @@ struct Codec final : ImageCodec {
 };
 
 // All that happens, in order.
-struct Story : SavePanel, SaveHost, WriteHost, Log {
+struct Story : SavePanel, SaveHost, WriteHost, ArtHost, Log {
     explicit Story(path::Style s = path::Style::Posix)
         : style(s), files(std::make_shared<MemoryFiles>(clock, s)) {
         playing = info(s == path::Style::Windows ? "C:\\Music\\Album\\song.mp3" : "/Music/Album/song.mp3");
@@ -44,7 +44,6 @@ struct Story : SavePanel, SaveHost, WriteHost, Log {
         if (closes) closes(forget);
     }
     void showSaved(const AnyPicture& p) override { note("shows " + name(p)); }
-    void refresh() override { note("refresh"); }
 
     void ask(SaveQuestion q, std::function<void(std::optional<std::uint64_t>)> answered) override {
         CHECK(executor->onMain());
@@ -87,13 +86,20 @@ struct Story : SavePanel, SaveHost, WriteHost, Log {
         embedAnswers.erase(embedAnswers.begin());
         return first;
     }
+    void artSaved(const TrackInfo& t, std::vector<SavedFile> files, std::function<void(std::vector<ShownInstead>)> answered) override {
+        CHECK(executor->onMain());
+        CHECK_EQ(t.location, (searched ? *searched : playing.value_or(t)).location);
+        note("refresh");
+        for (const SavedFile& f : files) refreshed.push_back(std::string(artworkTypeName(f.type)) + " " + f.file);
+        answered(instead);
+    }
     void line(std::string_view text) override { CHECK(text.find("Music") == text.npos); note("log: " + std::string(text)); }
 
     // On the story, which outlives the save. For the track that plays, unless another was searched for.
     void save(std::vector<ChosenPicture> pictures) {
         const std::shared_ptr<Story> self(std::shared_ptr<void>(), this);
         savePictures(std::move(pictures), searched ? *searched : playing.value(), 7,
-                     {.panel = self, .host = self, .writer = self, .files = files, .codec = std::make_shared<Codec>(), .settings = settings, .executor = executor, .clock = clock, .log = self, .gate = gate}, style);
+                     {.panel = self, .host = self, .writer = self, .art = self, .files = files, .codec = std::make_shared<Codec>(), .settings = settings, .executor = executor, .clock = clock, .log = self, .gate = gate}, style);
         executor->runAll();
     }
     std::string look() { return std::exchange(lines, {}); }
@@ -120,6 +126,8 @@ struct Story : SavePanel, SaveHost, WriteHost, Log {
     std::function<void(std::optional<std::string>)> file;
     std::optional<std::string> folder;
     std::vector<EmbedReport> embedAnswers;
+    std::vector<ShownInstead> instead;
+    std::vector<std::string> refreshed;
     bool songWritable = true, tagsTake = true, trash = true, trashFails = false;
 };
 
@@ -157,6 +165,49 @@ TEST(one) {
     CHECK_EQ(s.look(), kClosed);
 }
 
+TEST(whatFoobar2000ShowsAfterIt) {
+    Story s;
+    s.instead = {{ArtworkType::Front, ""}};
+    s.remembers(SaveManual::Folder);
+    s.save({chosen(RemoteType::Front, "F")});
+    CHECK_EQ(s.look(), kClosed + "log: Saved artwork to cover.jpg\nshows F\nrefresh\nArtwork Saved: Saved cover.jpg. foobar2000 still shows the picture in the file's tags.\n");
+    CHECK_EQ(s.refreshed, (std::vector<std::string>{"Front Cover /Music/Album/cover.jpg"}));
+
+    s.instead = {{ArtworkType::Back, "rear.png"}};
+    s.save({chosen(RemoteType::Back, "B")});
+    CHECK(s.look().ends_with("Artwork Saved: Saved back.jpg. foobar2000 still shows rear.png.\n"));
+
+    s.instead = {{ArtworkType::Disc, ""}, {ArtworkType::Icon, "own.png"}, {ArtworkType::Artist, ""}};
+    s.refreshed.clear();
+    s.save({chosen(RemoteType::Disc, "D"), chosen(RemoteType::Icon, "I"), chosen(RemoteType::Artist, "A"), chosen(RemoteType::Booklet, "K")});
+    CHECK(s.look().ends_with("foobar2000 still shows the pictures in the file's tags (Disc and Artist) and own.png.\n"));
+    CHECK_EQ(s.refreshed.size(), 3u);                              // it shows no booklets
+
+    // The one in the tags is the same
+    Story both;
+    both.remembers(SaveManual::Both);
+    both.instead = {{ArtworkType::Front, ""}};
+    both.save({chosen(RemoteType::Front, "F")});
+    CHECK(both.look().ends_with("shows F\nrefresh\n"));
+    both.embedAnswers = {{EmbedOutcome::SdkError, "Reason"}};
+    both.save({chosen(RemoteType::Back, "B")});
+    both.instead = {{ArtworkType::Disc, ""}};
+    both.embedAnswers = {{EmbedOutcome::SdkError, "Reason"}};
+    both.save({chosen(RemoteType::Disc, "D")});
+    CHECK(both.look().ends_with("! Artwork Partially Saved: Saved disc.jpg. Not embedded: Reason. foobar2000 still shows the picture in the file's tags.\n"));
+}
+
+TEST(savedSomewhereElse) {
+    Story s;
+    s.files->addFolder("/Else");
+    s.lock("/Music/Album");
+    s.remembers(SaveManual::Folder);
+    s.save({chosen(RemoteType::Front, "F")});
+    s.gives("/Else/mine.jpg");
+    CHECK(s.look().find("\nrefresh\n") != std::string::npos);
+    CHECK(s.refreshed.empty());                                    // nothing in the album has changed
+}
+
 // The disk may take its time.
 TEST(nothingWaitsForTheDisk) {
     Story s;
@@ -179,6 +230,7 @@ TEST(nothingWaitsForTheDisk) {
 
 struct SilentSearch final : OnlineSearch {
     void search(const TrackInfo&) override {}
+    void setAlbum(std::optional<AlbumFacts>) override {}
     void cancel() override {}
 };
 struct Footer final : PanelFooter {
@@ -195,12 +247,17 @@ struct Small final : PanelSearch::Client {
     FooterThumbnail thumbnail(SharedBytes) override { return {}; }
 };
 
+struct NoAlbum final : AlbumReader {
+    void read(const TrackInfo&, std::function<void(std::optional<AlbumFacts>)>) override {}
+    void stop() override {}
+};
+
 // A search in the panel that may start while a save waits for the disk
 struct Searched : Story {
     Searched() {
         http->setAnswer([](const HttpRequest&) -> Result<HttpResponse> { return Error{ErrorKind::Failed}; });   // that is shown too
         search = std::make_unique<PanelSearch>([this](SearchEvents e) { events = std::move(e); return std::make_shared<SilentSearch>(); },
-                                               std::make_shared<PictureLoader>(http, executor, std::make_shared<Codec>()), footer, std::make_shared<Small>());
+                                               std::make_shared<PictureLoader>(http, executor, std::make_shared<Codec>()), footer, std::make_shared<Small>(), std::make_shared<NoAlbum>());
     }
     void find(const std::string& album) {
         TrackInfo t;

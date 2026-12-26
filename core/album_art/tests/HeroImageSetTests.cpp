@@ -221,3 +221,16 @@ TEST(aDroppedDecodeIsNotAskedForAgain) {
     p.set.step(1);
     CHECK_EQ(p.told(), "restart; restart; restart; ");
 }
+
+TEST(clearShownKeepsTheFetch) {
+    Panel p;
+    p.three();
+    p.set.beginFetch();
+    p.set.clearShown();
+    CHECK(!p.set.hasArt() && p.set.types().empty());
+    p.told();
+    p.set.start({Front, Back}, Front, bytes(31), picture(31));
+    CHECK(p.set.hasArt());
+    p.set.received({Front, Back}, Back, bytes(32));                // of the same fetch
+    CHECK_EQ(p.set.pageNames().size(), 2u);
+}

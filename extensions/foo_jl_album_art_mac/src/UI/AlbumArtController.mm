@@ -15,16 +15,20 @@
 //
 
 #import "AlbumArtController.h"
+#import "AlbumArtPreferences.h"
 #import "ArtworkLightboxController.h"
 #import "SaveDialogs.h"
 #include "../Core/HeroBackdropImage.h"
 #include "../Core/HeroImage.h"
 #import "../Integration/OnlineSearch.h"
 #include "album_art/PanelSearch.h"
+#include "album_art/fb2k/ArtPanels.h"
+#include "album_art/fb2k/HostAlbum.h"
 #include "album_art/fb2k/HostPanel.h"
 #include "album_art/fb2k/TrackInfoReader.h"
 #include "Bridge.h"
 #include "MacImages.h"
+#include "Services.h"
 
 #include <memory>
 
@@ -56,8 +60,21 @@ namespace {
 AnyPicture held(id object) { return object ? AnyPicture((__bridge_retained void *)object, CFRelease) : nullptr; }
 template <class T> T *shown(const AnyPicture &picture) { return (__bridge T *)picture.get(); }
 
+// An NSImage decodes when it is first drawn, and keeps the result.
+void Decode(NSImage *image) {
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef pixel = CGBitmapContextCreate(nullptr, 1, 1, 8, 0, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    if (pixel) CGContextDrawImage(pixel, CGRectMake(0, 0, 1, 1), [image CGImageForProposedRect:nil context:nil hints:nil]);
+    CGContextRelease(pixel);
+    CGColorSpaceRelease(space);
+}
+
 struct Pictures final : jl::album_art::PanelPictures {
-    AnyPicture whole(jl::SharedBytes bytes) override { return held([[NSImage alloc] initWithData:jl::data(std::move(bytes))]); }
+    AnyPicture whole(jl::SharedBytes bytes) override {
+        NSImage *image = [[NSImage alloc] initWithData:jl::data(std::move(bytes))];
+        if (image) Decode(image);
+        return held(image);
+    }
     AnyPicture decode(jl::SharedBytes bytes, int most) override {
         CGImageRef image = albumart_hero::createHeroImage((__bridge CFDataRef)jl::data(std::move(bytes)), most);
         if (!image) return nullptr;
@@ -88,7 +105,7 @@ public:
     void removeHero() override { [_controller removeHeroView]; }
     void clearSearch() override { if (auto *search = [_controller search]) search->clear(); }
     void fetchMissing() override { [_controller fetchMissingArtwork]; }
-    void resetSaveOptions() override { AlbumArtResetSaveChoice(); }
+    void openPreferences() override { AlbumArtOpenPreferences(); }
 
     void setSlideshow(Slideshow slideshow) override {
         hero().slideshowEnabled = slideshow.on;
@@ -97,7 +114,11 @@ public:
     void restartSlideshow() override { [hero() restartSlideshow]; }
     void stopSlideshow() override { [hero() stopSlideshow]; }
     bool slideshowMayStep() const override { return [hero() slideshowGateOpen]; }
-    bool heroShowable() const override { return hero().showable; }
+    bool showable() const override { return hero() ? hero().showable : _controller.artView.showable; }
+    void setDriveMissing(bool on) override {
+        _controller.artView.driveMissing = on;
+        hero().driveMissing = on;
+    }
     bool heroShowsTrack() const override { return hero().showsTrack; }
     void setHeroText(const HeroText &text) override {
         [hero() setTitle:jl::nsWhole(text.title) artist:jl::nsWhole(text.artist) album:jl::nsWhole(text.album)];
@@ -125,7 +146,6 @@ public:
     }
     void closeSearch(std::uint64_t search, bool forget) override { if (auto *mine = [_controller search]) mine->close(search, forget); }
     void showSaved(const AnyPicture &picture) override { if (AlbumArtController *controller = _controller) [controller model]->showSaved(picture); }
-    void refresh() override { [_controller refreshArtwork]; }
 
 private:
     AlbumArtHeroView *hero() const { return _controller.heroView; }
@@ -175,6 +195,18 @@ struct Thumbnails final : PanelSearch::Client {
     }
 };
 
+// For all panels, once
+void WatchDrives() {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        for (NSNotificationName name in @[ NSWorkspaceDidMountNotification, NSWorkspaceDidWakeNotification ]) {
+            [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *) {
+                jl::album_art::ArtPanels::instance().drivesChanged();
+            }];
+        }
+    });
+}
+
 PanelOptions Options(NSDictionary *parameters) {
     jl::HostParameters given = jl::hostParameters(parameters);
     for (NSString *key in @[ @"square", @"zoomable" ]) {
@@ -222,13 +254,16 @@ PanelOptions Options(NSDictionary *parameters) {
     self.artView.delegate = self;
     self.artView.isSquare = _options.square;
     self.artView.isZoomable = _options.zoomable;
+    self.artView.inShellSlot = jl::inShell(_options.slot);
     self.view = self.artView;
-    _search = std::make_unique<PanelSearch>(AlbumArtNewOnlineSearch, AlbumArtPictureLoader(), self.artView.footer, std::make_shared<Thumbnails>());
+    _search = std::make_unique<PanelSearch>(AlbumArtNewOnlineSearch, AlbumArtPictureLoader(), self.artView.footer, std::make_shared<Thumbnails>(),
+                                            jl::album_art::makeAlbumReader(jl::decomposing(jl::makeFiles())));
     _model->viewMade();
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    WatchDrives();
     _connection = std::make_unique<PanelConnection>(_model);
     _model->showFirstTrack();
 }
@@ -287,19 +322,25 @@ PanelOptions Options(NSDictionary *parameters) {
 
 - (NSMenu *)contextMenu {
     __weak AlbumArtController *weakSelf = self;
-    return jl::menu(_model->menu(AlbumArtOnline(), !AlbumArtSaveAsks()), [weakSelf](int item) {
+    return jl::menu(_model->menu(AlbumArtOnline()), [weakSelf](int item) {
         if (AlbumArtController *strongSelf = weakSelf) strongSelf->_model->choose(item);
     });
 }
 
 #pragma mark - AlbumArtViewDelegate
 
-- (void)albumArtViewRequestsContextMenu:(AlbumArtView*)view atPoint:(NSPoint)point {
+- (NSMenu *)albumArtViewMenu:(AlbumArtView*)view {
     NSMenu *menu = [self contextMenu];
+    menu.delegate = self;
+    return menu;
+}
 
-    // Show menu (it runs until closed; the slideshow waits meanwhile)
+// The slideshow waits meanwhile
+- (void)menuWillOpen:(NSMenu *)menu {
     _heroView.externalMenuOpen = YES;
-    [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
+}
+
+- (void)menuDidClose:(NSMenu *)menu {
     _heroView.externalMenuOpen = NO;
 }
 
@@ -317,6 +358,10 @@ PanelOptions Options(NSDictionary *parameters) {
 
 - (void)albumArtViewFooterStateDidChange:(AlbumArtView*)view {
     _heroView.footerIdle = view.footerState == AlbumArtFooterStateIdle;
+}
+
+- (void)albumArtViewVisibilityDidChange:(AlbumArtView*)view {
+    _model->visibilityChanged();
 }
 
 #pragma mark - Remote Artwork Search

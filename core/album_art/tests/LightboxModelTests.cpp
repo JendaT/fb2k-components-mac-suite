@@ -114,10 +114,10 @@ TEST(filters) {
         for (const auto& f : b.model->filters()) s += (f.selected ? "<" : "[") + f.label + (f.selected ? ">" : "]");
         return s;
     };
-    CHECK_EQ(labels(), "<All (5)>[Front (1)][Booklet (1)][Artist (2)]");   // an icon has none
+    CHECK_EQ(labels(), "<All (5)>[Front (1)][Booklet (1)][Artist (2)][Icon (1)]");
     b.window->look();
     b.model->showFilter(3);
-    CHECK_EQ(labels(), "[All (5)][Front (1)][Booklet (1)]<Artist (2)>");
+    CHECK_EQ(labels(), "[All (5)][Front (1)][Booklet (1)]<Artist (2)>[Icon (1)]");
     CHECK_EQ(b.window->look(), "filters ");
     CHECK_EQ(b.model->view().info, "1 of 2 \xC2\xB7 Artist \xC2\xB7 S");
     CHECK_EQ(b.last(), "full/c");
@@ -125,8 +125,10 @@ TEST(filters) {
     CHECK_EQ(b.last(), "full/d");
     b.model->showFilter(2);
     CHECK(!b.model->view().canStep);
-    b.model->showFilter(4);                                        // there is none
+    b.model->showFilter(5);                                        // there is none
     CHECK_EQ(b.model->view().info, "1 of 1 \xC2\xB7 Booklet \xC2\xB7 S");
+    b.model->showFilter(4);
+    CHECK_EQ(b.model->view().info, "1 of 1 \xC2\xB7 Icon \xC2\xB7 S");
     b.model->showFilter(0);
     CHECK_EQ(b.model->view().info, "1 of 5 \xC2\xB7 Front \xC2\xB7 S");
 }
@@ -493,6 +495,58 @@ TEST(closedByItsTitleBar) {
     CHECK_EQ(b.window->look(), "filters cancelled ");
     b.arrives("");                                                 // cancelled too, so nothing more is asked for
     CHECK_EQ(b.asked(), 1u);
+}
+
+RemoteArtwork matched(const std::string& name, MatchLevel level, RemoteType type = RemoteType::Front) {
+    RemoteArtwork a = artwork(name, type);
+    a.match = {level, "why " + name};
+    return a;
+}
+
+TEST(otherAlbums) {
+    const auto labels = [](Box& b) {
+        std::string s;
+        for (const auto& f : b.model->filters()) s += (f.selected ? "<" : "[") + f.label + (f.selected ? ">" : "]");
+        return s;
+    };
+    Box b({matched("a", MatchLevel::Likely), matched("b", MatchLevel::Possible), matched("w", MatchLevel::Wrong), matched("back", MatchLevel::Wrong, RemoteType::Back)}, 1);
+    CHECK_EQ(b.model->view().reason, "why b");
+    CHECK_EQ(b.model->view().others, "Show other albums (2)");
+    CHECK_EQ(labels(b), "<All (2)>[Front (2)]");
+    CHECK(b.model->view().info.starts_with("2 of 2"));
+    b.model->step(1);
+    CHECK_EQ(b.last(), "full/a");                                  // round, without the others
+    b.model->step(1);
+    b.arrives("B");
+    b.window->look();
+    const std::size_t asked = b.asked();
+    b.model->showOthers();
+    CHECK_EQ(b.asked(), asked);                                    // still the same picture
+    CHECK_EQ(b.window->look(), "filters ");
+    CHECK_EQ(b.says(), "B [x] Save Selected (1)");
+    CHECK(b.model->view().info.starts_with("2 of 4"));
+    CHECK_EQ(b.model->view().others, "");
+    CHECK_EQ(labels(b), "<All (4)>[Front (3)][Back (1)]");
+    b.model->step(1);
+    CHECK_EQ(b.last(), "full/w");
+    CHECK_EQ(b.model->view().reason, "why w");
+}
+
+TEST(otherAlbumsWithinAFilter) {
+    Box b({matched("a", MatchLevel::Likely), matched("w", MatchLevel::Wrong), matched("back", MatchLevel::Wrong, RemoteType::Back)});
+    b.model->showFilter(1);
+    CHECK(!b.model->view().canStep);
+    b.model->showOthers();
+    CHECK(b.model->view().canStep);
+    CHECK(b.model->view().info.starts_with("1 of 2"));
+}
+
+// All are of other albums, or it opens with one.
+TEST(openedWithAnotherAlbum) {
+    Box b({matched("v", MatchLevel::Wrong), matched("w", MatchLevel::Wrong)}, 1);
+    CHECK_EQ(b.model->view().others, "");
+    CHECK(b.model->view().info.starts_with("2 of 2"));
+    CHECK_EQ(b.last(), "full/w");
 }
 
 }  // namespace

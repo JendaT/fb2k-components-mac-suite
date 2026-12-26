@@ -2,6 +2,8 @@
 #include "common/Numbers.h"
 #include "common/Text.h"
 
+#include <algorithm>
+
 JL_COMPONENT_BEGIN(album_art)
 
 const char* remoteTypeName(RemoteType type) {
@@ -51,6 +53,11 @@ std::string RemoteArtwork::typeText() const {
 bool RemoteArtwork::operator==(const RemoteArtwork& other) const {
     if (imageHash && other.imageHash) return *imageHash == *other.imageHash;
     return fullUrl && other.fullUrl && *fullUrl == *other.fullUrl;
+}
+
+std::size_t shownAtFirst(const std::vector<RemoteArtwork>& results) {
+    const auto n = std::ranges::count_if(results, [](const RemoteArtwork& a) { return a.match.level != MatchLevel::Wrong; });
+    return n ? static_cast<std::size_t>(n) : results.size();
 }
 
 JL_COMPONENT_END

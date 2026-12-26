@@ -12,8 +12,20 @@ std::shared_ptr<LightboxModel> LightboxModel::create(std::vector<RemoteArtwork> 
 }
 
 LightboxModel::LightboxModel(std::vector<RemoteArtwork> results, std::size_t first, std::shared_ptr<PictureLoader> loader, std::shared_ptr<Client> client)
-    : results_(std::move(results)), loader_(std::move(loader)), client_(std::move(client)), at_(std::min(first, results_.size() - 1)) {
-    for (std::size_t i = 0; i < results_.size(); ++i) shown_.push_back(i);
+    : results_(std::move(results)), loader_(std::move(loader)), client_(std::move(client)) {
+    first = std::min(first, results_.size() - 1);
+    withOthers_ = results_[first].match.level == MatchLevel::Wrong;
+    list();
+    at_ = static_cast<std::size_t>(std::ranges::find(shown_, first) - shown_.begin());
+}
+
+// shown_ and the button for the others.
+void LightboxModel::list() {
+    shown_.clear();
+    for (std::size_t i = 0; i < results_.size(); ++i) if (listed(results_[i]) && (!filter_ || results_[i].type == *filter_)) shown_.push_back(i);
+    const auto hidden = std::ranges::count_if(results_, [this](const RemoteArtwork& a) { return !listed(a); });
+    view_.others = hidden ? "Show other albums (" + std::to_string(hidden) + ")" : "";
+    view_.canStep = shown_.size() > 1;
 }
 
 void LightboxModel::start() {
@@ -24,9 +36,9 @@ void LightboxModel::start() {
 
 std::vector<LightboxModel::Filter> LightboxModel::filters() const {
     const auto label = [](const char* name, std::size_t count) { return std::string(name) + " (" + std::to_string(count) + ")"; };
-    std::vector<Filter> all{{.type = std::nullopt, .label = label("All", results_.size()), .selected = !filter_}};
-    for (const RemoteType type : {RemoteType::Front, RemoteType::Back, RemoteType::Disc, RemoteType::Booklet, RemoteType::Artist, RemoteType::Other}) {
-        const auto count = std::count_if(results_.begin(), results_.end(), [type](const RemoteArtwork& a) { return a.type == type; });
+    std::vector<Filter> all{{.type = std::nullopt, .label = label("All", static_cast<std::size_t>(std::ranges::count_if(results_, [this](const RemoteArtwork& a) { return listed(a); }))), .selected = !filter_}};
+    for (const RemoteType type : {RemoteType::Front, RemoteType::Back, RemoteType::Disc, RemoteType::Booklet, RemoteType::Artist, RemoteType::Icon, RemoteType::Other}) {
+        const auto count = std::count_if(results_.begin(), results_.end(), [this, type](const RemoteArtwork& a) { return a.type == type && listed(a); });
         if (count > 0) all.push_back({.type = type, .label = label(remoteTypeName(type), static_cast<std::size_t>(count)), .selected = filter_ == type});
     }
     return all;
@@ -36,11 +48,21 @@ void LightboxModel::showFilter(std::size_t which) {
     const std::vector<Filter> all = filters();
     if (which >= all.size()) return;
     filter_ = all[which].type;
-    shown_.clear();
-    for (std::size_t i = 0; i < results_.size(); ++i) if (!filter_ || results_[i].type == *filter_) shown_.push_back(i);
+    list();
     at_ = 0;
     client_->filtersChanged();
     show();
+}
+
+void LightboxModel::showOthers() {
+    if (withOthers_) return;
+    const std::size_t here = shown_[at_];
+    withOthers_ = true;
+    list();
+    at_ = static_cast<std::size_t>(std::ranges::find(shown_, here) - shown_.begin());
+    client_->filtersChanged();
+    updateInfo();
+    client_->changed();
 }
 
 void LightboxModel::step(int by) {
@@ -50,7 +72,6 @@ void LightboxModel::step(int by) {
 
 void LightboxModel::show() {
     const RemoteArtwork& a = shown();
-    view_.canStep = shown_.size() > 1;
     if (following_ == a.type && !shownIsTicked()) {
         ticked_[a.type] = shown_[at_];
         pictures_.erase(a.type);
@@ -60,6 +81,7 @@ void LightboxModel::show() {
 
 void LightboxModel::updateInfo() {
     const RemoteArtwork& a = shown();
+    view_.reason = a.match.reason;
     const auto size = [](Size s) { return num::fixed(s.w, 0) + " x " + num::fixed(s.h, 0); };
     if (loaded_ && loaded_->file.thumbnail) {
         view_.info = "Only a small preview could be loaded (" + size(loaded_->file.pixels) + ")";

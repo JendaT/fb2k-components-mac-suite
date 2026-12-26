@@ -1,6 +1,7 @@
 #pragma once
 
 #include "album_art/ArtSettings.h"
+#include "album_art/CoverCheck.h"
 #include "album_art/EmbedRules.h"
 #include "album_art/LightboxModel.h"
 #include "album_art/TrackInfo.h"
@@ -43,19 +44,28 @@ struct WriteHost {
     virtual EmbedReport embed(const std::string& location, RemoteType type, ByteView picture, WriteGate::Turn& turn) = 0;
 };
 
+// What foobar2000 makes of a save. Main thread.
+struct SavedFile { ArtworkType type; std::string file; };          // in the track's folder
+struct ArtHost {
+    virtual ~ArtHost() = default;
+    // Every panel that shows the track, and with files also one that shows another of its folder, reads its pictures again.
+    // answered: what foobar2000 goes on showing in place of the files. Maybe inside the call; never if foobar2000 quits meanwhile.
+    virtual void artSaved(const TrackInfo& track, std::vector<SavedFile> files, std::function<void(std::vector<ShownInstead>)> answered) = 0;
+};
+
 // The panel. After it has gone, a save that is under way goes on without it: then none of these does anything.
 struct SavePanel {
     virtual ~SavePanel() = default;
     virtual std::optional<TrackInfo> track() = 0;                  // as it is now, maybe not the one that is saved for
     virtual void closeSearch(std::uint64_t search, bool forget) = 0;   // PanelSearch::close
     virtual void showSaved(const AnyPicture& picture) = 0;            // until the next fetch brings it
-    virtual void refresh() = 0;
 };
 
 struct SaveParts {
     std::shared_ptr<SavePanel> panel;
     std::shared_ptr<SaveHost> host;
     std::shared_ptr<WriteHost> writer;
+    std::shared_ptr<ArtHost> art;
     std::shared_ptr<Files> files;
     std::shared_ptr<ImageCodec> codec;
     std::shared_ptr<SettingsStore> settings;
@@ -68,7 +78,7 @@ struct SaveParts {
 // track, search: the one that was searched for, and PanelSearch::id then. The search is closed as soon as the user has
 // decided, so that nothing is chosen from it twice. Returns at once; the disk is only touched on the gate's lane. It asks before a picture
 // of the album is replaced, whatever its name and kind, also if the user doesn't want to be asked, and names each that goes.
-// Of one picture, saved as asked, nothing is told: it shows in the panel.
+// Of one picture, saved as asked, nothing is told: it shows in the panel. If foobar2000 shows another one, the user is told that.
 void savePictures(std::vector<ChosenPicture> chosen, TrackInfo track, std::uint64_t search, SaveParts parts, path::Style style = path::kNative);
 
 JL_COMPONENT_END

@@ -42,6 +42,7 @@ public:
     const HeroText& text() const { return text_; }
     const std::vector<std::string>& pages() const { return pages_; }
     std::size_t currentPage() const { return currentPage_; }
+    std::string spokenCover() const;                               // for a screen reader: which picture is shown, or that there is none. Empty: no track
 
     // Again after each change of content or size.
     const HeroLayout& layOut(double width, double height, TextMeasurer& measurer);

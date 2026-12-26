@@ -6,9 +6,11 @@
 //
 
 #import "AlbumArtView.h"
+#import "AlbumArtResultsBar.h"
 #include "Bridge.h"
 #include "Services.h"
 #include "album_art/ArtViewModel.h"
+#include "album_art/HeroLook.h"
 
 using namespace jl::album_art;
 
@@ -29,16 +31,6 @@ NSColor *RoleColor(jl::Role role, double opacity) {
     return opacity == 1 ? color : [color colorWithAlphaComponent:opacity];
 }
 
-void DrawText(const FooterText &text) {
-    NSMutableDictionary *attributes = [@{
-        NSFontAttributeName : [NSFont systemFontOfSize:text.size],
-        NSForegroundColorAttributeName : RoleColor(text.role, text.opacity),
-        NSParagraphStyleAttributeName : CenteredParagraphStyle()
-    } mutableCopy];
-    if (text.underlined) attributes[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
-    [jl::ns(text.text) drawInRect:jl::cg(text.box) withAttributes:attributes];
-}
-
 void DrawPicture(NSImage *image, const jl::Rect &rect, NSDictionary *hints) {
     if (rect.empty()) return;
     [image drawInRect:jl::cg(rect)
@@ -47,31 +39,6 @@ void DrawPicture(NSImage *image, const jl::Rect &rect, NSDictionary *hints) {
              fraction:1.0
        respectFlipped:YES
                 hints:hints];
-}
-
-void DrawThumbnail(const FooterPlan::Thumbnail &thumbnail) {
-    const NSRect box = jl::cg(thumbnail.box);
-    [[NSColor colorWithWhite:0 alpha:FooterModel::kThumbnailShade] setFill];
-    NSRectFill(box);
-    DrawPicture((__bridge NSImage *)thumbnail.picture.get(), thumbnail.fitted, nil);
-    if (thumbnail.lit) {
-        [[NSColor.systemBlueColor colorWithAlphaComponent:FooterModel::kLitOpacity] setFill];
-        NSRectFillUsingOperation(box, NSCompositingOperationSourceOver);
-        [NSColor.systemBlueColor setStroke];
-        NSBezierPath *border = [NSBezierPath bezierPathWithRect:NSInsetRect(box, FooterModel::kLitInset, FooterModel::kLitInset)];
-        border.lineWidth = FooterModel::kLitBorder;
-        [border stroke];
-    }
-    if (thumbnail.label) DrawText(*thumbnail.label);
-}
-
-void DrawFooter(const FooterPlan &plan) {
-    [[NSColor.controlBackgroundColor blendedColorWithFraction:FooterModel::kShade ofColor:NSColor.blackColor] setFill];
-    NSRectFill(jl::cg(plan.rect));
-    [RoleColor(jl::Role::Text, FooterModel::kLineOpacity) setFill];
-    NSRectFill(jl::cg(plan.line));
-    for (const FooterText &text : plan.texts) DrawText(text);
-    for (const auto &thumbnail : plan.thumbnails) DrawThumbnail(thumbnail);
 }
 
 void DrawArrow(const ArtViewModel::Arrow &arrow) {
@@ -112,7 +79,7 @@ struct ArtViewClient final : ArtViewModel::Client {
     }
     void redrawAll() override { [view setNeedsDisplay:YES]; }
     void redraw(const jl::Rect &part) override { [view setNeedsDisplayInRect:jl::cg(part)]; }
-    void artPlaceChanged() override;
+    void footerChanged() override;
     void footerStateChanged() override {
         AlbumArtView *v = view;
         if ([v.delegate respondsToSelector:@selector(albumArtViewFooterStateDidChange:)]) [v.delegate albumArtViewFooterStateDidChange:v];
@@ -125,13 +92,7 @@ struct ArtViewClient final : ArtViewModel::Client {
             if ([v.delegate respondsToSelector:@selector(albumArtViewNavigateNext:)]) [v.delegate albumArtViewNavigateNext:v];
         }
     }
-    void pickThumbnail(std::size_t which) override {
-        AlbumArtView *v = view;
-        if ([v.delegate respondsToSelector:@selector(albumArtView:didSelectThumbnailAtIndex:)]) {
-            [v.delegate albumArtView:v didSelectThumbnailAtIndex:(NSInteger)which];
-        }
-    }
-    void cancelSearch() override {
+    void closeFooter() override {
         AlbumArtView *v = view;
         if ([v.delegate respondsToSelector:@selector(albumArtViewDidRequestCancelSearch:)]) [v.delegate albumArtViewDidRequestCancelSearch:v];
     }
@@ -139,15 +100,30 @@ struct ArtViewClient final : ArtViewModel::Client {
 
 }  // namespace
 
+// An arrow for VoiceOver, there also when the pointer isn't
+@interface AlbumArtSpokenArrow : NSAccessibilityElement
+@property (nonatomic) int direction;
+@property (nonatomic, copy) void (^press)(int direction);
+@end
+@implementation AlbumArtSpokenArrow
+- (BOOL)accessibilityPerformPress {
+    self.press(self.direction);
+    return YES;
+}
+@end
+
 @interface AlbumArtView () {
     ArtViewClient _client;
     std::unique_ptr<ArtViewModel> _model;
     NSTrackingArea *_trackingArea;
+    AlbumArtResultsBar *_bar;
+    NSAccessibilityElement *_spokenPicture;
+    NSArray<AlbumArtSpokenArrow *> *_spokenArrows;
 }
-- (void)layoutHeroView;
+- (void)layoutParts;
 @end
 
-void ArtViewClient::artPlaceChanged() { [view layoutHeroView]; }
+void ArtViewClient::footerChanged() { [view layoutParts]; }
 
 @implementation AlbumArtView
 
@@ -169,9 +145,42 @@ void ArtViewClient::artPlaceChanged() { [view layoutHeroView]; }
 
 - (void)commonInit {
     self.wantsLayer = YES;
+    self.clipsToBounds = YES;                                      // the bar can be higher than the panel
     self.layer.backgroundColor = [[NSColor clearColor] CGColor];
     _client.view = self;
     _model = std::make_unique<ArtViewModel>(jl::makeExecutor(), jl::makeTextMeasurer(), _client);
+
+    __weak AlbumArtView *weakSelf = self;
+    _bar = [[AlbumArtResultsBar alloc] initWithFrame:NSZeroRect];
+    _bar.hidden = YES;
+    _bar.onClose = ^{
+        if (AlbumArtView *view = weakSelf) view->_client.closeFooter();
+    };
+    _bar.onPick = ^(NSInteger thumbnail) {
+        AlbumArtView *view = weakSelf;
+        if ([view.delegate respondsToSelector:@selector(albumArtView:didSelectThumbnailAtIndex:)]) [view.delegate albumArtView:view didSelectThumbnailAtIndex:thumbnail];
+    };
+    [self addSubview:_bar];
+
+    self.accessibilityElement = YES;
+    self.accessibilityRole = NSAccessibilityGroupRole;
+    self.accessibilityLabel = jl::ns(kHeroViewName);
+    _spokenPicture = [[NSAccessibilityElement alloc] init];
+    _spokenPicture.accessibilityRole = NSAccessibilityImageRole;
+    _spokenPicture.accessibilityParent = self;
+    NSMutableArray *arrows = [NSMutableArray array];
+    for (const int direction : {-1, 1}) {
+        AlbumArtSpokenArrow *arrow = [[AlbumArtSpokenArrow alloc] init];
+        arrow.direction = direction;
+        arrow.accessibilityRole = NSAccessibilityButtonRole;
+        arrow.accessibilityLabel = jl::ns(direction < 0 ? kHeroPreviousName : kHeroNextName);
+        arrow.accessibilityParent = self;
+        arrow.press = ^(int by) {
+            if (AlbumArtView *view = weakSelf) view->_client.step(by);
+        };
+        [arrows addObject:arrow];
+    }
+    _spokenArrows = arrows;
 
     // Ensure the view doesn't resist being resized by the layout system
     [self setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -183,6 +192,29 @@ void ArtViewClient::artPlaceChanged() { [view layoutHeroView]; }
 - (void)viewWillMoveToWindow:(NSWindow *)newWindow {
     [super viewWillMoveToWindow:newWindow];
     if (newWindow == nil) _model->footer().stopDots();
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self visibilityChanged];
+}
+
+- (void)viewDidHide {
+    [super viewDidHide];
+    [self visibilityChanged];
+}
+
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    [self visibilityChanged];
+}
+
+- (void)visibilityChanged {
+    if ([self.delegate respondsToSelector:@selector(albumArtViewVisibilityDidChange:)]) [self.delegate albumArtViewVisibilityDidChange:self];
+}
+
+- (BOOL)showable {
+    return self.window != nil && !self.hiddenOrHasHiddenAncestor;
 }
 
 - (void)updateTrackingAreas {
@@ -213,19 +245,15 @@ void ArtViewClient::artPlaceChanged() { [view layoutHeroView]; }
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
 
-    // The Hero view draws the art area; only the footer is drawn here.
-    if (!_model->isHero()) [self drawArt:dirtyRect];
-    const FooterPlan footer = _model->footerPlan();
-    if (jl::intersects(jl::rect(dirtyRect), footer.rect)) DrawFooter(footer);
+    if (!_model->isHero()) [self drawArt:dirtyRect];  // else the Hero view does
 }
 
 - (void)drawArt:(NSRect)dirtyRect {
-    // Only what was asked for: the footer is drawn again on its own, and that
-    // must not erase the picture.
-    [NSColor.controlBackgroundColor setFill];
-    NSRectFill(dirtyRect);
+    if (!_inShellSlot) {
+        [NSColor.controlBackgroundColor setFill];
+        NSRectFill(NSIntersectionRect(dirtyRect, self.bounds));
+    }
 
-    // Scaling a full-size picture well is slow
     const jl::Rect place = _model->artPlace();
     if (!jl::intersects(jl::rect(dirtyRect), place)) return;
     if (_image) {
@@ -255,13 +283,56 @@ void ArtViewClient::artPlaceChanged() { [view layoutHeroView]; }
 }
 
 - (void)mouseDown:(NSEvent *)event {
+    if (event.modifierFlags & NSEventModifierFlagControl) {
+        NSMenu *menu = [self menuForEvent:event];
+        if (menu) [NSMenu popUpContextMenu:menu withEvent:event forView:self];
+        return;
+    }
     _model->press([self placeOf:event]);
 }
 
-- (void)rightMouseDown:(NSEvent *)event {
-    if ([self.delegate respondsToSelector:@selector(albumArtViewRequestsContextMenu:atPoint:)]) {
-        [self.delegate albumArtViewRequestsContextMenu:self atPoint:jl::cg([self placeOf:event])];
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    return [self contextMenu];
+}
+
+- (NSMenu *)contextMenu {
+    return [self.delegate respondsToSelector:@selector(albumArtViewMenu:)] ? [self.delegate albumArtViewMenu:self] : nil;
+}
+
+// From the footer's buttons and the Hero view, which pass on what they don't know
+- (void)keyDown:(NSEvent *)event {
+    const auto key = jl::key(event);
+    if (!key || !_model->key(*key)) [super keyDown:event];
+}
+
+#pragma mark - Accessibility
+
+// Classic draws its picture and arrows itself; the Hero view and the footer
+// are views and speak for themselves.
+- (NSArray *)accessibilityChildren {
+    NSArray *views = [super accessibilityChildren] ?: @[];
+    if (_model->isHero()) return views;
+    NSMutableArray *all = [NSMutableArray arrayWithObject:_spokenPicture];
+    _spokenPicture.accessibilityLabel = jl::ns(_model->spokenPicture(_image != nil));
+    _spokenPicture.accessibilityFrameInParentSpace = [self spokenFrame:_model->artPlace()];
+    for (AlbumArtSpokenArrow *arrow in _spokenArrows) {
+        if (!_model->canStep(arrow.direction)) continue;
+        arrow.accessibilityFrameInParentSpace = [self spokenFrame:_model->arrowPlace(arrow.direction)];
+        [all addObject:arrow];
     }
+    [all addObjectsFromArray:views];
+    return all;
+}
+
+// Its y runs up from the view's lower edge, also in a flipped view.
+- (NSRect)spokenFrame:(const jl::Rect &)place {
+    return NSMakeRect(place.x, NSHeight(self.bounds) - place.bottom(), place.w, place.h);
+}
+
+- (BOOL)accessibilityPerformShowMenu {
+    NSMenu *menu = [self contextMenu];
+    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(NSMidX(self.bounds), NSMidY(self.bounds)) inView:self];
+    return menu != nil;
 }
 
 #pragma mark - Classic
@@ -290,6 +361,11 @@ void ArtViewClient::artPlaceChanged() { [view layoutHeroView]; }
 
 - (void)setArtworkTypeName:(NSString *)artworkTypeName {
     _model->setTypeName(jl::optStr(artworkTypeName));
+}
+
+- (void)setDriveMissing:(BOOL)driveMissing {
+    _driveMissing = driveMissing;
+    _model->setDriveMissing(driveMissing);
 }
 
 - (BOOL)canNavigatePrevious {
@@ -325,12 +401,31 @@ void ArtViewClient::artPlaceChanged() { [view layoutHeroView]; }
     if (heroView) {
         heroView.translatesAutoresizingMaskIntoConstraints = YES;
         heroView.autoresizingMask = NSViewNotSizable;
-        [self addSubview:heroView];
-        [self layoutHeroView];
+        [self addSubview:heroView positioned:NSWindowBelow relativeTo:_bar];
+        [self placeHeroView];
     }
 }
 
-- (void)layoutHeroView {
+- (void)layoutParts {
+    [self placeHeroView];
+    const jl::Rect footer = _model->footerRect();
+    if (footer.empty()) {
+        if (_bar.hidden) return;
+        const BOOL focused = _bar.hasFocus;
+        _bar.hidden = YES;
+        if (focused) [self.window makeFirstResponder:_heroView];  // none in Classic, which takes no focus
+        [self setNeedsDisplay:YES];
+        return;
+    }
+    const NSRect frame = jl::cg(footer);
+    const BOOL moved = _bar.hidden || !NSEqualRects(_bar.frame, frame);
+    _bar.frame = frame;
+    _bar.hidden = NO;
+    [_bar show:_model->footerPlan()];
+    if (moved) [self setNeedsDisplay:YES];
+}
+
+- (void)placeHeroView {
     if (!_heroView) return;
     const NSRect frame = jl::cg(_model->artPlace());
     if (!NSEqualRects(_heroView.frame, frame)) {
@@ -340,12 +435,12 @@ void ArtViewClient::artPlaceChanged() { [view layoutHeroView]; }
 
 - (void)layout {
     [super layout];
-    [self layoutHeroView];
+    [self layoutParts];
 }
 
 - (void)resizeSubviewsWithOldSize:(NSSize)oldSize {
     [super resizeSubviewsWithOldSize:oldSize];
-    [self layoutHeroView];
+    [self layoutParts];
 }
 
 #pragma mark - Footer
@@ -364,7 +459,7 @@ void ArtViewClient::artPlaceChanged() { [view layoutHeroView]; }
 }
 
 - (CGFloat)footerHeight {
-    return _model->footer().height();
+    return _model->footerRect().h;
 }
 
 - (PanelFooter &)footer {

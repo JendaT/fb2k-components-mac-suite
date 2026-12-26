@@ -13,6 +13,8 @@ struct ArtPanel {
     virtual void trackSourceChanged() = 0;                         // the track to show may have changed: the panel asks trackFor
     virtual void playingTrackInfoChanged() = 0;                    // its title or tags
     virtual void tracksChanged(metadb_handle_list_cref tracks) = 0;   // their tags; sorted by pointer
+    virtual void artChanged(metadb_handle_list_cref tracks) = 0;   // their pictures; sorted by pointer
+    virtual void drivesChanged() = 0;
     virtual void releaseTracksForQuit() = 0;                       // after the shutdown gate closed: let go of every track
 };
 
@@ -31,6 +33,10 @@ public:
     void selectionChanged();
     void playingTrackInfoChanged();
     void tracksChanged(metadb_handle_list_cref tracks);
+    // Main thread, after pictures were saved: the panels that show one of these tracks read them again, and foobar2000 tells
+    // the other components to look at these tracks.
+    void artChanged(metadb_handle_list_cref tracks);
+    void drivesChanged();                                          // a drive came, or the computer woke up: main thread
     void shutdownForQuit();                                        // the playing track goes, and every panel releases its own
 
 private:

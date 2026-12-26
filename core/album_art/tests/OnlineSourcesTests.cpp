@@ -13,10 +13,10 @@ TEST(allInTheirOrder) {
                                                       .tidalCredentials = [&secret] { return TidalCredentials{"client", secret}; }, .region = [] { return "CZ"; }});
     std::string names;
     for (const auto& s : sources) names += std::string(s->id()) + "=" + s->name() + (s->configured() ? ";" : " off;");
-    CHECK_EQ(names, "caa=Cover Art Archive;itunes=iTunes;deezer=Deezer;tidal=TIDAL off;");
+    CHECK_EQ(names, "caa=Cover Art Archive;tidal=TIDAL off;itunes=iTunes;deezer=Deezer;");
     // The credentials may come later.
     secret = "secret";
-    CHECK(sources.back()->configured());
+    CHECK(sources[1]->configured());
 
     TrackInfo track;
     track.artist = track.albumArtist = track.album = "x";
@@ -24,7 +24,51 @@ TEST(allInTheirOrder) {
     b.executor->runAll();
     std::string asked;
     for (const HttpRequest& r : b.http->requests()) asked += r.url.substr(0, r.url.find('/', 8)) + (header(r.headers, "User-Agent") == "test/1 (https://test.example)" ? " as test;" : ";");
-    CHECK_EQ(asked, "https://musicbrainz.org as test;https://itunes.apple.com;https://api.deezer.com;https://auth.tidal.com;");
+    CHECK_EQ(asked, "https://musicbrainz.org as test;https://auth.tidal.com;https://itunes.apple.com;https://api.deezer.com;");
+}
+
+// The developer's keys count only without the suite's Tidal component.
+TEST(tidalThroughTheSuite) {
+    struct Suite final : ArtworkSource {
+        const char* id() const override { return "suite"; }
+        const char* name() const override { return "TIDAL"; }
+        bool configured() const override { return false; }         // signed out
+        void search(const TrackInfo&, Millis, Done) override {}
+        void cancel() override {}
+    };
+    Bench b;
+    bool installed = true;
+    const OnlineServices services{.http = b.http, .executor = b.executor, .clock = b.clock, .musicBrainz = std::make_shared<MusicBrainz>(b.http, b.executor, b.clock, "test/1"),
+                                  .tidalCredentials = [] { return TidalCredentials{"client", "secret"}; },
+                                  .suiteTidal = [&installed]() -> std::shared_ptr<ArtworkSource> { return installed ? std::make_shared<Suite>() : nullptr; }, .region = [] { return "CZ"; }};
+    const auto ids = [&] {
+        std::string s;
+        for (const auto& source : makeOnlineSources(services)) s += std::string(source->id()) + " ";
+        return s;
+    };
+    CHECK_EQ(ids(), "caa suite itunes deezer ");
+    installed = false;
+    CHECK_EQ(ids(), "caa tidal itunes deezer ");
+}
+
+// Of either kind of TIDAL's.
+TEST(switchedOff) {
+    Bench b;
+    std::string off;
+    const OnlineServices services{.http = b.http, .executor = b.executor, .clock = b.clock, .musicBrainz = std::make_shared<MusicBrainz>(b.http, b.executor, b.clock, "test/1"),
+                                  .tidalCredentials = [] { return TidalCredentials{"client", "secret"}; }, .region = [] { return "CZ"; }, .sourceOn = [&off](const std::string& id) { return off.find(id) == off.npos; }};
+    const auto ids = [&] {
+        std::string s;
+        for (const auto& source : makeOnlineSources(services)) s += std::string(source->id()) + " ";
+        return s;
+    };
+    CHECK_EQ(ids(), "caa tidal itunes deezer ");
+    off = "tidal";                                                 // the next search asks again
+    CHECK_EQ(ids(), "caa itunes deezer ");
+    off = "caa itunes deezer";
+    CHECK_EQ(ids(), "tidal ");
+    off += " tidal";
+    CHECK_EQ(ids(), "");
 }
 
 // Each search has its own sources, but MusicBrainz' one request a second counts for all, and TIDAL's token serves all.

@@ -6,7 +6,7 @@
 JL_COMPONENT_BEGIN(album_art)
 
 // The small pictures of a search in the panel's footer: of the first ten results those whose picture has come, in the order
-// of the results, which are sorted anew with each source that answers. Main thread.
+// of the results, which are sorted anew with each source that answers. Those of other albums only if there are no others. Main thread.
 class ThumbnailStrip {
 public:
     static constexpr std::size_t kMost = 10;
@@ -42,6 +42,7 @@ private:
     Client& client_;
     LifeToken life_;
     std::vector<Found> results_, shown_;
+    std::size_t most_ = 0;                                         // of the first results, that may be shown
     std::map<std::string, AnyPicture> pictures_;                      // by address: the places change
     std::set<std::string> asked_;
     CancelToken cancel_;                                           // of all that is asked for now

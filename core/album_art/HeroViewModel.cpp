@@ -48,6 +48,12 @@ void HeroViewModel::showNoTrack() {
     setPages({}, 0);
 }
 
+std::string HeroViewModel::spokenCover() const {
+    if (!hasTrack_) return {};
+    if (!hasArt_) return kNoArtwork;
+    return currentPage_ < pages_.size() ? pages_[currentPage_] : "Cover";
+}
+
 const HeroLayout& HeroViewModel::layOut(double width, double height, TextMeasurer& measurer) {
     HeroLayoutInput in;
     in.width = width;

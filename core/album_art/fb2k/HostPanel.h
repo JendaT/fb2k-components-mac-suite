@@ -8,6 +8,9 @@ JL_COMPONENT_BEGIN(album_art)
 // foobar2000's side of a panel. The view and the pictures are the platform's.
 std::shared_ptr<PanelModel> makePanel(PanelOptions options, std::shared_ptr<PanelView> view, std::shared_ptr<PanelPictures> pictures);
 
+// Told by whoever has written a setting; every open panel reads its own again. Main thread, never destroyed.
+ObserverList<>& artSettingsChanged();
+
 // The panel's own track, or none.
 metadb_handle_ptr trackOf(const PanelModel& panel);
 

@@ -4,31 +4,49 @@ All notable changes to Album Art (Extended) will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **TIDAL**: Find covers through the Tidal component when it is installed and signed in, up to the original size; no developer account needed. Existing developer credentials are used only without that component. Untested in the app.
+- **Preferences page**: Display > Album Art now has switches for the four sources, the file name for front covers, where a saved cover goes, the view and the slideshow; a remembered save choice and the view settings are kept.
+- **Keyboard and VoiceOver**: Tab, the arrow keys, Return and Escape work in the search results; VoiceOver finds the picture, the arrows and each result with its source and size. Untested in the app.
+
 ### Fixed
+- **Search results**: the row scrolls instead of being cut off, long messages wrap, and a close button or Escape closes it; nothing brings it back after that.
+- **Classic view menu**: also opens with Control-click.
+- **Classic view in JL Shell**: draws no background of its own.
+- **Viewer window**: can be resized from 480 x 420, marks the chosen filter, has one for icons, and follows a change between light and dark.
 - **Save, right album**: covers go to the album that was searched for, also when the track changes while the viewer is open.
 - **Save, right picture**: "Save Selected" saves the picture on screen or ticked by hand, never the one shown before it.
-- **Network and external drives**: covers are saved to the album folder and embedded there too; untested in the app.
+- **Network and external drives**: covers are saved to the album folder and embedded there too.
+- **Folders with accents on a network drive**: a cover is saved there also when macOS knows the folder under two spellings.
 - **Tracks without a folder**: the question says so and offers Save As.
 - **Replacing pictures**: always asks, also with "Remember my choice", and names every cover, front and folder picture that goes, whatever its kind.
 - **Old picture**: goes to the Trash; on a drive without one it stays as `old-cover.jpg`, and the question says so.
 - **Interrupted saves**: a full disk or a lost share no longer leaves a broken cover or takes the old one; untested in the app.
-- **Saving and embedding**: no longer block the window, wait for foobar2000 to release the file, and are finished before it quits; untested in the app.
+- **Saving and embedding**: no longer block the window, wait for foobar2000 to release the file, and what has begun is finished before it quits.
 - **Booklet and other pictures**: no longer embedded, as they went over the front cover.
 - **Remember my choice**: with nothing ticked, nothing is remembered.
 - **Viewer**: closing it by its window button ends it like Cancel, and ends its download.
 - **Search**: a save ends it; results already shown stay while it goes on. The footer doesn't reopen after several pictures are saved.
-- **Cover Art Archive**: pictures with `http://` links load; up to three matching releases and their release group are asked, not only the first; pictures of an unknown kind are no longer called front covers.
+- **Cover Art Archive**: pictures with `http://` links load; up to three matching releases are asked until two have a cover, then their release group, not only the first; pictures of an unknown kind are no longer called front covers.
 - **Several panels**: cancelling a search in one no longer stops the search in another.
-- **Busy servers**: a source that is busy or doesn't answer is asked again, up to three times.
-- **Slow sources**: each has 35 seconds; what the others found stays.
+- **Busy servers**: a source that is busy or doesn't answer is asked again until its time is up, with longer pauses each time. Deezer's quota counts as busy too.
+- **Slow sources**: each has 35 seconds, and a server that says nothing for 10 is asked again; what the others found stays.
+- **Deezer**: finds many albums that it missed, such as those by Björk, U2 and Czech artists.
+- **Same album first**: results are compared with the folder's artist, title and tracks, and the best match comes first. The viewer says why it fits; other albums are behind "Show other albums". The `._` files of macOS don't count as tracks.
 - **Search messages**: say which source is busy or didn't answer, and when you're offline.
 - **Names with `+`**: found at iTunes, Deezer and MusicBrainz.
 - **Tracks with only an album artist**: can be searched for.
 - **Original pictures**: saved and embedded as the service sent them, no longer recompressed; a PNG is saved as `.png`.
 - **Error pages and broken downloads**: no longer taken for a picture; the next smaller size is tried.
 - **Ticked picture**: stays the full-size one when you come back to it, also if only the thumbnail loads by then.
+- **Refresh after a save**: every panel showing the album, and other components such as SimPlaylist, show the new cover at once; untested in the app.
+- **Another picture wins**: if foobar2000 goes on showing the picture in the file's tags or another file, the panel says so after the save; untested in the app.
+- **Slow drives**: after a second without an answer the previous album's cover goes away.
+- **Drive not available**: said in place of the picture when the track's drive is gone; the cover comes back when the drive is mounted or the Mac wakes; untested in the app.
+- **Classic view**: decodes pictures in the background, and loads nothing while hidden.
 
 ### Changed
+- **Right-click menu**: "Album Art Preferences..." opens the page and replaces "Reset Artwork Save Options"; choose "Ask every time" there.
 - **Cover name**: a new front cover is saved as `cover.jpg` instead of `front.jpg`.
 - **Embedding**: offered for every format that foobar2000 can write pictures to, WAV included.
 - **After saving**: folder and tags are reported separately, with the reason for what failed; one picture saved as asked says nothing.

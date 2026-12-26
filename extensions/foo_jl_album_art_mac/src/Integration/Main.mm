@@ -2,7 +2,7 @@
 //  Main.mm
 //  foo_jl_album_art_mac
 //
-//  The About text and the layout element; the callbacks are in
+//  The About text, the layout element and the preferences page; the callbacks are in
 //  core/album_art/fb2k/ArtCallbacks.cpp
 //
 
@@ -12,6 +12,7 @@
 #include "../../../../shared/version.h"
 
 #import "../UI/AlbumArtController.h"
+#import "../UI/AlbumArtPreferences.h"
 
 // Component version declaration with unified branding
 JL_COMPONENT_ABOUT(
@@ -29,9 +30,10 @@ JL_COMPONENT_ABOUT(
     "- Front, back, disc, icon and artist artwork\n"
     "- Shows the selected track, falls back to now playing\n"
     "- Classic: hover arrows cycle through the available types, the right-click menu switches type\n"
-    "- Fetch missing artwork: Cover Art Archive, iTunes, Deezer\n"
-    "- Preview results in a lightbox, pick several at once\n"
-    "- Save to the album folder and/or embed in file tags"
+    "- Fetch missing artwork: Cover Art Archive, iTunes, Deezer, and TIDAL with the suite's Tidal component; "
+    "results are compared with the album in the folder\n"
+    "- Look at the results in full size, pick several at once\n"
+    "- Save the original picture to the album folder and/or embed it in file tags; replacing one always asks"
 );
 
 VALIDATE_COMPONENT_FILENAME("foo_jl_album_art.component");
@@ -76,4 +78,22 @@ namespace {
     };
 
     FB2K_SERVICE_FACTORY(album_art_ext_ui_element);
+
+    constexpr GUID g_guid_preferences_page = {0x633efbcd, 0xcd2c, 0x43f6, {0x85, 0xab, 0xec, 0xbb, 0x21, 0xf8, 0x30, 0x89}};
+
+    class album_art_preferences_page : public preferences_page {
+    public:
+        service_ptr instantiate() override {
+            @autoreleasepool {
+                return fb2k::wrapNSObject([[AlbumArtPreferences alloc] init]);
+            }
+        }
+        const char* get_name() override { return JL_PREFERENCES_TITLE; }
+        GUID get_guid() override { return g_guid_preferences_page; }
+        GUID get_parent_guid() override { return guid_display; }
+    };
+
+    FB2K_SERVICE_FACTORY(album_art_preferences_page);
 }
+
+void AlbumArtOpenPreferences(void) { ui_control::get()->show_preferences(g_guid_preferences_page); }

@@ -1,7 +1,7 @@
 //
 //  ArtViewModelTests.cpp
 //
-//  Classic's picture and arrows, and what a click means over the footer or not
+//  Classic's picture and arrows, and where the footer goes
 //  (album_art/ArtViewModel.h). The footer itself is FooterModelTests'.
 //
 
@@ -18,11 +18,10 @@ struct Panel : ArtViewModel::Client {
     Size size() const override { return view; }
     void redrawAll() override { events += "all "; }
     void redraw(const Rect& r) override { events += "part " + std::to_string(static_cast<int>(r.x)) + "," + std::to_string(static_cast<int>(r.y)) + "," + std::to_string(static_cast<int>(r.w)) + "," + std::to_string(static_cast<int>(r.h)) + " "; }
-    void artPlaceChanged() override { events += "place "; }
+    void footerChanged() override { events += "footer "; }
     void footerStateChanged() override { events += "state "; }
     void step(int by) override { events += by < 0 ? "back " : "on "; }
-    void pickThumbnail(std::size_t which) override { events += "thumbnail " + std::to_string(which) + " "; }
-    void cancelSearch() override { events += "cancel "; }
+    void closeFooter() override { events += "close "; }
     std::string look() { return std::exchange(events, {}); }
     std::string press(double x, double y) {
         look();
@@ -60,6 +59,7 @@ TEST(picture) {
     CHECK(same(p.model.pictureRect({40, 20}), 50, 50, 200, 100));
     p.model.footer().showError("No");
     CHECK(same(p.model.artPlace(), 0, 0, 300, 120));
+    CHECK(same(p.model.footerRect(), 0, 120, 300, 80));
     CHECK(same(p.model.pictureRect({20, 20}), 90, 0, 120, 120));
     p.model.footer().hide();
     p.view = {200, 300};
@@ -67,7 +67,14 @@ TEST(picture) {
     p.model.footer().showError("No");
     p.view = {300, 60};
     CHECK(same(p.model.artPlace(), 0, 0, 300, 0));
+    CHECK(same(p.model.footerRect(), 0, 0, 300, 80));              // the button that closes it can be reached
     CHECK(p.model.pictureRect({20, 20}).empty());
+    p.view = {100, 300};
+    p.model.footer().showError("Longer than one line of it");      // 4 characters each
+    CHECK(same(p.model.artPlace(), 0, 0, 100, 188));
+    CHECK(same(p.model.footerRect(), 0, 188, 100, 112));
+    p.model.footer().hide();
+    CHECK(p.model.footerRect().empty());
 }
 
 TEST(placeholder) {
@@ -77,6 +84,12 @@ TEST(placeholder) {
     CHECK_EQ(p.model.placeholder(), "Disc");
     p.model.setTypeName("");
     CHECK_EQ(p.model.placeholder(), "");
+    p.model.setDriveMissing(true);
+    CHECK_EQ(p.model.placeholder(), "Drive not available");
+    p.model.setTypeName("Disc");
+    CHECK_EQ(p.model.placeholder(), "Drive not available");
+    p.model.setDriveMissing(false);
+    CHECK_EQ(p.model.placeholder(), "Disc");
 }
 
 TEST(arrows) {
@@ -128,15 +141,41 @@ TEST(clicks) {
 TEST(overTheFooter) {
     Ready p;
     p.model.footer().showError("No");
-    CHECK_EQ(p.look(), "state all place ");
-    CHECK_EQ(p.press(5, 190), "back ");                            // though no arrow is there
-    CHECK_EQ(p.move(5, 190), "part 0,0,40,120 ");
-    p.model.footer().searching("Go");
-    CHECK_EQ(p.press(150, 170), "cancel ");
-    CHECK_EQ(p.move(150, 170), "part 0,0,40,120 part 0,120,300,80 ");
-    p.model.footer().showThumbnails(std::vector<FooterThumbnail>(6));
-    CHECK_EQ(p.press(5, 150), "thumbnail 0 ");                     // before the arrow
-    CHECK_EQ(p.press(5, 130), "back ");
+    CHECK_EQ(p.look(), "state footer ");
+    CHECK_EQ(p.press(5, 119), "back ");
+    CHECK_EQ(p.move(5, 119), "part 0,0,40,120 ");
+    CHECK_EQ(p.press(5, 120), "");                                 // no arrow is there
+    CHECK_EQ(p.press(295, 190), "");
+    CHECK_EQ(p.move(5, 120), "part 0,0,40,120 ");
+}
+
+TEST(escape) {
+    Ready p;
+    const KeyInput escape{.key = Key::Escape};
+    CHECK(!p.model.key(escape));
+    for (const bool hero : {false, true}) {
+        p.model.setHero(hero);
+        p.model.footer().searching("Go");
+        p.look();
+        CHECK(p.model.key(escape));
+        CHECK_EQ(p.look(), "close ");
+        CHECK(!p.model.key({.key = Key::Space}));
+        p.model.footer().showError("No");
+        CHECK(p.model.key(escape));
+        p.model.footer().hide();
+        CHECK(!p.model.key(escape));
+    }
+}
+
+TEST(spoken) {
+    Panel p;
+    CHECK_EQ(p.model.spokenPicture(true), "Cover");
+    CHECK_EQ(p.model.spokenPicture(false), "No Artwork");
+    p.model.setTypeName("Back Cover");
+    CHECK_EQ(p.model.spokenPicture(true), "Back Cover");
+    CHECK_EQ(p.model.spokenPicture(false), "Back Cover, No Artwork");
+    p.model.setDriveMissing(true);
+    CHECK_EQ(p.model.spokenPicture(false), "Drive not available");
 }
 
 TEST(underTheHeroView) {
@@ -151,8 +190,6 @@ TEST(underTheHeroView) {
     p.model.pointerEntered();
     CHECK_EQ(p.look(), "");
     CHECK_EQ(p.press(5, 50), "");
-    p.model.footer().showThumbnails(std::vector<FooterThumbnail>(1));
-    CHECK_EQ(p.press(150, 150), "thumbnail 0 ");
 }
 
 TEST(noArrowIsLitBackInClassic) {

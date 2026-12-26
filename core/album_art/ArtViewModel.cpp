@@ -7,15 +7,15 @@ void ArtViewModel::setCanStep(int direction, bool can) {
     client_.redrawAll();
 }
 
+void ArtViewModel::setDriveMissing(bool on) {
+    driveMissing_ = on;
+    client_.redrawAll();
+}
+
 void ArtViewModel::setHero(bool on) {
     hero_ = on;
     if (on) canStepBack_ = canStepOn_ = overBack_ = overOn_ = arrowsShown_ = false;
     client_.redrawAll();
-}
-
-void ArtViewModel::footerHeightChanged() {
-    client_.redrawAll();
-    client_.artPlaceChanged();
 }
 
 // Pointer
@@ -35,30 +35,44 @@ void ArtViewModel::pointerLeft() {
 }
 
 void ArtViewModel::pointerMoved(Point at) {
-    const bool overBack = canStepBack_ && at.x < kArrowZone, overOn = canStepOn_ && at.x > client_.size().w - kArrowZone;
-    if (std::exchange(overBack_, overBack) != overBack) client_.redraw(zone(-1));
-    if (std::exchange(overOn_, overOn) != overOn) client_.redraw(zone(1));
-    footer_.pointerMoved(at, client_.size(), *measurer_);
+    const bool above = at.y < artPlace().h;                         // not over the footer
+    const bool overBack = canStepBack_ && above && at.x < kArrowZone, overOn = canStepOn_ && above && at.x > client_.size().w - kArrowZone;
+    if (std::exchange(overBack_, overBack) != overBack) client_.redraw(arrowPlace(-1));
+    if (std::exchange(overOn_, overOn) != overOn) client_.redraw(arrowPlace(1));
 }
 
 void ArtViewModel::press(Point at) {
-    const Size size = client_.size();
-    if (footer_.cancelAt(at, size, *measurer_)) return client_.cancelSearch();
-    if (const auto thumbnail = footer_.thumbnailAt(at, size)) return client_.pickThumbnail(*thumbnail);
-    if (!inside_) return;
-    // Beside the footer too, where the arrows aren't drawn
+    if (!inside_ || at.y >= artPlace().h) return;
     if (canStepBack_ && at.x < kArrowZone) client_.step(-1);
-    else if (canStepOn_ && at.x > size.w - kArrowZone) client_.step(1);
+    else if (canStepOn_ && at.x > client_.size().w - kArrowZone) client_.step(1);
+}
+
+bool ArtViewModel::key(const KeyInput& key) {
+    if (key.key != Key::Escape || footer_.state() == FooterState::Idle) return false;
+    client_.closeFooter();
+    return true;
 }
 
 // Places
 
 Rect ArtViewModel::artPlace() const {
     const Size size = client_.size();
-    return {0, 0, size.w, std::max(0.0, size.h - footer_.height())};
+    return {0, 0, size.w, std::max(0.0, size.h - footer_.height(size.w, *measurer_))};
 }
 
-Rect ArtViewModel::zone(int direction) const {
+Rect ArtViewModel::footerRect() const {
+    const Size size = client_.size();
+    const double height = footer_.height(size.w, *measurer_);
+    return height > 0 ? Rect{0, std::max(0.0, size.h - height), size.w, height} : Rect{};
+}
+
+std::string ArtViewModel::spokenPicture(bool there) const {
+    if (driveMissing_) return kDriveNotAvailable;
+    if (there) return typeName_.value_or("Cover");
+    return typeName_ && !typeName_->empty() ? *typeName_ + ", " + kNoArtwork : kNoArtwork;
+}
+
+Rect ArtViewModel::arrowPlace(int direction) const {
     const Rect art = artPlace();
     return {direction < 0 ? 0 : art.w - kArrowZone, 0, kArrowZone, art.h};
 }
@@ -79,7 +93,7 @@ std::vector<ArtViewModel::Arrow> ArtViewModel::arrows() const {
     for (const int d : {-1, 1}) {
         if (!canStep(d)) continue;
         const bool lit = d < 0 ? overBack_ : overOn_;
-        const Rect z = zone(d);
+        const Rect z = arrowPlace(d);
         const Point c{z.x + z.w / 2, z.h / 2};
         const double tip = c.x + d * kReach / 3, end = c.x - d * kReach / 3;
         out.push_back({.direction = d, .zone = z, .shade = kAll * (lit ? 0.6 : 0.4), .chevronOpacity = kAll * (lit ? 1.0 : 0.8),

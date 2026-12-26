@@ -1,16 +1,8 @@
-//
-//  DecomposedNames.mm
-//  foo_jl_tidal_mac
-//
-
-#import "DecomposedNames.h"
-
-#import "../../../../shared/mac/Bridge.h"
-
-using namespace jl;
-
+#include "Services.h"
+#include "Bridge.h"
+#import <Foundation/Foundation.h>
+JL_BEGIN
 namespace {
-
 // Not the normal form D: it leaves some letters alone, such as U+212B.
 std::string decomposed(const std::string &s) {
     @autoreleasepool {
@@ -28,10 +20,10 @@ public:
     Status write(const std::string &p, ByteView data, const WriteOptions &o) override { return files_->write(decomposed(p), data, o); }
     Status append(const std::string &p, ByteView data) override { return files_->append(decomposed(p), data); }
     Status writeAt(const std::string &p, std::uint64_t offset, ByteView data) override { return files_->writeAt(decomposed(p), offset, data); }
-    Result<jl::FileInfo> stat(const std::string &p, bool follow) override { return files_->stat(decomposed(p), follow); }
+    Result<FileInfo> stat(const std::string &p, bool follow) override { return files_->stat(decomposed(p), follow); }
     Result<std::string> linkTarget(const std::string &p) override { return files_->linkTarget(decomposed(p)); }
     Result<std::vector<FolderEntry>> list(const std::string &p) override { return files_->list(decomposed(p)); }
-    Status visit(const std::string &p, const std::function<bool(const std::string &, jl::FileInfo::Type)> &each) override { return files_->visit(decomposed(p), each); }
+    Status visit(const std::string &p, const std::function<bool(const std::string &, FileInfo::Type)> &each) override { return files_->visit(decomposed(p), each); }
     bool isExecutable(const std::string &p) override { return files_->isExecutable(decomposed(p)); }
     Status makeFolder(const std::string &p, bool parents, bool isPrivate) override { return files_->makeFolder(decomposed(p), parents, isPrivate); }
     Status rename(const std::string &from, const std::string &to, bool replace) override { return files_->rename(decomposed(from), decomposed(to), replace); }
@@ -61,11 +53,7 @@ public:
 private:
     const std::shared_ptr<Processes> processes_;
 };
-
 }
-
-std::shared_ptr<Files> tidal::decomposing(std::shared_ptr<Files> files) { return std::make_shared<DecomposingFiles>(std::move(files)); }
-
-std::shared_ptr<Processes> tidal::decomposing(std::shared_ptr<Processes> processes) {
-    return std::make_shared<DecomposingProcesses>(std::move(processes));
-}
+std::shared_ptr<Files> decomposing(std::shared_ptr<Files> files) { return std::make_shared<DecomposingFiles>(std::move(files)); }
+std::shared_ptr<Processes> decomposing(std::shared_ptr<Processes> processes) { return std::make_shared<DecomposingProcesses>(std::move(processes)); }
+JL_END

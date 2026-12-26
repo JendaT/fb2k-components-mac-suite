@@ -30,7 +30,7 @@ Extended album artwork display with multiple artwork types for foobar2000 macOS.
 
 ### From Binary
 
-1. Download `foo_jl_album_art.fb2k-component` from [Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases/tag/albumart-v1.0.1)
+1. Download `foo_jl_album_art.fb2k-component` from [Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases)
 2. In foobar2000, open **Preferences** (⌘,) **→ Components**, click **+** and choose the file
 3. Restart foobar2000 when it asks
 
@@ -114,9 +114,22 @@ Classic:
 - **Right-click** - Opens context menu to change artwork type
 - **Hover** - Reveals navigation arrows on left/right edges
 - **Click arrows** - Cycle through available artwork types for the current track
+- In JL Shell it draws no background of its own
 
-Both: **Fetch Missing...**, **Reset Artwork Save Options** and **Refresh** are
-in the right-click menu.
+Both: **Fetch Missing...**, **Refresh** and **Album Art Preferences...** are in
+the right-click menu. VoiceOver
+finds the picture, by the name of its type, and the arrows.
+
+### Preferences
+
+**Preferences > Display > Album Art**:
+- **Sources** - A switch for each: Cover Art Archive, TIDAL, iTunes, Deezer.
+  Beside TIDAL it says whether it can be asked.
+- **Saving** - The file name for front covers (`cover`, `front` or `folder`),
+  and where a cover goes that you save: ask every time, album folder, audio
+  file tags, or both. "Remember my choice" in the save dialog sets the same.
+- **View** - Hero or Classic for the panels in layouts, and the slideshow. The
+  right-click menu changes the same settings.
 
 ### In JL Shell
 
@@ -128,17 +141,20 @@ Playing page it follows the playing track.
 
 ### Fetch Missing Artwork
 
-*Coming in 1.1.0, not released yet.*
-
 Right-click the panel and choose **Fetch Missing...** to search online sources
 for artwork matching the current track (artist or album artist + album, or
-MusicBrainz IDs when tagged). Results appear as thumbnails in a footer below the artwork; click one
-to open the lightbox, filter by artwork type, select the images you want, and
-save them.
+MusicBrainz IDs when tagged). Results appear as thumbnails in a bar below the
+artwork; point at one for its source and size. The row scrolls when it is wider
+than the panel. Click a thumbnail to open the viewer, filter by artwork type,
+select the images you want, and save them. The viewer can be resized.
+
+**Cancel** ends a search and the x button closes what it found. With keyboard
+focus in the panel Escape does the same; Tab reaches the thumbnails, the left and
+right arrow keys go along them, and Return or Space opens one.
 
 Sources (no configuration needed): **Cover Art Archive** (all artwork types,
 via MusicBrainz lookup), **iTunes**, and **Deezer** (front covers). A source that
-is busy is asked again for up to 35 seconds. If one doesn't answer, the footer
+is busy is asked again for up to 35 seconds. If one doesn't answer, the bar
 names it and shows what the others found.
 
 Save options:
@@ -158,9 +174,21 @@ webp, gif, bmp, tif). With **Replace** the new one is written completely first;
 then the old ones go to the Trash. A drive without a Trash, such as most network
 shares, keeps them in the folder as `old-cover.jpg`, `old-cover-2.jpg`, ...
 
+After a save every panel that shows the album reads its pictures again, and
+other components are told to do so. foobar2000 decides which picture it shows,
+and one in the file's tags may win over the saved file; the panel then says so.
+
+While a track's drive isn't available the panel says "Drive not available". It
+looks again when a drive is mounted or the Mac wakes up.
+
 #### TIDAL (optional)
 
-TIDAL requires free developer credentials from
+With the suite's Tidal component installed and signed in, its covers are part of
+every search; there is nothing to set up. While it is signed out, TIDAL is
+skipped. The track lists that are compared go through that component, so
+foobar2000's database remembers these TIDAL tracks.
+
+Without the Tidal component, TIDAL needs free developer credentials from
 [developer.tidal.com](https://developer.tidal.com/dashboard) (create an app to
 get a Client ID and Client Secret). Configure them once from Terminal:
 
@@ -205,7 +233,12 @@ foo_jl_album_art_mac/
 │   │   ├── HeroBackdropImage.h     # Hero backdrop as a CGImage
 │   │   └── HeroImage.h             # Hero decode (size cap, EXIF orientation)
 │   ├── UI/
-│   │   ├── AlbumArtView.h/mm       # NSView with navigation arrows (Classic), footer
+│   │   ├── AlbumArtView.h/mm       # The root view: Classic's picture and arrows
+│   │   ├── AlbumArtResultsBar.h/mm # The bar under the picture: a search and what it found
+│   │   ├── AlbumArtRowView.h/mm    # A row that scrolls sideways
+│   │   ├── ArtworkLightboxController.h/mm # The viewer
+│   │   ├── AlbumArtPreferences.h/mm # The preferences page
+│   │   ├── KeyboardFocus.h         # Focus from the keyboard, not from clicks
 │   │   ├── AlbumArtHeroView.h/mm   # The Hero view
 │   │   ├── AlbumArtController.h/mm # View controller, search, lightbox
 │   │   └── SaveDialogs.h/mm        # The questions of a save, and what it needs of the Mac
@@ -258,6 +291,7 @@ Everything is in `fb2k::configStore` under the prefix `foo_jl_album_art.`:
 | `hero.slideshow` | 0 off, otherwise on | Slideshow; absent is on |
 | `hero.slideshow_seconds` | 5, 10, 20, 30 | Slideshow interval; absent is 10 |
 | `save.manual` | 0 to 3 | Save without asking: 0 asks, 1 folder, 2 tags, 3 both. Versions up to 1.2 kept it in the Mac's defaults; it is taken over once |
+| `source.caa`, `source.tidal`, `source.itunes`, `source.deezer` | 0 off, otherwise on | Whether the source is asked |
 | `save.name` | 0, 1, 2 | Name of a saved front cover: `cover` (also if absent), `front`, `folder` |
 
 Classic's artwork type picked from the menu lasts for the panel's session and is not stored: after a restart or layout reload the panel starts from its `type=` parameter again. Earlier builds wrote an `instance.<GUID>.type` entry for each pick, under an id made fresh for every panel, and never read it back; those entries are harmless and can be left.

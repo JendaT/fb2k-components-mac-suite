@@ -6,8 +6,11 @@
 
 JL_COMPONENT_BEGIN(album_art)
 
-// HeroSettings.h's keys in foobar2000's store, behind this prefix.
+// HeroSettings.h's keys and these, in foobar2000's store behind the prefix.
 inline constexpr const char* kSettingsPrefix = "foo_jl_album_art.";
+inline constexpr const char *kSaveManualKey = "save.manual", *kSaveNameKey = "save.name";
+inline std::string settingKey(const std::string& name) { return kSettingsPrefix + name; }
+inline std::string sourceKey(const std::string& id) { return settingKey("source." + id); }   // id: ArtworkSource::id
 
 // As it was stored; parseView says whether it is a choice.
 std::optional<std::string> storedView(SettingsStore& store, HostSlot slot);
@@ -18,11 +21,13 @@ Slideshow storedSlideshow(SettingsStore& store);
 void storeSlideshowOn(SettingsStore& store, bool on);
 void storeSlideshowSeconds(SettingsStore& store, int seconds);
 
-// Where a cover goes that the user saves: "save.manual". The numbers are stored.
+bool storedSourceOn(SettingsStore& store, const std::string& id);  // whether a source may be asked. Absent: yes
+
+// Where a cover goes that the user saves: kSaveManualKey. The numbers are stored.
 enum class SaveManual : int { Ask = 0, Folder = 1, Tags = 2, Both = 3 };
 SaveManual storedSaveManual(SettingsStore& store);
 void storeSaveManual(SettingsStore& store, SaveManual where);
-CoverName storedCoverName(SettingsStore& store);                   // "save.name"
+CoverName storedCoverName(SettingsStore& store);
 
 // The choice as versions up to 1.2 kept it, each platform in a store of its own, under these names. It is taken over once and stays there.
 struct OldSaveChoice {

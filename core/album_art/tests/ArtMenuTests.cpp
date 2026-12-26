@@ -31,19 +31,19 @@ const MenuItem& item(const std::vector<MenuItem>& items, std::string_view title)
 TEST(hero) {
     CHECK_EQ(text(artMenu({.heroTypes = {0, 2}, .heroShown = 2, .slideshow = {true, 20}, .hasTrack = true})),
              "*Hero View|Classic View|--|Front Cover|Back Cover (off)|*Disc|Icon (off)|Artist (off)|--|*Slideshow|"
-             "Slideshow Interval{5 Seconds|10 Seconds|*20 Seconds|30 Seconds|}|--|Fetch Missing...|--|Refresh|");
+             "Slideshow Interval{5 Seconds|10 Seconds|*20 Seconds|30 Seconds|}|--|Fetch Missing...|--|Refresh|--|Album Art Preferences...|");
     CHECK_EQ(text(artMenu({.slideshow = {false, 5}})),
              "*Hero View|Classic View|--|Front Cover (off)|Back Cover (off)|Disc (off)|Icon (off)|Artist (off)|--|Slideshow|"
-             "Slideshow Interval{*5 Seconds (off)|10 Seconds (off)|20 Seconds (off)|30 Seconds (off)|}|--|Fetch Missing... (off)|--|Refresh|");
+             "Slideshow Interval{*5 Seconds (off)|10 Seconds (off)|20 Seconds (off)|30 Seconds (off)|}|--|Fetch Missing... (off)|--|Refresh|--|Album Art Preferences...|");
 }
 
 TEST(classic) {
-    CHECK_EQ(text(artMenu({.hero = false, .classicType = ArtworkType::Icon, .hasTrack = true, .online = false, .saveRemembered = true})),
-             "Hero View|*Classic View|--|Front Cover|Back Cover|Disc|*Icon|Artist|--|Fetch Missing... (Offline) (off)|Reset Artwork Save Options|--|Refresh|");
+    CHECK_EQ(text(artMenu({.hero = false, .classicType = ArtworkType::Icon, .hasTrack = true, .online = false})),
+             "Hero View|*Classic View|--|Front Cover|Back Cover|Disc|*Icon|Artist|--|Fetch Missing... (Offline) (off)|--|Refresh|--|Album Art Preferences...|");
 }
 
 TEST(choices) {
-    const auto hero = artMenu({.saveRemembered = true}), classic = artMenu({.hero = false});
+    const auto hero = artMenu({}), classic = artMenu({.hero = false});
     const auto chosen = [](const auto& menu, std::string_view title) { return artMenuChoice(item(menu, title).id); };
     CHECK(chosen(hero, "Hero View") == (ArtMenuChoice{What::View, static_cast<int>(ViewChoice::Hero)}));
     CHECK(chosen(hero, "Classic View") == (ArtMenuChoice{What::View, static_cast<int>(ViewChoice::Classic)}));
@@ -52,7 +52,7 @@ TEST(choices) {
     CHECK(chosen(hero, "Slideshow") == ArtMenuChoice{What::Slideshow});
     CHECK(chosen(hero, "30 Seconds") == (ArtMenuChoice{What::Interval, 30}));
     CHECK(chosen(hero, "Fetch Missing...") == ArtMenuChoice{What::FetchMissing});
-    CHECK(chosen(hero, "Reset Artwork Save Options") == ArtMenuChoice{What::ResetSaveOptions});
     CHECK(chosen(classic, "Refresh") == ArtMenuChoice{What::Refresh});
+    CHECK(chosen(classic, "Album Art Preferences...") == ArtMenuChoice{What::Preferences});
     CHECK(artMenuChoice(0) == ArtMenuChoice{});
 }

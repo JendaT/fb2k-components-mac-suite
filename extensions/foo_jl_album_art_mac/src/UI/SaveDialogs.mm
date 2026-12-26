@@ -10,6 +10,7 @@
 #include "Bridge.h"
 #include "MacPrompts.h"
 #include "album_art/fb2k/ArtworkEmbed.h"
+#include "album_art/fb2k/HostArt.h"
 #include "album_art/fb2k/HostExecutor.h"
 #include "fb2k/SdkServices.h"
 
@@ -95,7 +96,9 @@ struct MacWriteHost final : WriteHost {
     EmbedReport embed(const std::string &location, RemoteType type, jl::ByteView picture, WriteGate::Turn &turn) override { return embedArtwork(location, type, picture, turn); }
 };
 
-std::shared_ptr<jl::SettingsStore> Settings() {
+}  // namespace
+
+std::shared_ptr<jl::SettingsStore> AlbumArtSettings(void) {
     const std::shared_ptr<jl::SettingsStore> store = jl::fb2kx::makeSettingsStore();
     importSaveChoice(*store, [] {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
@@ -106,22 +109,19 @@ std::shared_ptr<jl::SettingsStore> Settings() {
     return store;
 }
 
-}  // namespace
-
 void AlbumArtSave(std::vector<ChosenPicture> pictures, const TrackInfo &track, std::uint64_t search, std::shared_ptr<SavePanel> panel, NSWindow *window) {
+    const std::shared_ptr<jl::Files> files = jl::decomposing(jl::makeFiles());
     savePictures(std::move(pictures), track, search, {
         .panel = std::move(panel),
         .host = std::make_shared<MacSaveHost>(window),
         .writer = std::make_shared<MacWriteHost>(),
-        .files = jl::makeFiles(),
+        .art = makeArtHost(files),
+        .files = files,
         .codec = jl::makeImageCodec(),
-        .settings = Settings(),
+        .settings = AlbumArtSettings(),
         .executor = {std::shared_ptr<void>(), &hostExecutor()},     // never destroyed
         .clock = jl::makeClock(),
         .log = AlbumArtLog(),
         .gate = artWrites(),
     });
 }
-
-bool AlbumArtSaveAsks(void) { return storedSaveManual(*Settings()) == SaveManual::Ask; }
-void AlbumArtResetSaveChoice(void) { storeSaveManual(*Settings(), SaveManual::Ask); }

@@ -10,6 +10,8 @@ struct TrackInfo {
     std::optional<std::string> releaseId, releaseGroupId, discogsReleaseId;
     std::optional<std::string> file, folder;                       // none for streams, and in archives
     std::string location;                                          // what the host calls the track, byte for byte
+    std::uint32_t subsong = 0;                                     // and which one in that file
+    int year = 0, albumTracks = 0;                                 // of the album, if its folder was read first. 0: unknown
 
     bool searchable() const { return !(artist.empty() && albumArtist.empty()) && !album.empty(); }
     bool hasMusicBrainzIds() const { return (releaseId && !releaseId->empty()) || (releaseGroupId && !releaseGroupId->empty()); }

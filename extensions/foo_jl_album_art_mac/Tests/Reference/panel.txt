@@ -663,6 +663,8 @@
     [ ] Fetch Missing... (off)
     ---
     [ ] Refresh
+    ---
+    [ ] Album Art Preferences...
 - the panel goes
   2 panels left
 - the panel goes
@@ -961,6 +963,8 @@
     [ ] Fetch Missing... (off)
     ---
     [ ] Refresh
+    ---
+    [ ] Album Art Preferences...
 - plays A
   search: cancelled
   footer: hidden
@@ -994,11 +998,10 @@
         [ ] 30 Seconds
     ---
     [ ] Fetch Missing... (Offline) (off)
-    [ ] Reset Artwork Save Options
     ---
     [ ] Refresh
-- menu: Reset Artwork Save Options
-  save: asks again
+    ---
+    [ ] Album Art Preferences...
 - menu: Disc
   hero: slideshow starts again
   hero: pages [Front Cover, Back Cover, Disc] at 2
@@ -1036,6 +1039,8 @@
     [ ] Fetch Missing...
     ---
     [ ] Refresh
+    ---
+    [ ] Album Art Preferences...
 - menu: Slideshow
   hero: slideshow on
   hero: every 30.0 s
@@ -1076,6 +1081,8 @@
     [ ] Fetch Missing...
     ---
     [ ] Refresh
+    ---
+    [ ] Album Art Preferences...
 - menu: Fetch Missing...
   search: A artist, A album
 - the panel goes
@@ -1137,11 +1144,10 @@
 - a click on the second
   lightbox: 12 results, from r1, for A
   lightbox: as a window
-- cancelled by the user: what was asked for ends, and fails
+- cancelled by the user: what was asked for ends, and shows nothing
   search: cancelled
   footer: hidden
 - a thumbnail comes
-  footer: thumbnails 80 of r0 81 of r1 placeholder of r2
   7 cancelled
 - found nothing more
 - another track

@@ -15,7 +15,6 @@
 #include "tidal/fb2k/TidalSaver.h"
 #include "../Core/TidalConvert.h"
 #include "../Core/TidalNamespace.h"
-#include "DecomposedNames.h"
 #include "LookupCacheArchive.h"
 #include "SharedDashCache.h"
 #include "SyncMapArchive.h"
@@ -108,8 +107,8 @@ TidalPlatform tidalPlatform() {
             .syncMapFile = ::tidal::syncMapFile(),
             .lookupCacheFile = ::tidal::lookupCacheFile(),
             .downloadHttp = downloadHttp(),
-            .files = decomposing(jl::makeFiles()),
-            .processes = decomposing(jl::makeProcesses()),
+            .files = jl::decomposing(jl::makeFiles()),
+            .processes = jl::decomposing(jl::makeProcesses()),
             .temporaryFolder = jl::str(NSTemporaryDirectory()),
             .comesBefore = ::tidal::comesBefore,
             .hasSession = [] { return static_cast<bool>([JLTidalAuthService shared].hasSession); },
