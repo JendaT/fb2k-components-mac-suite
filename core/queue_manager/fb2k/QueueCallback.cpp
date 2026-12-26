@@ -85,6 +85,7 @@ public:
         saveQueue();
 
         stop_after_queue::shutdown();
+        queue_ops::releaseScripts();
     }
 };
 
