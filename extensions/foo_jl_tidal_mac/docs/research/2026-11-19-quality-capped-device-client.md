@@ -9,7 +9,7 @@
   - `/v1/tracks/<id>/playbackinfopostpaywall` (what the component uses) and `/v1/tracks/<id>/playbackinfo` answer the same.
   - TIDAL returns no error. The answer is quietly downgraded, so the resolver's fallback cascade never runs.
 - **The account isn't the cap.** `GET /v1/users/<id>/subscription` gives `type=PREMIUM`, `status=ACTIVE`, `highestSoundQuality=HI_RES`.
-- **The client is.** `GET /v1/sessions` names the client `Android Automotive HiRes`; that is the device-code client id in `TidalConstants.h`, with `authorizedForOffline=0`.
+- **The client is.** `GET /v1/sessions` names the client `Android Automotive HiRes`; that is the device-code client id in `core/tidal/TidalConstants.h`, with `authorizedForOffline=0`.
 - **Community reports agree.** TIDAL now caps device-code sign-ins below lossless. Lossless and hi-res come through the browser-based PKCE sign-in (python-tidal `login_pkce`, the Android app's client), and a refresh must use the same client.
   - https://dnim.dev/blog/tidal-24bit-pkce
   - https://github.com/fezzik-the-giant/riptide/issues/94
@@ -28,5 +28,5 @@
 
 ## Status
 
-- **Option 1 built 2026-11-19** (browser sign-in, `src/Core/PKCEAuth`, `TidalAuthService`). The session's client kind is stored with the refresh token and picks the refresh client. Whether TIDAL then serves LOSSLESS and HI_RES_LOSSLESS needs the live check after a real sign-in.
+- **Option 1 built 2026-11-19** (browser sign-in, `core/tidal/PKCEAuth`, `core/tidal/AuthFlow`, `TidalAuthService`). The session's client kind is stored with the refresh token and picks the refresh client. Whether TIDAL then serves LOSSLESS and HI_RES_LOSSLESS needs the live check after a real sign-in.
 - **Option 2 built 2026-11-19** (`TidalLibrarySaver`). After an `.m4a` is final, `metadb_io_v2::update_info_async` with a `file_info_filter` sets `TIDAL_TRACK_ID` and `ISRC`; the worker waits for it (30 s cap) before the row swap. Not yet checked in the app.

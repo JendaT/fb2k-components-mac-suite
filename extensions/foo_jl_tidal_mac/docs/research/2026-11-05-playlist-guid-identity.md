@@ -47,7 +47,7 @@
 - `pfc::guid_null`;
 - a GUID that never existed.
 
-`pfc_infinite` is `(~0)`, an `int`. Converted to `size_t` it equals `SIZE_MAX`, so either comparison works. The robust check is `index < get_playlist_count()`, which all TIDAL call sites already use.
+`pfc_infinite` is `(~0)`, an `int`. Converted to `size_t` it equals `SIZE_MAX`, so either comparison works. The robust check is `index < get_playlist_count()`, which `PlaylistIdentity::find` uses.
 
 ## Recycler behaviour
 
@@ -77,19 +77,15 @@ So a property is a better carrier for "which logical playlist is this" than the 
 
 ## Consequences for TIDAL code
 
-- **Not-found handling: correct, no change needed.**
-  - `TidalPlaylistSync.mm` `resolvePlaylistIndex` (around line 695) documents SIZE_MAX, as observed.
-  - Its caller (`TidalSyncImportNotify::on_completion`) and `TidalPlayNotify::resolveIndex` in `TidalBrowserController.mm` both check `idx < get_playlist_count()`, which does not depend on the exact value.
-- **Sync identity (recommendation, not done):** sync maps TIDAL playlist UUIDs to foobar2000 playlist names (`uuidToNameMap` / `nameToUUIDMap`, persisted in `foo_tidal.sync_map`). So renaming a synced playlist in foobar2000 breaks the link.
-  - Keying by persisted GUID would survive rename and reorder.
-  - Storing the TIDAL UUID as a playlist property as well would re-link a playlist restored from the recycler.
-  - A GUID mismatch identifies a duplicate made with side info.
-  - This changes the sync data format and needs a migration from the name map, so it is logged in the component backlog rather than done here.
+- **Not-found handling: correct.**
+  - `PlaylistIdentity::find` (`core/tidal/fb2k/TidalPlaylistIdentity.h`) serves the sync's imports and the browser. It checks `found < get_playlist_count()`, which does not depend on the exact value.
+  - The swap of saved files (`core/tidal/fb2k/TidalSavedFiles.cpp`) compares with SIZE_MAX, as observed.
+- **Sync identity: done since.** The sync map identifies a local playlist by its GUID and keeps the names for older builds and for hosts without playlist GUIDs (`core/tidal/SyncMap.h`). A playlist restored from the recycler has a new GUID; storing the TIDAL UUID as a playlist property would re-link it.
 
 ## The probe
 
 - **Removed after these runs.** It was 1,400 lines, and the 0.4.0 release is next. JL Shell's startup census keeps re-checking Q1-Q3 on every start.
-- **To re-run it on a later host:** restore the probe files from commit `2db7004` (`TidalGuidProbe.h/.mm`, the `kGuidProbe` constant, the `on_init` call, and its `hidden-options.md` section), build, and arm `tidal.TI_guid_probe = 1`.
+- **To re-run it on a later host:** take the probe from commit `2db7004` (`TidalGuidProbe.h/.mm`, the `kGuidProbe` constant, the `on_init` call, and its `hidden-options.md` section) with the constant in `core/tidal/TidalConstants.h` and the call in `core/tidal/fb2k/TidalHost.cpp` now, build, and arm `tidal.TI_guid_probe = 1`.
 - **Leftovers:**
   - the key `tidal.TI_guid_probe = 3` in `config.sqlite` (harmless: nothing reads it);
   - one `JL GUID probe` node in Playlist Organizer's tree (`foo_plorg.yaml`), which adds a node for every new playlist name and does not remove nodes when playlists are deleted. Renaming did not add a second node.
