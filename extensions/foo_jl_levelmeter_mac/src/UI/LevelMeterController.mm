@@ -182,6 +182,7 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 
 - (void)handleNewTrack:(NSNotification *)note {
     using namespace levelmeter_config;
+    _engine->breakFullScaleRun();
     if (getConfigBool(kKeyResetOnTrack, kDefaultResetOnTrack)) _engine->resetLoudness();
     // Maxima, hold markers and clip lights start fresh for the new track.
     if (getConfigBool(kKeyResetPeaksOnTrack, kDefaultResetPeaksOnTrack)) _engine->resetPeaks();
@@ -256,9 +257,11 @@ FB2K_SERVICE_FACTORY(levelmeter_play_callback);
 
         double sampleRate = 0;
         int channels = 2;
-        const bool live = _source->pull(_lr, sampleRate, channels);
+        bool joined = false;
+        const bool live = _source->pull(_lr, sampleRate, channels, joined);
         const size_t frames = live ? _lr.size() / 2 : 0;
         if (frames > 0) {
+            if (!joined) _engine->breakFullScaleRun();
             _engine->process(_lr.data(), frames, sampleRate, channels);
         } else if (_engine->settled(_restDb)) {
             // Everything has fallen back: nothing left to measure, and

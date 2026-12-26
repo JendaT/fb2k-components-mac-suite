@@ -17,8 +17,9 @@ namespace {
     const double kBacklog = 1.0;
 }
 
-bool MeterSource::pull(std::vector<float>& lr, double& sampleRate, int& channelsOut) {
+bool MeterSource::pull(std::vector<float>& lr, double& sampleRate, int& channelsOut, bool& joined) {
     lr.clear();
+    joined = false;
 
     try {
         if (_stream.is_empty()) {
@@ -37,6 +38,7 @@ bool MeterSource::pull(std::vector<float>& lr, double& sampleRate, int& channels
         double now = 0;
         if (!_stream->get_absolute_time(now)) {
             _lastTime = -1.0;
+            _joined = false;
             return false;
         }
 
@@ -44,6 +46,7 @@ bool MeterSource::pull(std::vector<float>& lr, double& sampleRate, int& channels
         if (from < 0 || now < from) from = now - kFirstWindow;
         if (now - from > kMaxWindow) from = now - kMaxWindow;
         if (from < 0) from = 0;
+        const bool continues = _joined && from == _lastTime;
         // Paused, or the clock has not moved since the last frame: keep the
         // previous end time so no samples are skipped.
         if (now - from < 1e-4) return false;
@@ -52,9 +55,12 @@ bool MeterSource::pull(std::vector<float>& lr, double& sampleRate, int& channels
         bool ok = _stream->get_chunk_absolute(chunk, from, now - from);
         // No backlog behind the playback position (just started, just
         // seeked): take the same length ahead of it instead, which is
-        // already buffered for output.
-        if (!ok) ok = _stream->get_chunk_absolute(chunk, now, now - from);
+        // already buffered for output. The next pull starts at `now`
+        // again, so it does not join on.
+        bool ahead = false;
+        if (!ok) ok = ahead = _stream->get_chunk_absolute(chunk, now, now - from);
         _lastTime = now;
+        _joined = false;
         if (!ok) return false;
 
         const unsigned channels = chunk.get_channel_count();
@@ -75,9 +81,13 @@ bool MeterSource::pull(std::vector<float>& lr, double& sampleRate, int& channels
         }
         channelsOut = channels == 1 ? 1 : 2;
         sampleRate = chunk.get_sample_rate();
-        return sampleRate > 0;
+        if (sampleRate <= 0) return false;
+        joined = continues && !ahead;
+        _joined = !ahead;
+        return true;
     } catch (...) {
         lr.clear();
+        joined = _joined = false;
         return false;
     }
 }
@@ -88,4 +98,5 @@ void MeterSource::suspend() {
     } catch (...) {
     }
     _lastTime = -1.0;
+    _joined = false;
 }

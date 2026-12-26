@@ -143,6 +143,99 @@ void testClipAndTruePeak() {
     CHECK(t.snapshot().truePeakMaxDb > 2.0f, "true peak max");
 }
 
+// Quiet audio (0.25) with `run` samples at `level` from frame `at`, left channel only.
+std::vector<float> withRun(size_t frames, size_t at, int run, float level = 1.0f) {
+    std::vector<float> lr(frames * 2, 0.25f);
+    for (int i = 0; i < run && at + i < frames; ++i) lr[2 * (at + i)] = level;
+    return lr;
+}
+
+bool clipAfter(MeterEngine &e, const std::vector<float> &lr) {
+    e.process(lr.data(), lr.size() / 2, kSR, 2);
+    e.advance(kFrame);
+    return e.snapshot().ch[0].clip;
+}
+
+void testClipAfterSamples() {
+    EngineSettings s;
+    s.truePeak = false;
+
+    g_context = "clip after 1 sample";
+    {
+        MeterEngine e;
+        e.configure(s);
+        CHECK(clipAfter(e, withRun(800, 100, 1)), "one full-scale sample lights it");
+        CHECK(!e.snapshot().ch[1].clip, "only on that channel");
+    }
+
+    g_context = "clip after 3 samples";
+    s.overSamples = 3;
+    {
+        MeterEngine e;
+        e.configure(s);
+        CHECK(!clipAfter(e, withRun(800, 100, 2)), "two in a row do not");
+        CHECK(clipAfter(e, withRun(800, 100, 3)), "three in a row do");
+        CHECK(!e.snapshot().ch[1].clip, "only on that channel");
+    }
+    {
+        MeterEngine e;
+        e.configure(s);
+        std::vector<float> lr = withRun(800, 100, 2);
+        lr[2 * 102] = 0.9f;
+        lr[2 * 103] = lr[2 * 104] = -1.0f;
+        CHECK(!clipAfter(e, lr), "a run broken by a lower sample does not");
+    }
+    {
+        MeterEngine e;
+        e.configure(s);
+        // Two at the end of one block, one at the start of the next.
+        CHECK(!clipAfter(e, withRun(800, 798, 2)), "first part of a split run");
+        CHECK(clipAfter(e, withRun(800, 0, 1)), "a run split across blocks lights it");
+    }
+    {
+        MeterEngine e;
+        e.configure(s);
+        CHECK(!clipAfter(e, withRun(800, 798, 2)), "run before the gap");
+        e.idle(kFrame);
+        e.advance(kFrame);
+        CHECK(!clipAfter(e, withRun(800, 0, 1)), "idle() starts the run over");
+        CHECK(!clipAfter(e, withRun(800, 798, 2)), "run before the break");
+        e.breakFullScaleRun();
+        CHECK(!clipAfter(e, withRun(800, 0, 1)), "a break starts the run over");
+    }
+    {
+        MeterEngine e;
+        e.configure(s);
+        CHECK(clipAfter(e, withRun(800, 100, 3, 32767.0f / 32768.0f)), "16-bit full scale counts");
+        e.resetPeaks();
+        CHECK(!e.snapshot().ch[0].clip, "click clears the light");
+        CHECK(!clipAfter(e, withRun(800, 100, 3, 0.9999f)), "just under 16-bit full scale does not");
+    }
+    {
+        // Samples, not true peaks: inter-sample overs alone do not light it.
+        MeterEngine e;
+        EngineSettings ts = s;
+        ts.truePeak = true;
+        e.configure(ts);
+        const size_t n = 800;
+        std::vector<float> buf(n * 2);
+        for (size_t i = 0; i < n; ++i) {
+            buf[2 * i] = buf[2 * i + 1] = (float)(1.4 * std::sin(2.0 * kPi * (double)i / 4.0 + kPi / 4.0));
+        }
+        CHECK(!clipAfter(e, buf), "true peak over without full-scale samples does not");
+        CHECK(e.snapshot().ch[0].maxDb > 2.0f, "the bars still read the true peak");
+    }
+
+    g_context = "clip after 10 samples";
+    s.overSamples = 10;
+    {
+        MeterEngine e;
+        e.configure(s);
+        CHECK(!clipAfter(e, withRun(800, 100, 9)), "nine in a row do not");
+        CHECK(clipAfter(e, withRun(800, 100, 10)), "ten in a row do");
+    }
+}
+
 void testNeedle() {
     g_context = "needle reference";
     MeterEngine e;
@@ -317,6 +410,7 @@ int main() {
     testLevels();
     testFallAndHold();
     testClipAndTruePeak();
+    testClipAfterSamples();
     testNeedle();
     testLoudnessAndStereo();
     testSampleRateChange();

@@ -62,6 +62,10 @@ constexpr int kMaxPeakFallTenths     = 600;
 constexpr int kDefaultPeakHoldMs     = 1500;
 constexpr int kMaxPeakHoldMs         = 5000;
 constexpr bool kDefaultHoldForever   = false;
+// Clip light after this many full-scale samples in a row. 3 is a real clip;
+// mastered music often touches full scale for one sample at a time.
+constexpr int kDefaultOverSamples    = 3;
+static const int kOverSampleChoices[] = { 1, 2, 3, 4, 5, 8, 10 };
 constexpr int kDefaultTargetLufs     = -14;
 static const int kTargetChoices[]    = { -9, -11, -14, -16, -18, -23, -24 };
 constexpr bool kDefaultResetOnTrack  = true;
@@ -102,6 +106,7 @@ static const char* const kKeyRmsSinePeak    = "rms_sine_reads_peak";
 static const char* const kKeyPeakFallTenths = "peak_fall_tenths";
 static const char* const kKeyPeakHoldMs     = "peak_hold_ms";
 static const char* const kKeyHoldForever    = "peak_hold_forever";
+static const char* const kKeyOverSamples    = "over_samples";
 static const char* const kKeyTargetLufs     = "target_lufs";
 static const char* const kKeyResetOnTrack   = "reset_loudness_on_track";
 static const char* const kKeyResetPeaksOnTrack = "reset_peaks_on_track";
@@ -189,6 +194,13 @@ inline int getTextSize() {
     return kDefaultTextSize;
 }
 
+// One of kOverSampleChoices; anything else stored reads as the default.
+inline int getOverSamples() {
+    const int64_t v = getConfigInt(kKeyOverSamples, kDefaultOverSamples);
+    for (int n : kOverSampleChoices) if (n == v) return n;
+    return kDefaultOverSamples;
+}
+
 inline int getColorMode() {
     return getConfigIntClamped(kKeyColorMode, kDefaultColorMode, ColorModeSystem, ColorModeDark);
 }
@@ -212,6 +224,7 @@ inline EngineSettings loadEngineSettings() {
     s.peakHoldSeconds = getConfigIntClamped(kKeyPeakHoldMs, kDefaultPeakHoldMs, 0, kMaxPeakHoldMs) / 1000.0;
     s.peakHoldForever = getConfigBool(kKeyHoldForever, kDefaultHoldForever);
     s.truePeak = getConfigBool(kKeyTruePeak, kDefaultTruePeak);
+    s.overSamples = getOverSamples();
     s.needle = (NeedleBallistics)getConfigIntClamped(kKeyNeedle, kDefaultNeedle, 0, kNeedleBallisticsCount - 1);
     s.referenceDbfs = getConfigIntClamped(kKeyReferenceDb, kDefaultReferenceDb, kMinReferenceDb, kMaxReferenceDb);
     return s;
