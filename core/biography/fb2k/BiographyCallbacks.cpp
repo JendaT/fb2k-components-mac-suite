@@ -59,7 +59,10 @@ public:
         console::info("[Biography] Artist Biography component initialized");
     }
     void on_quit() override {
-        fb2kx::guarded("[Biography] Exception in on_quit", [&] { callbacks_.reset(); });
+        fb2kx::guarded("[Biography] Exception in on_quit", [&] {
+            callbacks_.reset();
+            artistWatch().quit();
+        });
     }
 private:
     std::unique_ptr<Callbacks> callbacks_;

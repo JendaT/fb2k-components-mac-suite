@@ -1002,6 +1002,45 @@ void lifetime() {
     turn();
 }
 
+// foobar2000's objects go before exit(), the panels may stay.
+void quit() {
+    fresh("the quit");
+    TEST_CASE("the quit");
+    const auto one = newTrack(kOne, 60.0, "128");
+    @autoreleasepool {
+        Panel p;
+        events().newTrack(one);
+        turn();
+        CHECK(g_grids.listeners.size() == 1, "listens for grids");
+        const auto held = one->service_add_ref();
+        one->service_release();
+        events().quit();
+        CHECK(g_grids.listeners.empty(), "no longer");
+        const auto left = one->service_add_ref();
+        one->service_release();
+        CHECK(left < held, "nor holds the track");
+        settingsChanged();
+        turn();
+        events().newTrack(one);
+        turn();
+        const auto later = one->service_add_ref();
+        one->service_release();
+        CHECK(later == left, "nor one that starts later");
+    }
+}
+
+// A panel may be let go of only while exit() runs. Registered before the list's first use, so it runs after what exit()
+// destroys of it; a destroyed mutex throws.
+void letGoAtExit() {
+    try {
+        events().remove(nullptr);
+    } catch (const std::exception &e) {
+        printf("FAIL the seekbars' list is gone at exit: %s\n", e.what());
+        fflush(stdout);
+        _Exit(1);
+    }
+}
+
 #include "DesignScenario.h"
 
 void swap(Class type, SEL a, SEL b) {
@@ -1011,6 +1050,7 @@ void swap(Class type, SEL a, SEL b) {
 }  // namespace
 
 int main() {
+    atexit(letGoAtExit);
     @autoreleasepool {
         [NSApplication sharedApplication];
         swap(object_getClass(NSTimer.class), @selector(scheduledTimerWithTimeInterval:repeats:block:), @selector(jlt_scheduledTimerWithTimeInterval:repeats:block:));
@@ -1033,6 +1073,7 @@ int main() {
         requests();
         lifetime();
         referencelines::compare("controller.txt", g_log);
+        quit();
         g_log.clear();
         fakedesigns::note = [](const std::string &line) { g_log += line + "\n"; };
         designs();

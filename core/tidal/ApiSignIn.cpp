@@ -14,7 +14,8 @@
 #include "tidal/JsonValues.h"
 #include "tidal/TextRules.h"
 #include "tidal/TidalLog.h"
-#include <set>
+#include <algorithm>
+#include <iterator>
 
 JL_COMPONENT_BEGIN(tidal)
 namespace {
@@ -178,9 +179,10 @@ void ApiClient::postRefresh(std::shared_ptr<const Session> current, ClientKind k
             }
             // The five codes TIDAL's Auth.md names as logout triggers. Anything
             // else -- including every 5xx and 429 -- stays recoverable.
-            static const std::set<std::string_view> kTerminal = {"invalid_grant", "unauthorized_client", "invalid_request",
-                                                                 "access_denied", "invalid_client"};
-            const bool isTerminal = isRefusal && kTerminal.contains(error);
+            // An answer may come while exit() runs, so this needs no destructor.
+            static constexpr std::string_view kTerminal[] = {"invalid_grant", "unauthorized_client", "invalid_request",
+                                                             "access_denied", "invalid_client"};
+            const bool isTerminal = isRefusal && std::ranges::find(kTerminal, error) != std::end(kTerminal);
             return done(nullptr, Failure{isTerminal ? ErrorCode::InvalidGrant : ErrorCode::TokenRefreshFailed, detail});
         }
         if (!json) return done(nullptr, invalidJson());

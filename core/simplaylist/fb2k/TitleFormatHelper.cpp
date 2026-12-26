@@ -7,7 +7,7 @@
 
 JL_COMPONENT_BEGIN(simplaylist)
 
-std::unordered_map<std::string, titleformat_object::ptr> TitleFormatHelper::s_cache;
-std::mutex TitleFormatHelper::s_cacheMutex;
+std::unordered_map<std::string, titleformat_object::ptr> &TitleFormatHelper::s_cache = *new std::unordered_map<std::string, titleformat_object::ptr>;
+std::mutex &TitleFormatHelper::s_cacheMutex = *new std::mutex;
 
 JL_COMPONENT_END

@@ -88,15 +88,16 @@ public:
         return format(track, script);
     }
 
-    // Clear the cache (call on shutdown or major config changes)
+    // Clear the cache (the quit calls it: exit() comes after foobar2000 has shut down)
     static void clearCache() {
         std::lock_guard<std::mutex> lock(s_cacheMutex);
         s_cache.clear();
     }
 
 private:
-    static std::unordered_map<std::string, titleformat_object::ptr> s_cache;
-    static std::mutex s_cacheMutex;
+    // Never destroyed
+    static std::unordered_map<std::string, titleformat_object::ptr> &s_cache;
+    static std::mutex &s_cacheMutex;
 };
 
 JL_COMPONENT_END

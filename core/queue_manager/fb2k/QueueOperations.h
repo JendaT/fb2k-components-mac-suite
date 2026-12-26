@@ -20,6 +20,9 @@ namespace queue_ops {
 // Avoids recompiling the same format on every call.
 titleformat_object::ptr getCompiledScript(const char* formatString);
 
+// Lets go of the cached scripts and keeps none from here on; call from initquit::on_quit
+void releaseScripts();
+
 // Get number of items in queue
 size_t getCount();
 

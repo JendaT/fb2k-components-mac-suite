@@ -28,6 +28,7 @@
 #include "Services.h"
 #include "fb2k/SdkServices.h"
 #include "simplaylist/PlaylistChangeFlush.h"
+#include "simplaylist/fb2k/TitleFormatHelper.h"
 #import "TestHarness.h"
 
 #include <chrono>
@@ -552,6 +553,8 @@ void testQuit(SimPlaylistController *one) {
                                                  [sorting](std::optional<std::vector<size_t>>) { note("sorted"); });
     sorting.reset();
     CHECK((bool)sort && taken().empty(), "a sort is out");
+    const std::weak_ptr<titleformat_object> script = TitleFormatHelper::compileWithCache("%tracknumber%");
+    CHECK(!script.expired(), "a compiled pattern is kept");
     g_quitting = true;
     g_saveFails = true;
     const auto start = std::chrono::steady_clock::now();
@@ -565,7 +568,7 @@ void testQuit(SimPlaylistController *one) {
     place.reset();
     CHECK(fake_host::callbacks<Single>.empty() && fake_host::callbacks<Every>.empty() &&
               fake_host::callbacks<metadb_io_callback_dynamic>.empty(), "no callback is left");
-    CHECK(!manager().changesPending() && fake_host::tracksAlive == alive, "nothing is kept");
+    CHECK(!manager().changesPending() && fake_host::tracksAlive == alive && script.expired(), "nothing is kept");
     CHECK(!manager().isWatched(refAt(1)), "nothing is watched");
     manager().setWatched(one, refAt(1));
     CHECK(!manager().isWatched(refAt(1)) && fake_host::callbacks<Every>.empty(), "nor from here on");
@@ -587,6 +590,20 @@ void testQuit(SimPlaylistController *one) {
 }
 
 }  // namespace
+
+// A panel may be let go of only while exit() runs. Registered before the program's own statics are made, so it runs after
+// what exit() destroys of them; a destroyed mutex throws.
+__attribute__((constructor)) static void registerLast() {
+    atexit([] {
+        try {
+            SimPlaylistCallbackManager_unregisterController(nil);
+        } catch (const std::exception &e) {
+            printf("FAIL the panels' list is gone at exit: %s\n", e.what());
+            fflush(stdout);
+            _Exit(1);
+        }
+    });
+}
 
 int main() {
     @autoreleasepool {

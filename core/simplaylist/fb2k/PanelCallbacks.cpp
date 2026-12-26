@@ -7,6 +7,7 @@
 
 #include "SDKGuard.h"
 #include "SdkPlaylists.h"
+#include "TitleFormatHelper.h"
 
 #include <utility>
 
@@ -294,6 +295,7 @@ void PanelCallbacks::quit() {
     m_tags.reset();
     // Nothing more is noted. The handles go now, on main, not at exit.
     m_events.drop();
+    TitleFormatHelper::clearCache();
 
     // Last. No worker waits for main: their hops are all posted, and a hop holds no place in the gate. If a host call does
     // wait for main inside, this costs the timeout and no more. A worker still in after that leaks what its GateHeld holds

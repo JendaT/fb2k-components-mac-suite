@@ -140,6 +140,7 @@ inline t_size bsearch_by_pointer(metadb_handle_list_cref list, const metadb_hand
 class metadb_handle_list : public pfc::list_t<metadb_handle_ptr> {
 public:
     using list_t::list_t;
+    void remove_all() { _items.clear(); }
     void sort_by_pointer() { std::sort(_items.begin(), _items.end()); }
     t_size bsearch_by_pointer(const metadb_handle_ptr &track) const { return metadb_handle_list_helper::bsearch_by_pointer(*this, track); }
 };

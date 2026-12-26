@@ -127,4 +127,10 @@ bool hasSyncLock(t_size playlistIndex) {
     return findInstalledLock(playlistIndex) != g_installedLocks.end();
 }
 
+void forgetSyncLocks() {
+    std::map<const playlist_lock*, InstalledLock> locks;  // released once the mutex is free
+    std::lock_guard<std::mutex> guard(g_locksMutex);
+    locks.swap(g_installedLocks);
+}
+
 JL_COMPONENT_END

@@ -27,7 +27,7 @@ void setOnlyOnce(bool onlyOnce);
 // Called for every playback queue change (from playback_queue_callback)
 void onQueueChanged(playback_queue_callback::t_change_origin origin);
 
-// Release held track handles; call from initquit::on_quit
+// Release held track handles; queue changes count no more. Call from initquit::on_quit
 void shutdown();
 
 } // namespace stop_after_queue

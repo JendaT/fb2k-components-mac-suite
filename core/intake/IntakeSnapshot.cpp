@@ -105,7 +105,8 @@ std::shared_ptr<const IntakeSnapshot> IntakeSnapshot::build(std::vector<IntakeRe
 }
 
 std::shared_ptr<const IntakeSnapshot> IntakeSnapshot::empty() {
-    static const std::shared_ptr<const IntakeSnapshot> none = std::make_shared<IntakeSnapshot>(Token{});
+    // Never destroyed: the loader's lane may ask for it while exit() runs.
+    static const auto &none = *new std::shared_ptr<const IntakeSnapshot>(std::make_shared<IntakeSnapshot>(Token{}));
     return none;
 }
 

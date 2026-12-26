@@ -27,7 +27,8 @@
 #import <mutex>
 
 // Global controller storage - NSHashTable with weak memory properly supports ARC zeroing
-static std::mutex g_controllersMutex;
+// The mutex is never destroyed: a panel let go of while exit() runs still takes itself off the list.
+static std::mutex &g_controllersMutex = *new std::mutex;
 static NSHashTable<SimPlaylistController *> *g_controllers;
 
 // Snapshot the registry so handlers run OUTSIDE the (non-recursive) mutex:

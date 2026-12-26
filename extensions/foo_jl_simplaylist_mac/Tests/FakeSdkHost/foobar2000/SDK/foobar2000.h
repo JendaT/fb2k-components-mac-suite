@@ -348,7 +348,10 @@ struct titleformat_text_filter {};
 struct titleformat_object {
     using ptr = FakeServicePtr<titleformat_object>;
     std::string pattern;
-    explicit titleformat_object(std::string text) : pattern(std::move(text)) {}
+    inline static std::atomic<int> alive{0};
+    explicit titleformat_object(std::string text) : pattern(std::move(text)) { alive++; }
+    titleformat_object(const titleformat_object &) = delete;
+    ~titleformat_object() { alive--; }
 };
 // A pattern with "$bad(" in it doesn't compile.
 struct titleformat_compiler {

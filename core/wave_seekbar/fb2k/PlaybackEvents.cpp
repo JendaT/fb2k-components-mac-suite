@@ -21,7 +21,8 @@ double extractBpmFromInfo(const file_info& info) {
 }
 
 PlaybackEvents& PlaybackEvents::instance() {
-    static PlaybackEvents events;
+    // Never destroyed: a seekbar let go of while exit() runs still takes itself off the list
+    static PlaybackEvents& events = *new PlaybackEvents;
     return events;
 }
 

@@ -110,7 +110,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR"/src/Integration/{LookupCacheArchive,SharedDashCache,SyncMapArchive}.mm \
     "$PROJECT_DIR/src/Integration/TidalSourceProvider.mm" \
     "$PROJECT_DIR/src/Services/TidalSharedServices.mm" \
-    "$CORE_DIR"/fb2k/{TidalAlbumArtExtractor,TidalConfig,TidalDashFlacFile,TidalHost,TidalInputDecoder}.cpp \
+    "$CORE_DIR"/fb2k/{TidalAlbumArtExtractor,TidalConfig,TidalDashFlacFile,TidalHost,TidalInputDecoder,TidalPlaylistLock}.cpp \
     "$CORE_DIR"/fb2k/{TidalMemoryFile,TidalPrefetch,TidalSources,TidalTrackInfo}.cpp \
     "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     -Xlinker "$TEST_BUILD_DIR/MacFiles.o" -Xlinker "$TEST_BUILD_DIR/MacDecomposed.o" -Xlinker "$TEST_BUILD_DIR/MacProcesses.o" \
@@ -131,7 +131,7 @@ echo "==> Compiling unit tests (Saver)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/SaverTests.mm" \
     "$PROJECT_DIR/src/Integration/TidalMenuActions.mm" \
-    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalSavedFiles,TidalSaveMenu,TidalSaver}.cpp \
+    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalPlaylistLock,TidalSavedFiles,TidalSaveMenu,TidalSaver}.cpp \
     -Xlinker "$TEST_BUILD_DIR/MacFiles.o" -Xlinker "$TEST_BUILD_DIR/MacDecomposed.o" -Xlinker "$TEST_BUILD_DIR/MacProcesses.o" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/saver_tests"
@@ -147,7 +147,7 @@ echo "==> Compiling unit tests (Lookup)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/LookupTests.mm" \
     "$PROJECT_DIR/src/Integration/LookupCacheArchive.mm" \
-    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalLookupService}.cpp \
+    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalLookupService,TidalPlaylistLock}.cpp \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/lookup_tests"
 
@@ -157,7 +157,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/PrefsTests.mm" \
     "$PROJECT_DIR/src/UI/TidalPreferencesController.mm" \
     "$PROJECT_DIR/src/Services/TidalAuthService.mm" \
-    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalPreferences,TidalTrackInfo}.cpp \
+    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalPlaylistLock,TidalPreferences,TidalTrackInfo}.cpp \
     "${API_CLIENT_SOURCES[@]}" -Xlinker "$TEST_BUILD_DIR/MacExecutor.o" -Xlinker "$TEST_BUILD_DIR/MacSecrets.o" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/prefs_tests"

@@ -169,6 +169,7 @@ The only change outside my files is still `core/CMakeLists.txt` (`152db8ed`, 7 l
 - On Windows the waiting thread doesn't lend its priority, so waiting on a `Background` lane from main can be slow.
 - Every new `LaneHost` must keep timer order. In `ManualExecutor`, `runAndWait` gives the lane its turn first, with `onMain() == false` for the earlier tasks.
 - SimPlaylist's `BackgroundLayoutBuilder` can pass its `duration<double>` unchanged.
+- **A menu or modal window opened inside a `postMain` task or a main timer** holds back every later `postMain` task and main timer on the Mac until it closes, because the main queue starts nothing while one of its own tasks runs. Only `WhileTracking::Wait` timers belong to the run loop: they hold back nothing when they open one, and run inside it whenever the default mode does. Windows has no such limit. To keep posted work running, open the window from the user's event or from a `Wait` timer. `MacExecutorTests` shows it.
 
 My build folders are deleted and no jobs are running. The reviewer's probes are still in `/private/tmp/claude-501/s/009339711823/scratchpad/wave0b/exec/review/`.
 

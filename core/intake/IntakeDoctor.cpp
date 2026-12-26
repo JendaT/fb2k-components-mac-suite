@@ -10,6 +10,7 @@
 #include "intake/IntakeJson.h"
 
 #include <algorithm>
+#include <array>
 
 JL_COMPONENT_BEGIN(intake)
 
@@ -49,10 +50,8 @@ const Json *getObject(const Json &object, const char *key, std::string &why) {
     return value;
 }
 
-const std::vector<std::string> &knownTools() {
-    static const std::vector<std::string> tools = {"flac", "metaflac", "7z", "unar"};
-    return tools;
-}
+// Needs no destructor: the report is read on a worker, which exit() doesn't wait for.
+constexpr std::array<std::string_view, 4> kKnownTools = {"flac", "metaflac", "7z", "unar"};
 
 DoctorFinding finding(std::string key, DoctorState state, std::string title, std::string detail) {
     DoctorFinding f;
@@ -157,13 +156,13 @@ bool parseDoctorData(const Json &data, DoctorData &out, std::string &why) {
     const Json *tools = getObject(data, "tools", why);
     if (!tools) return false;
     std::vector<std::string> names;
-    for (const std::string &name : knownTools()) {
-        if (tools->find(name)) names.push_back(name);
+    for (const std::string_view name : kKnownTools) {
+        if (tools->find(name)) names.emplace_back(name);
     }
     std::vector<std::string> others;
     for (const Json::Member &tool : *tools->asObject()) {
         std::string name = untilNul(tool.key);
-        if (std::find(knownTools().begin(), knownTools().end(), name) == knownTools().end()) {
+        if (std::find(kKnownTools.begin(), kKnownTools.end(), name) == kKnownTools.end()) {
             others.push_back(std::move(name));
         }
     }

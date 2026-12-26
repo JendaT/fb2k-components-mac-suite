@@ -5,6 +5,7 @@
 #include "tidal/fb2k/TidalHost.h"
 
 #include "tidal/fb2k/TidalConfig.h"
+#include "tidal/fb2k/TidalPlaylistLock.h"
 
 JL_COMPONENT_BEGIN(tidal)
 
@@ -35,7 +36,10 @@ public:
         component().start();
     }
 
-    void on_quit() override { component().quit(); }
+    void on_quit() override {
+        component().quit();
+        forgetSyncLocks();
+    }
 };
 
 FB2K_SERVICE_FACTORY(TidalInit);

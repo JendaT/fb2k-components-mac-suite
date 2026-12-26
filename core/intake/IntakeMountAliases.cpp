@@ -255,7 +255,8 @@ std::shared_ptr<const MountAliases> MountAliases::build(const std::vector<MountE
 }
 
 std::shared_ptr<const MountAliases> MountAliases::none() {
-    static const std::shared_ptr<const MountAliases> empty = std::make_shared<MountAliases>(Token{});
+    // Never destroyed: the loader's lane may ask for it while exit() runs.
+    static const auto &empty = *new std::shared_ptr<const MountAliases>(std::make_shared<MountAliases>(Token{}));
     return empty;
 }
 

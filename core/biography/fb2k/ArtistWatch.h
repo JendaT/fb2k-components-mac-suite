@@ -20,6 +20,7 @@ public:
     void edited(metadb_handle_list_cref tracks);                   // sorted by pointer
     // foobar2000 reports the same tracks again after a new track or an edit of the playlist: that is no change.
     void selected(metadb_handle_list_cref tracks);
+    void quit();                                                   // lets go of the tracks and takes no more: nothing destroys this, and foobar2000 is about to shut down
 
 private:
     bool look(metadb_handle_list_cref tracks);
@@ -31,7 +32,7 @@ private:
     std::optional<ArtistQuery> stream_;                            // what the stream last said
     metadb_handle_list selection_;                                 // sorted by pointer
     metadb_handle_ptr selected_;                                   // the one of them that counts
-    bool looked_ = false, selectionIsNewer_ = false;
+    bool looked_ = false, selectionIsNewer_ = false, quit_ = false;
 };
 
 ArtistWatch& artistWatch();                                        // the one that foobar2000's callbacks go to. Never destroyed

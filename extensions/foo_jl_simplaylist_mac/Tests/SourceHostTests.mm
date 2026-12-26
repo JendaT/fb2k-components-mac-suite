@@ -1126,13 +1126,21 @@ void testQuit() {
     const auto local = addLocal();
     auto session = open();
     session->setText("abc");
-    local->page(jl_kind_track, {{"T", "/t", track("/t")}}, 1);
+    std::weak_ptr<metadb_handle> row;
+    {
+        const Track held = track("/t");
+        row = held;
+        local->page(jl_kind_track, {{"T", "/t", held}}, 1);
+    }
     const auto item = rowItem(*session, 0, kTracks, 0);
     session->returnPressed(outcome("Return"));
     g_log.clear();
+    const auto holders = local.use_count();
+    CHECK(!row.expired(), "a row's track is held");
     stopSearchForQuit();
     stopSearchForQuit();
     expect({"Local resolve cancelled", "Local search cancelled", "Local stopped"}, "every task is cancelled, once");
+    CHECK(local.use_count() < holders && row.expired(), "neither the source nor a row's track is held");
     local->page(jl_kind_track, {{"U", "/u"}}, 1);
     local->done();
     local->resolved({track("/a")});

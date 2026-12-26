@@ -26,8 +26,9 @@ namespace {
 
 using Engine = LoopEngine<audio_sample>;
 
+// Never destroyed: the playback thread may still use it while exit() runs
 LoopDeck &deck() {
-    static LoopDeck shared;
+    static LoopDeck &shared = *new LoopDeck;
     return shared;
 }
 

@@ -41,6 +41,7 @@ std::optional<ArtistQuery> ArtistWatch::artist(Follow follow) {
 }
 
 void ArtistWatch::playing(metadb_handle_ptr track) {
+    if (quit_) return;
     playing_ = track;
     stream_.reset();
     selectionIsNewer_ = false;
@@ -67,9 +68,18 @@ void ArtistWatch::edited(metadb_handle_list_cref tracks) {
 }
 
 void ArtistWatch::selected(metadb_handle_list_cref tracks) {
-    if (!look(tracks)) return;
+    if (quit_ || !look(tracks)) return;
     selectionIsNewer_ = true;
     tell();
+}
+
+void ArtistWatch::quit() {
+    quit_ = true;
+    playing_.release();
+    stream_.reset();
+    selection_.remove_all();
+    selected_.release();
+    looked_ = true;                                                // the selection isn't asked for again
 }
 
 // Whether they are others than before.

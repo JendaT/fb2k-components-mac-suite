@@ -14,11 +14,23 @@
 JL_COMPONENT_BEGIN(queue_manager)
 namespace queue_ops {
 
+namespace {
+
+// Never destroyed: exit() comes after foobar2000 has shut down. releaseScripts empties it before that.
+std::unordered_map<std::string, titleformat_object::ptr>& compiledScripts() {
+    static auto& cache = *new std::unordered_map<std::string, titleformat_object::ptr>;
+    return cache;
+}
+
+bool g_released = false;
+
+} // namespace
+
 titleformat_object::ptr getCompiledScript(const char* formatString) {
     // Main-thread only (see header) and unbounded — acceptable while callers
     // use a small fixed set of patterns; revisit if patterns become
     // user-configurable.
-    static std::unordered_map<std::string, titleformat_object::ptr> cache;
+    auto& cache = compiledScripts();
 
     std::string key(formatString);
     auto it = cache.find(key);
@@ -28,8 +40,13 @@ titleformat_object::ptr getCompiledScript(const char* formatString) {
 
     titleformat_object::ptr script;
     titleformat_compiler::get()->compile_safe(script, formatString);
-    cache[key] = script;
+    if (!g_released) cache[key] = script;
     return script;
+}
+
+void releaseScripts() {
+    g_released = true;
+    compiledScripts().clear();
 }
 
 size_t getCount() {

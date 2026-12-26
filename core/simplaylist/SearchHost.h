@@ -357,12 +357,13 @@ public:
     std::optional<TrackSource> sourceOfTrack(const std::string &location, uint32_t subsong,
                                              const std::vector<SourceRelations::Relation> &asked);
 
-    // on_quit, right after the shutdown gate closes: every session's tasks cancelled, then Local's.
+    // on_quit, right after the shutdown gate closes: every session's tasks cancelled, then Local's. The
+    // providers' services and the rows' tracks are let go of.
     void stopForQuit();
 
     // The providers as they were listed, in their order, and what has become of them.
     struct Provider {
-        std::shared_ptr<SearchProvider> service;
+        std::shared_ptr<SearchProvider> service;  // null after stopForQuit
         SearchProvider::Facts facts;
         bool broken = false;         // threw once: hidden for the process
         size_t throws = 0;

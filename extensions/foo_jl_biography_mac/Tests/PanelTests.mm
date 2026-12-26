@@ -18,6 +18,7 @@
 #import "../src/Core/BiographyServices.h"
 #import "../src/UI/BiographyPreferences.h"
 #include "biography/BiographySettings.h"
+#include "biography/fb2k/ArtistWatch.h"
 #include "fb2k/SdkServices.h"
 
 extern "C" void JLSuiteAddButton(NSView *, NSButton *) {}
@@ -172,10 +173,6 @@ static void testServices() {
     fake::console.clear();
     fake::services<initquit>()[0]->on_init();
     check(fake::console == std::vector<std::string>{"info [Biography] Artist Biography component initialized"}, @"the line at the start");
-    fake::services<initquit>()[0]->on_quit();
-    check(fake::console.size() == 1, @"none at the end");
-    check(fake::services<ui_selection_callback>().empty() && fake::services<metadb_io_callback_dynamic_impl_base>().empty(), @"and nothing more is heard");
-    fake::services<initquit>()[0]->on_init();
     check(fake::services<ui_selection_callback>().size() == 1 && fake::services<metadb_io_callback_dynamic_impl_base>().size() == 1, @"the selection and the tags");
     check(fake::versions.size() == 3 && fake::versions[0] == "Artist Biography", @"the component's name");
     check(fake::versions[2].starts_with("Artist biography viewer for foobar2000 macOS\n\nLayout element: biography\nPreferences: Display > Biography\n\n"),
@@ -871,6 +868,23 @@ static void testSettings() {
     shows(panel, kNothing, @"stopped");
 }
 
+/// foobar2000's objects are let go of while it can still take them back.
+static void testQuit() {
+    player()->on_playback_new_track(by("Last One"));
+    select({by("Chosen One")});
+    using jl::biography::artistWatch;
+    using jl::biography::Follow;
+    check(artistWatch().artist(Follow::Playing) && artistWatch().artist(Follow::SelectionFirst), @"a track plays, another is selected");
+    fake::console.clear();
+    fake::services<initquit>()[0]->on_quit();
+    check(!artistWatch().artist(Follow::Playing) && !artistWatch().artist(Follow::SelectionFirst), @"neither is kept");
+    check(fake::console.empty(), @"and nothing is said");
+    check(fake::services<ui_selection_callback>().empty() && fake::services<metadb_io_callback_dynamic_impl_base>().empty(), @"nor heard any more");
+    player()->on_playback_new_track(by("Later One"));
+    select({by("Chosen Later")});
+    check(!artistWatch().artist(Follow::Playing) && !artistWatch().artist(Follow::SelectionFirst), @"nor is one that comes later");
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -890,6 +904,7 @@ int main() {
         @autoreleasepool { testClosedPanel(); }
         @autoreleasepool { testPage(); }
         @autoreleasepool { testSettings(); }
+        @autoreleasepool { testQuit(); }
         [NSFileManager.defaultManager removeItemAtPath:g_folder error:nil];
         printf("%s: %d checks, %d failures\n", g_failures == 0 ? "TESTS PASSED" : "TESTS FAILED", g_checks, g_failures);
         return g_failures == 0 ? 0 : 1;

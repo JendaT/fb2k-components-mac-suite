@@ -129,3 +129,19 @@ TEST(waitsForMenusAndDrags) {
     f.executor->advance(Millis(0));
     CHECK_EQ(p.reloads, 1);
 }
+
+TEST(nothingAfterItStops) {
+    Fixture f;
+    Panel p(f.executor, f.changes);
+    f.change(1);
+    p.reload.stop();
+    f.executor->advance(Millis(50));
+    CHECK_EQ(p.reloads, 0);                                        // the one that waited
+    f.change(1);
+    f.executor->advance(Millis(50));
+    CHECK_EQ(p.reloads, 0);
+    bool changed = false;
+    p.reload.rebuild([&] { changed = true; }, f.failed());
+    CHECK(changed);
+    CHECK_EQ(p.reloads, 0);
+}

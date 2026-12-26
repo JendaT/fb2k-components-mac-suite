@@ -39,7 +39,7 @@ static NSColor* textColourOf(const ColumnInfo& column, BOOL selected) {
 @implementation QueueManagerController {
     std::unique_ptr<PanelReload> _reload;
     std::vector<QueueEntry> _entries;                              // as shown
-    jl::ObserverList<>::Token _queueChanged;
+    jl::ObserverList<>::Token _queueChanged, _queueQuit;
 }
 
 #pragma mark - Lifecycle
@@ -135,6 +135,13 @@ static NSColor* textColourOf(const ColumnInfo& column, BOOL selected) {
     _reload = std::make_unique<PanelReload>(jl::makeExecutor(), [weakSelf] { [weakSelf reloadQueueContents]; });
     _queueChanged = queueChanges().add([weakSelf] {
         if (QueueManagerController* controller = weakSelf) controller->_reload->queueChanged();
+    });
+    // The rows on screen stay as they are
+    _queueQuit = queueQuit().add([weakSelf] {
+        if (QueueManagerController* controller = weakSelf) {
+            controller->_reload->stop();
+            controller->_entries.clear();
+        }
     });
 
     // Initial load
