@@ -3856,7 +3856,9 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
    1c. Then, in one turn and still inside the count, the columns (P10-2). The main page and every Try JL Shell case above
    are laid out in a 660 pt window, so at 2 columns. The header pattern field is made first responder (its text is never
    changed, so letting it go saves nothing), its `NSControlTextDidEndEditingNotification` watched. Then SimPlaylist's
-   window goes, at the height it had, to `paneWidthForPageWidth(pageWidth(3) + kColumnHysteresis)` (`3`),
+   window goes, twice as high as the page at 2 columns for 3 and 4 (one tall card can keep the page as high at every count,
+   and the shorter page's place needs a window above it) and as high as the page for 2, to
+   `paneWidthForPageWidth(pageWidth(3) + kColumnHysteresis)` (`3`),
    `paneWidthForPageWidth(pageWidth(4) + kColumnHysteresis)` (`4`), `paneWidthForPageWidth(pageWidth(4)) - 1` (`3down`)
    and `pageWidth(2)` (`2`): with macOS 27's 17 pt legacy scroller 1011, 1329, 1312 and 660 pt. After each, the page's
    layout report (`page=cols_<at>`) and a `prefs_columns` line: the columns shown, whether the page still holds the same

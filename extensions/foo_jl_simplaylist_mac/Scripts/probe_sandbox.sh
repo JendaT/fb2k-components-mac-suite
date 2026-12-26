@@ -599,11 +599,24 @@ cmd_base() {
 
 run_lock() { printf '%s\n' "$RUN/$PROFILE_REL/running"; }
 
+# The pids that hold a profile's lock file. Only the app takes one, so only its processes are asked. By the file name alone
+# lsof looks at every mount and every process, and one that doesn't answer hangs it for good (2026-12-25). With no app
+# process it asks launchd, which holds none.
+lock_holders() {
+    local pids status
+    pids="$(pgrep -x "$APP_PROCESS")"
+    status=$?
+    [ "$status" -le 1 ] || die "can't list the $APP_PROCESS processes"
+    pids="$(printf '%s' "$pids" | tr '\n' ',')"
+    lsof -nP -t -a -p "${pids:-1}" "$1" 2>/dev/null
+}
+
 assert_run_not_held() {
     local holders
     assert_under_root "$RUN"
     [ -e "$(run_lock)" ] || return 0
-    holders="$(lsof -nP -t "$(run_lock)" 2>/dev/null)"
+    holders="$(lock_holders "$(run_lock)")"
+    pgrep -x "$APP_PROCESS" > /dev/null || [ $? -eq 1 ] || die "can't list the $APP_PROCESS processes"
     [ -z "$holders" ] || die "pid $holders holds the run copy's lock"
 }
 
@@ -1823,7 +1836,7 @@ pid_alive() {
 }
 
 daily_lock_holder() {
-    lsof -nP -t "$DAILY/running" 2>/dev/null | head -1
+    lock_holders "$DAILY/running" | head -1
 }
 
 is_app_process() {
@@ -2581,7 +2594,7 @@ cmd_status() {
     say "daily lock holder: $(daily_lock_holder)"
     say "$APP_PROCESS pids: $(pgrep -x "$APP_PROCESS" | tr '\n' ' ')"
     if [ -e "$(run_lock)" ]; then
-        say "run lock holder: $(lsof -nP -t "$(run_lock)" 2>/dev/null | tr '\n' ' ')"
+        say "run lock holder: $(lock_holders "$(run_lock)" | tr '\n' ' ')"
     fi
     say "music mount: $(mount_state)"
     if [ -d "$OUTS" ]; then
