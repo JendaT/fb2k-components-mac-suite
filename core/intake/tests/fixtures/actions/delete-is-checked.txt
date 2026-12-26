@@ -1,0 +1,279 @@
+0 lane: free, a scan may start; build: 
+
+# not even asked
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 ERROR [intake] delete-local: not run: a tag write is running
+0 Debug [intake] menu: Delete local copy…: not run: a tag write is running
+0 lane: a tag write is running (busy); build: a tag write
+0 ERROR [intake] delete-local: not run: intake is not running or has no CLI path
+0 Debug [intake] menu: Delete local copy…: not run: intake is not running or has no CLI path
+0 lane: intake is not running or has no CLI path, a scan may start; build: 
+0 ERROR [intake] delete-local: not run: intake is inert: too old
+0 Debug [intake] menu: Delete local copy…: not run: intake is inert: too old
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy…
+0 Debug [intake] menu: Delete local copy…: not run: the item is disabled
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Delete local copy (1 of 2)…
+0 bar: Counting playlist rows for Artist 1 – Album 1…
+0 read the sidecars of 1
+0 Debug [intake] menu: Delete local copy (1 of 2)…: reading the file lists of 1 root
+0 bar: Counted playlist rows for Artist 1 – Album 1 [check]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 2 path(s): /Income/1/a.flac | /Income/1/b.flac; Swap, then delete not offered (no income row)
+0 lane: free, a scan may start; build: the open question
+0 the button Cancel
+0 Debug [intake] delete-local: cancelled in the confirmation
+0 lane: free, a scan may start; build: 
+
+# albums change while it is open
+0 Debug [intake] menu: 9 item(s) for 3 roots in 3 row(s)
+0 click Delete local copy…
+0 bar: Counting playlist rows for 3 albums…
+0 read the sidecars of 3
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 3 roots
+0 bar: Counted playlist rows for 3 albums [check]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 6 path(s): /Income/1/a.flac | /Income/1/b.flac | /Income/2/a.flac (+3 more); Swap, then delete not offered (no income row)
+0 lane: free, a scan may start; build: the open question
+0 the button Delete
+0 ERROR [intake] delete-local: itk_00000001 left out: no longer listed by intake status
+0 ERROR [intake] delete-local: itk_00000002 left out: now gc_done, not placed
+0 Info [intake] gc: starting for 1 root: itk_00000003
+0 bar: Deleting local copies of Artist 3 – Album 3…
+0 mute /Income/3
+0 Debug [intake] delete-local: started for 1 root
+0 Debug [intake] run: gc itk_00000003 --json
+0 runs gc | itk_00000003 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 exit 0
+0 unmute 1
+0 Debug [intake] gc: ok, exit 0, 0.00 s
+0 Info [intake] gc: done for 1 root
+0 bar: Deleted local copies of Artist 3 – Album 3 [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Delete local copy…
+0 bar: Counting playlist rows for 2 albums…
+0 read the sidecars of 2
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 2 roots
+0 bar: Counted playlist rows for 2 albums [check]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 4 path(s): /Income/1/a.flac | /Income/1/b.flac | /Income/2/a.flac (+1 more); Swap, then delete not offered (no income row)
+0 lane: free, a scan may start; build: the open question
+0 the button Delete
+0 ERROR [intake] delete-local: itk_00000001 left out: placed.verified is no longer true
+0 ERROR [intake] delete-local: itk_00000002 left out: now approved, not placed
+0 ERROR [intake] delete-local: not run: every root changed while the confirmation was open
+0 lane: free, a scan may start; build: 
+
+# intake changes while it is open
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy…
+0 bar: Counting playlist rows for Artist 1 – Album 1…
+0 read the sidecars of 1
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root
+0 bar: Counted playlist rows for Artist 1 – Album 1 [check]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 2 path(s): /Income/1/a.flac | /Income/1/b.flac; Swap, then delete not offered (no income row)
+0 lane: free, a scan may start; build: the open question
+0 the button Delete
+0 ERROR [intake] delete-local: not run: intake is inert: too old
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy…
+0 bar: Counting playlist rows for Artist 1 – Album 1…
+0 read the sidecars of 1
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root
+0 bar: Counted playlist rows for Artist 1 – Album 1 [check]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 2 path(s): /Income/1/a.flac | /Income/1/b.flac; Swap, then delete not offered (no income row)
+0 lane: free, a scan may start; build: the open question
+0 the button Delete
+0 ERROR [intake] delete-local: not run: intake is not running or has no CLI path
+0 lane: intake is not running or has no CLI path, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy…
+0 bar: Counting playlist rows for Artist 1 – Album 1…
+0 read the sidecars of 1
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root
+0 bar: Counted playlist rows for Artist 1 – Album 1 [check]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 2 path(s): /Income/1/a.flac | /Income/1/b.flac; Swap, then delete not offered (no income row)
+0 lane: free, a scan may start; build: the open question
+0 the button Delete
+0 ERROR [intake] delete-local: itk_00000001 left out: no longer listed by intake status
+0 ERROR [intake] delete-local: not run: every root changed while the confirmation was open
+0 lane: free, a scan may start; build: 
+
+# lists that can't be read
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Delete local copy…
+0 bar: Counting playlist rows for 2 albums…
+0 read the sidecars of 2
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 2 roots
+0 Debug [intake] delete-local: no file list for itk_00000001: cannot open
+0 bar: Row count failed: 1 of 2 albums [cross]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 2 path(s): /Income/2/a.flac | /Income/2/b.flac; 1 root(s) without a file list; Swap, then delete not offered (no income row)
+0 lane: free, a scan may start; build: the open question
+0 sheet:
+    Delete the local copies of 2 albums?
+    /Income/2/a.flac
+/Income/2/b.flac
+
+The other files in these folders that were copied to the library (covers, cues, logs) are deleted too.
+
+The file list of Artist 1 – Album 1 could not be read: cannot open.
+
+The library copies stay. gc checks them against the journal before it deletes anything.
+    buttons: [Delete] [Cancel]
+0 the button Cancel
+0 Debug [intake] delete-local: cancelled in the confirmation
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy…
+0 bar: Counting playlist rows for Artist 1 – Album 1…
+0 read the sidecars of 1
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root
+0 Debug [intake] delete-local: no file list for itk_00000001: cannot open
+0 bar: Row count failed: cannot open [cross]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 0 path(s); 1 root(s) without a file list; Swap, then delete not offered (no income row)
+0 lane: free, a scan may start; build: the open question
+0 sheet:
+    Delete the local copy of this album?
+    No local file list could be read.
+
+The file list of Artist 1 – Album 1 could not be read: cannot open.
+
+The library copies stay. gc checks them against the journal before it deletes anything.
+    buttons: [Delete] [Cancel]
+0 the button Cancel
+0 Debug [intake] delete-local: cancelled in the confirmation
+0 lane: free, a scan may start; build: 
+
+# the share does not answer
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Delete local copy…
+0 bar: Counting playlist rows for 2 albums…
+0 read the sidecars of 2
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 2 roots
+0 lane: free, a scan may start; build: the open question
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Delete local copy…
+0 Info [intake] delete-local: the confirmation is already open or being prepared; this request is ignored
+0 Debug [intake] menu: Delete local copy…: ignored: the delete confirmation is already open or being prepared
+0 Info [intake] auto-scan: scanning income web (new files)
+0 bar: Scanning income web… (+1 more)
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+0 exit 0
+0 Debug [intake] scan: ok, exit 0, 0.00 s
+0 Info [intake] auto-scan: web done in 0.0 s: 0 new roots, 1 kept
+0 bar: Counting playlist rows for 2 albums…
+0 refresh
+0 the auto-scan hears: finished
+0 lane: free, a scan may start; build: the open question
+10000 ERROR [intake] delete-local: not run: the sidecars could not be read within 10 s (the share is not answering); no confirmation, nothing deleted
+10000 bar: Row count failed: no answer within 10 s [cross]
+10000 lane: free, a scan may start; build: 
+10000 no sheet
+10000 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+10000 click Delete local copy…
+10000 bar: Counting playlist rows for Artist 2 – Album 2…
+10000 read the sidecars of 1
+10000 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root
+10000 lane: free, a scan may start; build: the open question
+10000 the sidecars come
+10000 Debug [intake] delete-local: no file list for itk_00000002: cannot open
+10000 bar: Row count failed: cannot open [cross]
+10000 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+10000 Debug [intake] delete-local: confirmation: 0 path(s); 1 root(s) without a file list; Swap, then delete not offered (no income row)
+10000 sheet:
+    Delete the local copy of this album?
+    No local file list could be read.
+
+The file list of Artist 2 – Album 2 could not be read: cannot open.
+
+The library copies stay. gc checks them against the journal before it deletes anything.
+    buttons: [Delete] [Cancel]
+10000 the button Cancel
+10000 Debug [intake] delete-local: cancelled in the confirmation
+10000 lane: free, a scan may start; build: 
+
+# gc fails
+20000 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+20000 click Delete local copy…
+20000 bar: Counting playlist rows for 2 albums…
+20000 read the sidecars of 2
+20000 Debug [intake] menu: Delete local copy…: reading the file lists of 2 roots
+20000 bar: Counted playlist rows for 2 albums [check]
+20000 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+20000 Debug [intake] delete-local: confirmation: 4 path(s): /Income/1/a.flac | /Income/1/b.flac | /Income/2/a.flac (+1 more); Swap, then delete not offered (no income row)
+20000 lane: free, a scan may start; build: the open question
+20000 the button Delete
+20000 Info [intake] gc: starting for 2 roots: itk_00000001 itk_00000002
+20000 bar: Deleting local copies of 2 albums…
+20000 mute /Income/1,/Income/2
+20000 Debug [intake] delete-local: started for 2 roots
+20000 Debug [intake] run: gc itk_00000001 itk_00000002 --json
+20000 runs gc | itk_00000001 | itk_00000002 | --json > /cache/
+20000 lane: another intake command is still running (busy); build: another intake command
+20000 10 s have passed
+20000 Debug [intake] gc: no exit within the time budget
+20000 ERROR [intake] gc: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits (2 roots)
+20000 refresh
+20000 lane: another intake command is still running (busy); build: another intake command
+    itk_00000001 (timeout) gc: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits
+    itk_00000002 (timeout) gc: Intake CLI timed out: still running after 10 s; it is not stopped, and intake refreshes when it exits
+20000 exit 1
+20000 unmute 2
+20000 Debug [intake] gc: partial, exit 1, 0.00 s, errors: E_NO_JOURNAL
+20000 Debug [intake] tooltip itk_00000002 until its status changes: gc: Intake journal unavailable: no journal
+20000 ERROR [intake] gc: done for 1 of 2 roots; Intake journal unavailable: no journal (/Income/2)
+20000 bar: Delete failed: 1 of 2 albums [cross]
+20000 refresh
+20000 lane: free, a scan may start; build: 
+    itk_00000002 gc: Intake journal unavailable: no journal
+20000 loaded
+
+# many files
+20000 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+20000 click Delete local copy…
+20000 bar: Counting playlist rows for Artist 1 – Album 1…
+20000 read the sidecars of 1
+20000 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root
+20000 bar: Counted playlist rows for Artist 1 – Album 1 [check]
+20000 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+20000 Debug [intake] delete-local: confirmation: 14 path(s): /Income/1/1.flac | /Income/1/2.flac | /Income/1/3.flac (+11 more); Swap, then delete not offered (no income row)
+20000 lane: free, a scan may start; build: the open question
+    itk_00000002 gc: Intake journal unavailable: no journal
+20000 sheet:
+    Delete the local copy of this album?
+    /Income/1/1.flac
+/Income/1/2.flac
+/Income/1/3.flac
+/Income/1/4.flac
+/Income/1/5.flac
+/Income/1/6.flac
+/Income/1/7.flac
+/Income/1/8.flac
+/Income/1/9.flac
+/Income/1/10.flac
+and 4 more
+
+The other files in these folders that were copied to the library (covers, cues, logs) are deleted too.
+
+The library copies stay. gc checks them against the journal before it deletes anything.
+    buttons: [Delete] [Cancel]
+20000 the button Cancel
+20000 Debug [intake] delete-local: cancelled in the confirmation
+20000 lane: free, a scan may start; build: 
+    itk_00000002 gc: Intake journal unavailable: no journal
+20000 the others: tags begin in /cache;setup begins in /cache;

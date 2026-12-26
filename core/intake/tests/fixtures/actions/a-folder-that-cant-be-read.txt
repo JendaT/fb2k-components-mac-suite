@@ -1,0 +1,5 @@
+0 ERROR [intake] execute: cannot check for leftover runs: cannot list /cache: not permitted
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 menu: [Propose -] [Assign to other collection… -] [Approve -] [Reject… -] [Execute placement… -] [Resume placement] [Swap to library paths -] [Delete local copy… -] [Refresh intake status]
+0 the others: tags begin in /cache;setup begins in /cache;

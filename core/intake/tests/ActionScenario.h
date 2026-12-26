@@ -5,20 +5,25 @@
 #include <algorithm>
 #include <deque>
 #include <map>
+#include <set>
 #include <stdexcept>
+#include <unordered_set>
 
 #include "intake/IntakeActionTable.h"
 #include "intake/IntakeActivityHub.h"
 #include "intake/IntakeAutoScanDriver.h"
+#include "intake/IntakeExitWatch.h"
 #include "intake/IntakeLoadPolicy.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeMutationLane.h"
 #include "intake/IntakeRootErrors.h"
 #include "intake/IntakeService.h"
 #include "intake/IntakeSetupModel.h"
+#include "intake/IntakeSwapWork.h"
 #include "intake/IntakeView.h"
 #include "intake/tests/CliFilesFake.h"
 #include "intake/tests/ProcessesFake.h"
+#include "intake/tests/RunFilesFake.h"
 #include "intake/tests/Suite.h"
 
 namespace actions {
@@ -64,9 +69,38 @@ struct World {
     int stuckTagWrite = 0;
     std::uint64_t mutes = 0;
     bool scanWanted = true;
+    std::string parts;  // the other flows, as they are begun and ended
+
+    // The playlists' entries on income paths. A swap waits for the test, and leaves those of a locked playlist.
+    struct Entry {
+        int album;
+        size_t playlist = 0;
+        std::string file = "a.flac";
+    };
+    std::vector<Entry> entries;
+    size_t uncheckedEntries = 0;
+    size_t playlists = 1;
+    std::set<size_t> locked;
+    std::string swapRefusal;  // of the next swap
+    std::function<void()> swapEnds;
+
+    // The sidecars: what they list, unless it is a.flac and b.flac; why one can't be read; and a share that doesn't answer.
+    std::map<int, std::vector<SidecarFile>> sidecars;
+    std::map<int, std::string> unreadable;
+    bool shareIsSlow = false;
+    std::vector<std::function<void()>> lateSidecars;
+    bool libraryKnown = false;  // the views know the library copies
+
+    // The runs: their files, the processes that live, those that hold an output open, and the ends that are waited for.
+    RunFilesFake runFiles;
+    std::set<std::int64_t> live = {99};
+    std::map<std::string, std::int64_t> writers;
+    std::map<std::int64_t, std::function<void()>> exits;
+
     ActivityHub hub{{executor, std::shared_ptr<jl::Clock>(executor, &executor->clock()), [this] { return view; }, style}};
 
-    explicit World(jl::path::Style s = jl::path::Style::Posix) : style(s) {
+    explicit World(jl::path::Style s = jl::path::Style::Posix)
+        : style(s), runFiles(s == jl::path::Style::Windows ? "C:\\cache\\" : "/cache/") {
         info.running = info.cliConfigured = true;
         info.cli.cli = "0.4.0";
         info.cli.hasCommands = true;
@@ -117,7 +151,113 @@ struct World {
     void publish() {
         std::vector<IntakeRecord> all;
         for (const auto &[n, r] : records) all.push_back(r);
-        view = IntakeView::make(IntakeSnapshot::build(std::move(all), MemberTable()), nullptr, inertReason);
+        std::shared_ptr<const LibraryIndex> library;
+        if (libraryKnown) {
+            std::vector<PlacedRootFiles> placed;
+            for (const auto &[n, r] : records) {
+                if (r.hasPlaced) placed.push_back(filesOfAlbum(n));
+            }
+            library = LibraryIndex::build(placed, *MountAliases::none());
+        }
+        view = IntakeView::make(IntakeSnapshot::build(std::move(all), MemberTable()), nullptr, inertReason, library);
+    }
+
+    // --- the playlists and the sidecars ---
+
+    std::string pathOf(const Entry &e) const { return records.at(e.album).rootPath + (style == jl::path::Style::Windows ? "\\" : "/") + e.file; }
+    struct Census {
+        struct Row {
+            std::string rootId, native;
+            size_t entries = 0;
+        };
+        std::vector<Row> rows;
+        std::vector<size_t> playlists;
+        size_t total = 0, inFirst = 0, unchecked = 0;
+    };
+    Census census(const std::unordered_set<std::string> &ids, size_t first) const {
+        Census c;
+        c.unchecked = uncheckedEntries;
+        for (size_t i = 0; i < playlists; i++) {
+            const size_t playlist = i == 0 ? first : i <= first ? i - 1 : i;
+            size_t here = 0;
+            for (const Entry &e : entries) {
+                if (e.playlist != playlist || !records.contains(e.album) || !ids.contains(records.at(e.album).id)) continue;
+                here++;
+                auto row = std::ranges::find(c.rows, pathOf(e), &Census::Row::native);
+                if (row == c.rows.end()) row = c.rows.insert(row, {records.at(e.album).id, pathOf(e)});
+                row->entries++;
+            }
+            if (here != 0) c.playlists.push_back(playlist);
+            if (playlist == first) c.inFirst = here;
+            c.total += here;
+        }
+        return c;
+    }
+    // The tracks of `ids` in a playlist, each once.
+    size_t tracksIn(size_t playlist, const std::unordered_set<std::string> &ids) const {
+        std::set<std::string> paths;
+        for (const Entry &e : entries) {
+            if (e.playlist == playlist && records.contains(e.album) && ids.contains(records.at(e.album).id)) paths.insert(pathOf(e));
+        }
+        return paths.size();
+    }
+    bool startSwap(size_t playlist, size_t tracks, const std::unordered_set<std::string> &ids, std::function<void()> done, std::string &why) {
+        why = std::exchange(swapRefusal, {});
+        if (!why.empty()) return false;
+        say("swap of " + std::to_string(tracks) + (playlist == 0 ? "" : " in playlist " + std::to_string(playlist)));
+        swapEnds = [this, playlist, ids, done] {
+            std::erase_if(entries, [&](const Entry &e) {
+                return e.playlist == playlist && !locked.contains(playlist) && records.contains(e.album) && ids.contains(records.at(e.album).id);
+            });
+            done();
+        };
+        return true;
+    }
+    PlacedRootFiles filesOfAlbum(int n) const {
+        PlacedRootFiles files;
+        const IntakeRecord &r = records.at(n);
+        files.id = r.id;
+        files.rootPath = files.rootKey = r.rootPath;
+        files.targetPath = r.placedTargetPath;
+        files.files = sidecars.contains(n) ? sidecars.at(n) : std::vector<SidecarFile>{{"a.flac"}, {"b.flac"}};
+        return files;
+    }
+    void readSidecars(const std::vector<IntakeRecord> &wanted, std::function<void(std::vector<PlacedFilesReply>)> done) {
+        say("read the sidecars of " + std::to_string(wanted.size()));
+        std::vector<PlacedFilesReply> replies;
+        for (const IntakeRecord &r : wanted) {
+            const int n = std::ranges::find_if(records, [&](const auto &one) { return one.second.id == r.id; })->first;
+            PlacedFilesReply reply;
+            reply.id = r.id;
+            reply.ok = !unreadable.contains(n);
+            if (reply.ok) reply.files = filesOfAlbum(n);
+            else reply.error = unreadable.at(n);
+            replies.push_back(reply);
+        }
+        if (shareIsSlow) return lateSidecars.push_back([done, replies] { done(replies); });
+        executor->postMain([done, replies] { done(replies); });
+    }
+
+    // --- the processes of runs ---
+
+    bool isLive(std::int64_t pid) const { return live.contains(pid); }
+    bool writerOf(const std::string &path, std::int64_t &pid, ProcessStartTime &start) const {
+        const auto it = writers.find(path);
+        if (it == writers.end()) return false;
+        pid = it->second;
+        start.seconds = 5;
+        return true;
+    }
+    struct Watch final : ExitWatch {
+        World &world;
+        const std::int64_t pid;
+        Watch(World &w, std::int64_t p) : world(w), pid(p) {}
+        ~Watch() override { world.exits.erase(pid); }
+        void cancel() override { world.exits.erase(pid); }
+    };
+    std::unique_ptr<ExitWatch> watch(std::int64_t pid, std::shared_ptr<jl::Lane> lane, jl::Task onExit) {
+        exits[pid] = [lane, onExit] { lane->post(onExit); };
+        return std::make_unique<Watch>(*this, pid);
     }
 
     // The service.
@@ -182,6 +322,11 @@ struct Sheet {
     virtual void click(size_t row, bool twice) = 0;
     virtual void press(bool confirm) = 0;            // the button, when it is enabled
     virtual void answer(bool confirm) = 0;           // whatever the button says
+    // Of Execute placement… and Delete local copy…: the question with its checkboxes, and each of them.
+    virtual std::string asked() { return {}; }
+    virtual void tick(size_t) {}
+    virtual std::string button(size_t) { return {}; }
+    virtual void pressButton(size_t) {}
 };
 
 // The actions, as the rest of the component calls them.
@@ -189,6 +334,7 @@ struct Subject {
     virtual ~Subject() = default;
     virtual void startRunScan() = 0;
     virtual ActionTable menu(const std::vector<int> &roots) = 0;       // the latest is the one clicked
+    virtual ActionTable menuOf(const Texts &paths) = 0;                // of rows with these paths
     virtual void click(size_t item) = 0;
     virtual RootErrorStore &errors() = 0;
     virtual bool laneBusy() = 0;

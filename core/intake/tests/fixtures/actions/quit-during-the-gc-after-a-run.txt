@@ -1,0 +1,45 @@
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap and delete)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+0 loaded
+0 Debug [intake] delete: income-row census over 2 playlist(s): 0 income entries in 0, 0 unchecked
+0 Info [intake] execute: after run execute-20241004-000000-000: swap for 1 root (0 playlist row(s) in 0 playlist(s)), then delete
+0 Debug [intake] delete: income-row census over 2 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: "Then delete the local copies" in the Execute sheet confirms gc for 1 root of run execute-20241004-000000-000
+0 Info [intake] gc: starting for 1 root: itk_00000001
+0 bar: Deleting local copies of Artist 1 – Album 1…
+0 mute /Income/1
+0 Debug [intake] run: gc itk_00000001 --json
+0 runs gc | itk_00000001 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 quit
+0 bar: -
+0 lane: intake is not running (busy); build: the check for an execute run left by an earlier session
+0 exit 0
+0 unmute 1
+0 the others: tags begin in /cache;setup begins in /cache;tags end;setup ends;swap ends;

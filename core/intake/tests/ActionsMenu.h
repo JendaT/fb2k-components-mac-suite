@@ -157,6 +157,7 @@ struct Menu final : Subject {
                  std::to_string(roots.size()) + " row(s)");
         return table;
     }
+    ActionTable menuOf(const Texts &) override { return {}; }
     std::string chosen(const ActionEntry &entry) {
         if (entry.action == IntakeAction::Refresh) {
             logInfo("refresh requested");

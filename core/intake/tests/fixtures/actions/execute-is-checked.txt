@@ -1,0 +1,435 @@
+0 lane: free, a scan may start; build: 
+
+# not even a dry run
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 ERROR [intake] execute: not run: a tag write is running
+0 Debug [intake] menu: Execute placement…: not run: a tag write is running
+0 lane: a tag write is running (busy); build: a tag write
+0 ERROR [intake] execute: not run: intake is not running or has no CLI path
+0 Debug [intake] menu: Execute placement…: not run: intake is not running or has no CLI path
+0 lane: intake is not running or has no CLI path, a scan may start; build: 
+0 ERROR [intake] execute: not run: intake is not running or has no CLI path
+0 Debug [intake] menu: Execute placement…: not run: intake is not running or has no CLI path
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 Debug [intake] menu: Resume placement: not run: the item is disabled
+0 lane: free, a scan may start; build: 
+
+# the dry run can't start
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 the CLI cannot be started
+0 Debug [intake] execute: no-cli, spawn failed (spawn, errno 2), 0.00 s, errors: E_NO_CLI
+0 bar: Placement check failed: Intake CLI not available: cannot start the intake CLI (spawn): No such file [cross]
+0 Debug [intake] tooltip itk_00000001 until its status changes: execute dry run: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 refresh
+0 ERROR [intake] execute dry run failed for 1 root: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 lane: free, a scan may start; build: 
+    itk_00000001 execute dry run: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] execute: no environment snapshot was given
+0 Debug [intake] execute: no-cli, not run, 0.00 s, errors: E_NO_CLI
+0 bar: Placement check failed: Intake CLI not available: no environment snapshot was given [cross]
+0 Debug [intake] tooltip itk_00000001 until its status changes: execute dry run: Intake CLI not available: no environment snapshot was given
+0 refresh
+0 ERROR [intake] execute dry run failed for 1 root: Intake CLI not available: no environment snapshot was given
+0 lane: free, a scan may start; build: 
+    itk_00000001 execute dry run: Intake CLI not available: no environment snapshot was given
+0 loaded
+
+# it says nothing of them
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000001 execute dry run: Intake CLI not available: no environment snapshot was given
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Placement check failed: done for 0 of 1 root [cross]
+0 ERROR [intake] execute dry run: no root can be placed (the dry run listed none of them)
+0 lane: free, a scan may start; build: 
+    itk_00000001 execute dry run: Intake CLI not available: no environment snapshot was given
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000001 execute dry run: Intake CLI not available: no environment snapshot was given
+0 Debug [intake] execute: no-cli, exit 0, 0.00 s, errors: E_NO_CLI
+0 bar: Placement check failed: Intake CLI not available: stdout is not one JSON value [cross]
+0 Debug [intake] tooltip itk_00000001 until its status changes: execute dry run: Intake CLI not available: stdout is not one JSON value
+0 refresh
+0 ERROR [intake] execute dry run failed for 1 root: Intake CLI not available: stdout is not one JSON value
+0 lane: free, a scan may start; build: 
+    itk_00000001 execute dry run: Intake CLI not available: stdout is not one JSON value
+0 loaded
+
+# it refuses one of them
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 2 roots: itk_00000001 itk_00000002
+0 bar: Checking placement of 2 albums…
+0 Debug [intake] menu: Execute placement…: checking 2 roots with a dry run
+0 Debug [intake] run: execute itk_00000001 itk_00000002 --dry-run --json
+0 runs execute | itk_00000001 | itk_00000002 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000001 execute dry run: Intake CLI not available: stdout is not one JSON value
+0 exit 1
+0 Debug [intake] execute: partial, exit 1, 0.00 s, errors: E_TARGET_EXISTS
+0 bar: Placement check failed: 1 of 2 albums [cross]
+0 Debug [intake] tooltip itk_00000002 until its status changes: execute dry run: Target folder already exists: no way
+0 refresh
+0 ERROR [intake] execute dry run: done for 1 of 2 roots; Target folder already exists: no way (/Income/2)
+0 Debug [intake] execute dry run: 1 placeable, 1 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files) | excluded: Artist 2 – Album 2: Target folder already exists: no way
+0 lane: free, a scan may start; build: the open question
+    itk_00000001 execute dry run: Intake CLI not available: stdout is not one JSON value
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 sheet:
+    Place this album in the library?
+    Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+
+Excluded:
+Artist 2 – Album 2: Target folder already exists: no way
+
+The placement runs in the background and keeps running if foobar2000 quits.
+    buttons: [Execute] [Cancel]
+    [x] Swap playlist rows to the library copies when done
+    [ ] Then delete the local copies
+0 loaded
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000001 execute dry run: Intake CLI not available: stdout is not one JSON value
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 loaded
+0 Debug [intake] execute: run execute-20241004-000000-000: no swap for itk_00000001: now approved, not placed
+0 Info [intake] execute: no swap or delete after run execute-20241004-000000-000: none of its roots is placed with placed.verified
+0 lane: free, a scan may start; build: 
+    itk_00000002 execute dry run: Target folder already exists: no way
+
+# albums change while it is open
+0 Debug [intake] menu: 9 item(s) for 5 roots in 5 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 5 roots: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005
+0 bar: Checking placement of 5 albums…
+0 Debug [intake] menu: Execute placement…: checking 5 roots with a dry run
+0 Debug [intake] run: execute itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 --dry-run --json
+0 runs execute | itk_00000001 | itk_00000002 | itk_00000003 | itk_00000004 | itk_00000005 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of 5 albums [check]
+0 Debug [intake] execute dry run: 5 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files) | Artist 2 – Album 2 → /Library/[Dub]/2 (2 files) | Artist 3 – Album 3 → /Library/[Dub]/3 (2 files) | Artist 4 – Album 4 → /Library/[Dub]/4 (2 files) | Artist 5 – Album 5 → /Library/[Dub]/5 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 the button Execute
+0 ERROR [intake] execute: itk_00000001 left out: it is no longer approved
+0 ERROR [intake] execute: itk_00000002 left out: its target changed since the check (now /Library/Elsewhere/2)
+0 ERROR [intake] execute: itk_00000003 left out: it has no target any more (cannot be placed)
+0 bar: Placing 2 albums… 0/2
+0 Info [intake] execute: starting for 2 roots: itk_00000004 itk_00000005 (then swap)
+0 Debug [intake] run: execute itk_00000004 itk_00000005 --json
+0 runs execute | itk_00000004 | itk_00000005 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 Info [intake] execute: started for 2 roots: itk_00000004 itk_00000005 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 of 2 roots
+0 refresh, and tell
+0 bar: Execute failed: 1 of 2 albums [cross]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 loaded
+0 Debug [intake] execute: run execute-20241004-000000-000: no swap for itk_00000004: no longer listed by intake status
+0 Debug [intake] execute: run execute-20241004-000000-000: no swap for itk_00000005: now approved, not placed
+0 Info [intake] execute: no swap or delete after run execute-20241004-000000-000: none of its roots is placed with placed.verified
+0 lane: free, a scan may start; build: 
+    itk_00000002 execute dry run: Target folder already exists: no way
+
+# the lane, then the CLI, then the view go while it is open
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 the button Execute
+0 ERROR [intake] execute: not run: a tag write is running
+0 Debug [intake] execute: not run: a tag write is running
+0 lane: a tag write is running (busy); build: a tag write
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 the button Execute
+0 ERROR [intake] execute: not run: intake is not running or has no CLI path
+0 Debug [intake] execute: not run: intake is not running or has no CLI path
+0 lane: intake is not running or has no CLI path, a scan may start; build: 
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 loaded
+0 Debug [intake] execute: run execute-20241004-000000-000: no swap for itk_00000001: now approved, not placed
+0 Info [intake] execute: no swap or delete after run execute-20241004-000000-000: none of its roots is placed with placed.verified
+0 lane: free, a scan may start; build: 
+    itk_00000002 execute dry run: Target folder already exists: no way
+
+# what is ticked
+0 setting: 1
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 sheet:
+    Place this album in the library?
+    Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+
+The placement runs in the background and keeps running if foobar2000 quits.
+    buttons: [Execute] [Cancel]
+    [ ] Swap playlist rows to the library copies when done
+    [ ] Then delete the local copies -
+0 sheet:
+    Place this album in the library?
+    Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+
+The placement runs in the background and keeps running if foobar2000 quits.
+    buttons: [Execute] [Cancel]
+    [x] Swap playlist rows to the library copies when done
+    [x] Then delete the local copies
+0 the button Cancel
+0 Debug [intake] execute: cancelled in the sheet
+0 lane: free, a scan may start; build: 
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 setting: 1
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 setting: 0
+{"command":"execute","delete_after":false,"format":1,"ids":["itk_00000001"],"output":"execute-20241004-000000-000.json","root_paths":["/Income/1"],"swap_after":false}
+
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free, a scan may start; build: 
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 sheet:
+    Place this album in the library?
+    Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+
+The placement runs in the background and keeps running if foobar2000 quits.
+    buttons: [Execute] [Cancel]
+    [ ] Swap playlist rows to the library copies when done
+    [ ] Then delete the local copies -
+0 the button Cancel
+0 Debug [intake] execute: cancelled in the sheet
+0 lane: free, a scan may start; build: 
+    itk_00000002 execute dry run: Target folder already exists: no way
+
+# no answer, ever
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 10 s have passed
+0 Debug [intake] execute dry run: still running at the lane budget; no timeout reported (execute is excepted)
+0 Info [intake] execute dry run: no answer within 10 s; the lane is free again and its late result will be ignored
+0 Debug [intake] execute dry run: 1 unchecked (the check did not finish in 10 s): Artist 1 – Album 1
+0 lane: free, a scan may start; build: the open question
+    itk_00000002 execute dry run: Target folder already exists: no way
+0 the button Cancel
+0 Debug [intake] execute: cancelled in the sheet
+0 lane: free, a scan may start; build: 
+    itk_00000002 execute dry run: Target folder already exists: no way
+10001 bar: Checking placement of Artist 1 – Album 1…
+900000 exit 0
+900000 Debug [intake] execute: ok, exit 0, 0.00 s
+900000 Info [intake] execute: a late dry-run result was ignored
+
+# many albums
+900000 Debug [intake] menu: 9 item(s) for 14 roots in 14 row(s)
+900000 click Execute placement…
+900000 Info [intake] execute dry run: starting for 14 roots: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 itk_00000006 itk_00000007 itk_00000008 itk_00000009 itk_00000010 itk_00000011 itk_00000012 itk_00000013 itk_00000014
+900000 bar: Checking placement of 14 albums…
+900000 Debug [intake] menu: Execute placement…: checking 14 roots with a dry run
+900000 Debug [intake] run: execute itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 itk_00000006 itk_00000007 itk_00000008 itk_00000009 itk_00000010 itk_00000011 itk_00000012 itk_00000013 itk_00000014 --dry-run --json
+900000 runs execute | itk_00000001 | itk_00000002 | itk_00000003 | itk_00000004 | itk_00000005 | itk_00000006 | itk_00000007 | itk_00000008 | itk_00000009 | itk_00000010 | itk_00000011 | itk_00000012 | itk_00000013 | itk_00000014 | --dry-run | --json > /cache/
+900000 lane: another intake command is still running (busy); build: a dry run
+    itk_00000002 execute dry run: Target folder already exists: no way
+900000 exit 1
+900000 Debug [intake] execute: partial, exit 1, 0.00 s, errors: E_LOCKED E_LOCKED
+900000 bar: Placement check failed: 2 of 14 albums [cross]
+900000 Debug [intake] tooltip itk_00000013 until its status changes: execute dry run: Album busy: no way
+900000 Debug [intake] tooltip itk_00000014 until its status changes: execute dry run: Album busy: no way
+900000 refresh
+900000 ERROR [intake] execute dry run: done for 12 of 14 roots; Album busy: no way (/Income/13) (+1 more)
+900000 Debug [intake] execute dry run: 12 placeable, 2 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files) | Artist 2 – Album 2 → /Library/[Dub]/2 (2 files) | Artist 3 – Album 3 → /Library/[Dub]/3 (2 files) | Artist 4 – Album 4 → /Library/[Dub]/4 (2 files) | Artist 5 – Album 5 → /Library/[Dub]/5 (2 files) | Artist 6 – Album 6 → /Library/[Dub]/6 (2 files) | Artist 7 – Album 7 → /Library/[Dub]/7 (2 files) | Artist 8 – Album 8 → /Library/[Dub]/8 (2 files) | Artist 9 – Album 9 → /Library/[Dub]/9 (2 files) | Artist 10 – Album 10 → /Library/[Dub]/10 (2 files) | and 2 more | excluded: Artist 13 – Album 13: Album busy: no way | Artist 14 – Album 14: Album busy: no way
+900000 lane: free, a scan may start; build: the open question
+    itk_00000002 execute dry run: Target folder already exists: no way
+    itk_00000013 execute dry run: Album busy: no way
+    itk_00000014 execute dry run: Album busy: no way
+900000 sheet:
+    Place 12 albums in the library?
+    Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+Artist 2 – Album 2 → /Library/[Dub]/2 (2 files)
+Artist 3 – Album 3 → /Library/[Dub]/3 (2 files)
+Artist 4 – Album 4 → /Library/[Dub]/4 (2 files)
+Artist 5 – Album 5 → /Library/[Dub]/5 (2 files)
+Artist 6 – Album 6 → /Library/[Dub]/6 (2 files)
+Artist 7 – Album 7 → /Library/[Dub]/7 (2 files)
+Artist 8 – Album 8 → /Library/[Dub]/8 (2 files)
+Artist 9 – Album 9 → /Library/[Dub]/9 (2 files)
+Artist 10 – Album 10 → /Library/[Dub]/10 (2 files)
+and 2 more
+
+Excluded:
+Artist 13 – Album 13: Album busy: no way
+Artist 14 – Album 14: Album busy: no way
+
+The placement runs in the background and keeps running if foobar2000 quits.
+    buttons: [Execute] [Cancel]
+    [ ] Swap playlist rows to the library copies when done
+    [ ] Then delete the local copies -
+900000 the button Cancel
+900000 Debug [intake] execute: cancelled in the sheet
+900000 lane: free, a scan may start; build: 
+    itk_00000002 execute dry run: Target folder already exists: no way
+    itk_00000013 execute dry run: Album busy: no way
+    itk_00000014 execute dry run: Album busy: no way
+900000 the others: tags begin in /cache;setup begins in /cache;

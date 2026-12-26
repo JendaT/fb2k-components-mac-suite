@@ -1,0 +1,633 @@
+0 lane: free, a scan may start; build: 
+
+# only one of them is placed and verified
+0 Debug [intake] menu: 9 item(s) for 3 roots in 3 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 3 roots: itk_00000001 itk_00000002 itk_00000003
+0 bar: Checking placement of 3 albums…
+0 Debug [intake] menu: Execute placement…: checking 3 roots with a dry run
+0 Debug [intake] run: execute itk_00000001 itk_00000002 itk_00000003 --dry-run --json
+0 runs execute | itk_00000001 | itk_00000002 | itk_00000003 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of 3 albums [check]
+0 Debug [intake] execute dry run: 3 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files) | Artist 2 – Album 2 → /Library/[Dub]/2 (2 files) | Artist 3 – Album 3 → /Library/[Dub]/3 (2 files)
+0 lane: free, a scan may start; build: the open question
+0 the button Execute
+0 bar: Placing 3 albums… 0/3
+0 Info [intake] execute: starting for 3 roots: itk_00000001 itk_00000002 itk_00000003 (then swap and delete)
+0 Debug [intake] run: execute itk_00000001 itk_00000002 itk_00000003 --json
+0 runs execute | itk_00000001 | itk_00000002 | itk_00000003 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+0 Info [intake] execute: started for 3 roots: itk_00000001 itk_00000002 itk_00000003 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 1
+0 Debug [intake] execute: partial, exit 1, 0.00 s, errors: E_IO
+0 Debug [intake] tooltip itk_00000003 until its status changes: execute: File error: no way
+0 ERROR [intake] execute: done for 2 of 3 roots; File error: no way (/Income/3)
+0 refresh, and tell
+0 bar: Execute failed: 1 of 3 albums [cross]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Debug [intake] execute: run execute-20241004-000000-000: no swap for itk_00000002: placed.verified is not true
+0 Debug [intake] execute: run execute-20241004-000000-000: no swap for itk_00000003: now approved, not placed
+0 Debug [intake] delete: income-row census over 3 playlist(s): 3 income entries in 2, 0 unchecked
+0 Info [intake] execute: after run execute-20241004-000000-000: swap for 1 root (3 playlist row(s) in 2 playlist(s)), then delete
+0 swap of 1
+0 auto-scan of web: lane taken
+0 the swap ends
+0 swap of 1 in playlist 2
+0 the swap ends
+0 Debug [intake] delete: income-row census over 3 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: "Then delete the local copies" in the Execute sheet confirms gc for 1 root of run execute-20241004-000000-000
+0 Info [intake] gc: starting for 1 root: itk_00000001
+0 bar: Deleting local copies of Artist 1 – Album 1…
+0 mute /Income/1
+0 Debug [intake] run: gc itk_00000001 --json
+0 runs gc | itk_00000001 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 unmute 1
+0 Debug [intake] gc: ok, exit 0, 0.00 s
+0 Info [intake] gc: done for 1 root
+0 bar: Deleted local copies of Artist 1 – Album 1 [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000003 execute: File error: no way
+0 loaded
+
+# none is
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000003 execute: File error: no way
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap and delete)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000003 execute: File error: no way
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Debug [intake] execute: run execute-20241004-000000-000: no swap for itk_00000001: now approved, not placed
+0 Info [intake] execute: no swap or delete after run execute-20241004-000000-000: none of its roots is placed with placed.verified
+0 lane: free, a scan may start; build: 
+    itk_00000003 execute: File error: no way
+
+# rows are left
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 2 roots: itk_00000001 itk_00000002
+0 bar: Checking placement of 2 albums…
+0 Debug [intake] menu: Execute placement…: checking 2 roots with a dry run
+0 Debug [intake] run: execute itk_00000001 itk_00000002 --dry-run --json
+0 runs execute | itk_00000001 | itk_00000002 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of 2 albums [check]
+0 Debug [intake] execute dry run: 2 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files) | Artist 2 – Album 2 → /Library/[Dub]/2 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000003 execute: File error: no way
+0 the button Execute
+0 bar: Placing 2 albums… 0/2
+0 Info [intake] execute: starting for 2 roots: itk_00000001 itk_00000002 (then swap and delete)
+0 Debug [intake] run: execute itk_00000001 itk_00000002 --json
+0 runs execute | itk_00000001 | itk_00000002 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000003 execute: File error: no way
+0 Info [intake] execute: started for 2 roots: itk_00000001 itk_00000002 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 2 roots
+0 refresh, and tell
+0 bar: Placed 2 albums [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Debug [intake] delete: income-row census over 3 playlist(s): 2 income entries in 2, 0 unchecked
+0 Info [intake] execute: after run execute-20241004-000000-000: swap for 2 roots (2 playlist row(s) in 2 playlist(s)), then delete
+0 swap of 1
+0 the swap ends
+0 swap of 1 in playlist 1
+0 the swap ends
+0 Debug [intake] delete: income-row census over 3 playlist(s): 1 income entries in 1, 0 unchecked
+0 Info [intake] delete-local: itk_00000002: local copy kept after run execute-20241004-000000-000: 1 playlist row still points at its income paths after the swap
+0 Debug [intake] delete-local: "Then delete the local copies" in the Execute sheet confirms gc for 1 root of run execute-20241004-000000-000
+0 Info [intake] gc: starting for 1 root: itk_00000001
+0 bar: Deleting local copies of Artist 1 – Album 1…
+0 mute /Income/1
+0 Debug [intake] run: gc itk_00000001 --json
+0 runs gc | itk_00000001 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 unmute 2
+0 Debug [intake] gc: ok, exit 0, 0.00 s
+0 Info [intake] gc: done for 1 root
+0 bar: Deleted local copies of Artist 1 – Album 1 [check]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+
+# rows can't be checked
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap and delete)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Debug [intake] delete: income-row census over 3 playlist(s): 0 income entries in 0, 2 unchecked
+0 Info [intake] execute: after run execute-20241004-000000-000: swap for 1 root (0 playlist row(s) in 0 playlist(s)), then delete
+0 Debug [intake] delete: income-row census over 3 playlist(s): 0 income entries in 0, 2 unchecked
+0 Info [intake] delete-local: itk_00000001: local copy kept after run execute-20241004-000000-000: 2 playlist rows on a slow volume could not be checked
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 delete-local: local copy kept: 2 playlist rows on a slow volume could not be checked
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+
+# a playlist is not swapped
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000001 delete-local: local copy kept: 2 playlist rows on a slow volume could not be checked
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000001 delete-local: local copy kept: 2 playlist rows on a slow volume could not be checked
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap and delete)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000001 delete-local: local copy kept: 2 playlist rows on a slow volume could not be checked
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Debug [intake] delete: income-row census over 3 playlist(s): 2 income entries in 2, 0 unchecked
+0 Info [intake] execute: after run execute-20241004-000000-000: swap for 1 root (2 playlist row(s) in 2 playlist(s)), then delete
+0 Info [intake] execute: after run execute-20241004-000000-000: a playlist was not swapped: another swap is still running
+0 swap of 1 in playlist 1
+0 the swap ends
+0 Debug [intake] delete: income-row census over 3 playlist(s): 1 income entries in 1, 0 unchecked
+0 Info [intake] delete-local: itk_00000001: local copy kept after run execute-20241004-000000-000: 1 playlist row still points at its income paths after the swap
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+
+# the swap alone
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000001 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000001 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000001 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Debug [intake] delete: income-row census over 3 playlist(s): 1 income entries in 1, 0 unchecked
+0 Info [intake] execute: after run execute-20241004-000000-000: swap for 1 root (1 playlist row(s) in 1 playlist(s))
+0 swap of 1 in playlist 1
+0 the swap ends
+0 lane: free, a scan may start; build: 
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+
+# no rows
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap and delete)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Debug [intake] delete: income-row census over 3 playlist(s): 0 income entries in 0, 0 unchecked
+0 Info [intake] execute: after run execute-20241004-000000-000: swap for 1 root (0 playlist row(s) in 0 playlist(s)), then delete
+0 Debug [intake] delete: income-row census over 3 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: "Then delete the local copies" in the Execute sheet confirms gc for 1 root of run execute-20241004-000000-000
+0 Info [intake] gc: starting for 1 root: itk_00000001
+0 bar: Deleting local copies of Artist 1 – Album 1…
+0 mute /Income/1
+0 Debug [intake] run: gc itk_00000001 --json
+0 runs gc | itk_00000001 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 exit 1
+0 unmute 3
+0 Debug [intake] gc: partial, exit 1, 0.00 s, errors: E_VERIFY
+0 Debug [intake] tooltip itk_00000001 until its status changes: gc: Verification failed: differs (/Library/1)
+0 ERROR [intake] gc: done for 0 of 1 root; Verification failed: differs (/Library/1)
+0 bar: Delete failed: Verification failed: differs (/Library/1) [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 gc: Verification failed: differs (/Library/1)
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+
+# gc can't be started
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000001 gc: Verification failed: differs (/Library/1)
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000001 gc: Verification failed: differs (/Library/1)
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap and delete)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000001 gc: Verification failed: differs (/Library/1)
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Debug [intake] delete: income-row census over 3 playlist(s): 0 income entries in 0, 0 unchecked
+0 Info [intake] execute: after run execute-20241004-000000-000: swap for 1 root (0 playlist row(s) in 0 playlist(s)), then delete
+0 Debug [intake] delete: income-row census over 3 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: "Then delete the local copies" in the Execute sheet confirms gc for 1 root of run execute-20241004-000000-000
+0 Info [intake] gc: starting for 1 root: itk_00000001
+0 bar: Deleting local copies of Artist 1 – Album 1…
+0 mute /Income/1
+0 Debug [intake] run: gc itk_00000001 --json
+0 runs gc | itk_00000001 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 the CLI cannot be started
+0 unmute 4
+0 Debug [intake] gc: no-cli, spawn failed (spawn, errno 2), 0.00 s, errors: E_NO_CLI
+0 Debug [intake] tooltip itk_00000001 until its status changes: gc: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 ERROR [intake] gc failed for 1 root: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+0 bar: Delete failed: Intake CLI not available: cannot start the intake CLI (spawn): No such file [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 gc: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000001 gc: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000001 gc: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap and delete)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000001 gc: Intake CLI not available: cannot start the intake CLI (spawn): No such file
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Debug [intake] delete: income-row census over 3 playlist(s): 0 income entries in 0, 0 unchecked
+0 Info [intake] execute: after run execute-20241004-000000-000: swap for 1 root (0 playlist row(s) in 0 playlist(s)), then delete
+0 Info [intake] delete-local: itk_00000001: local copy kept after run execute-20241004-000000-000: intake is not running or has no CLI path
+0 refresh
+0 lane: intake is not running or has no CLI path, a scan may start; build: 
+    itk_00000001 delete-local: local copy kept: intake is not running or has no CLI path
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+0 lane: free, a scan may start; build: 
+    itk_00000001 delete-local: local copy kept: intake is not running or has no CLI path
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+
+# intake turns inert
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000001 delete-local: local copy kept: intake is not running or has no CLI path
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000001 delete-local: local copy kept: intake is not running or has no CLI path
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap and delete)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000001 delete-local: local copy kept: intake is not running or has no CLI path
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Info [intake] execute: no swap or delete after run execute-20241004-000000-000: intake is inert: too old
+0 lane: free, a scan may start; build: 
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 1 root: itk_00000001
+0 bar: Checking placement of Artist 1 – Album 1…
+0 Debug [intake] menu: Execute placement…: checking 1 root with a dry run
+0 Debug [intake] run: execute itk_00000001 --dry-run --json
+0 runs execute | itk_00000001 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of Artist 1 – Album 1 [check]
+0 Debug [intake] execute dry run: 1 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 the button Execute
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: starting for 1 root: itk_00000001 (then swap and delete)
+0 Debug [intake] run: execute itk_00000001 --json
+0 runs execute | itk_00000001 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 Info [intake] execute: started for 1 root: itk_00000001 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 bar: Placed Artist 1 – Album 1 [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Debug [intake] delete: income-row census over 3 playlist(s): 1 income entries in 1, 0 unchecked
+0 Info [intake] execute: after run execute-20241004-000000-000: swap for 1 root (1 playlist row(s) in 1 playlist(s)), then delete
+0 swap of 1
+0 the swap ends
+0 Info [intake] delete-local: itk_00000001: local copy kept after run execute-20241004-000000-000: intake is inert: too old
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 delete-local: local copy kept: intake is inert: too old
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 loaded
+
+# the album changes during the swap
+0 Debug [intake] menu: 9 item(s) for 2 roots in 2 row(s)
+0 click Execute placement…
+0 Info [intake] execute dry run: starting for 2 roots: itk_00000001 itk_00000002
+0 bar: Checking placement of 2 albums…
+0 Debug [intake] menu: Execute placement…: checking 2 roots with a dry run
+0 Debug [intake] run: execute itk_00000001 itk_00000002 --dry-run --json
+0 runs execute | itk_00000001 | itk_00000002 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+    itk_00000001 delete-local: local copy kept: intake is inert: too old
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 bar: Checked placement of 2 albums [check]
+0 Debug [intake] execute dry run: 2 placeable, 0 excluded: Artist 1 – Album 1 → /Library/[Dub]/1 (2 files) | Artist 2 – Album 2 → /Library/[Dub]/2 (2 files)
+0 lane: free, a scan may start; build: the open question
+    itk_00000001 delete-local: local copy kept: intake is inert: too old
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 the button Execute
+0 bar: Placing 2 albums… 0/2
+0 Info [intake] execute: starting for 2 roots: itk_00000001 itk_00000002 (then swap and delete)
+0 Debug [intake] run: execute itk_00000001 itk_00000002 --json
+0 runs execute | itk_00000001 | itk_00000002 | --json > /cache/execute-20241004-000000-000.json
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000001 delete-local: local copy kept: intake is inert: too old
+    itk_00000002 delete-local: local copy kept: 1 playlist row still points at its income paths after the swap
+    itk_00000003 execute: File error: no way
+0 Info [intake] execute: started for 2 roots: itk_00000001 itk_00000002 (pid 4321, run file execute-20241004-000000-000.run)
+0 exit 0
+0 Debug [intake] execute: ok, exit 0, 0.00 s
+0 Info [intake] execute: done for 2 roots
+0 refresh, and tell
+0 bar: Placed 2 albums [check]
+0 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000000-000
+0 lane: free; build: the swap and delete after an execute run
+    itk_00000003 execute: File error: no way
+0 loaded
+0 Debug [intake] delete: income-row census over 3 playlist(s): 1 income entries in 1, 0 unchecked
+0 Info [intake] execute: after run execute-20241004-000000-000: swap for 2 roots (1 playlist row(s) in 1 playlist(s)), then delete
+0 swap of 1
+0 the swap ends
+0 Debug [intake] delete: income-row census over 3 playlist(s): 0 income entries in 0, 0 unchecked
+0 Info [intake] delete-local: itk_00000001: local copy kept after run execute-20241004-000000-000: now gc_done, not placed
+0 Info [intake] delete-local: itk_00000002: local copy kept after run execute-20241004-000000-000: no longer listed by intake status
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000001 delete-local: local copy kept: now gc_done, not placed
+    itk_00000003 execute: File error: no way
+0 loaded
+0 the others: tags begin in /cache;setup begins in /cache;

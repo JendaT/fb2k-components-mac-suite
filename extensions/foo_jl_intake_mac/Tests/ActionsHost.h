@@ -29,29 +29,21 @@
 #include "intake/fb2k/IntakeStatusProvider.h"
 #include "intake/fb2k/IntakeSwap.h"
 #include "intake/fb2k/IntakeTagFlow.h"
-#include "intake/tests/ActionScenario.h"
-#include "intake/tests/RunFilesFake.h"
+#include "intake/tests/PlacementScenario.h"
 #include "intake/tests/Suite.h"
+
+#include <sstream>
 
 // For good, like the actions' state.
 actions::World &world();
 
 namespace host {
 
-inline std::string g_parts;  // the other flows, as they are begun and ended
-inline RunFilesFake &runFiles() {
-    static auto *files = new RunFilesFake;
-    return *files;
-}
 struct Utc final : jl::LocalCalendar {
     jl::CivilTime local(jl::WallTime t) const override { return jl::utcCivil(t); }
     jl::WallTime startOfDay(jl::Date) const override { return {}; }
     std::string displayDate(jl::WallTime) const override { return {}; }
 };
-
-// The playlists' rows on income paths, and a swap that waits for the test.
-inline size_t g_incomeRows = 0;
-inline std::function<void()> g_swapEnds;
 
 // --- the window ---
 
@@ -104,10 +96,15 @@ inline void replace(Class type, SEL name, Block block) {
 
 namespace host {
 
+inline NSWindow *newWindow() {
+    NSWindow *window = [[HostWindow alloc] initWithContentRect:NSMakeRect(0, 0, 400, 300) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
+    window.releasedWhenClosed = NO;
+    return window;
+}
+
 inline void prepare() {
     [NSApplication sharedApplication];
-    g_window = [[HostWindow alloc] initWithContentRect:NSMakeRect(0, 0, 400, 300) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES];
-    g_window.releasedWhenClosed = NO;
+    g_window = newWindow();
     replace([NSAlert class], @selector(beginSheetModalForWindow:completionHandler:), ^(NSAlert *alert, NSWindow *window, void (^done)(NSModalResponse)) {
         HostButtons *buttons = [HostButtons new];
         buttons.alert = alert;
@@ -148,6 +145,23 @@ struct AlertSheet final : actions::Sheet {
     NSTextField *field;
     NSPopUpButton *popup;
     NSTableView *table;
+
+    // Without the field, the pop-up and the list.
+    std::string asked() override {
+        std::string out = "    " + text(alert.messageText) + "\n    " + text(alert.informativeText) + "\n    buttons:";
+        for (NSButton *b in alert.buttons) out += " [" + text(b.title) + "]";
+        for (NSView *v in alert.accessoryView.subviews) {
+            NSButton *b = (NSButton *)v;
+            out += std::string("\n    ") + (b.state == NSControlStateValueOn ? "[x] " : "[ ] ") + text(b.title) + (b.enabled ? "" : " -");
+        }
+        return out;
+    }
+    void tick(size_t box) override { [(NSButton *)alert.accessoryView.subviews[box] performClick:nil]; }
+    std::string button(size_t index) override { return text(alert.buttons[index].title); }
+    void pressButton(size_t index) override {
+        NSButton *b = alert.buttons[index];
+        [b sendAction:b.action to:b.target];
+    }
 
     std::string shown() override {
         std::string out = "    " + text(alert.messageText) + "\n    " + text(alert.informativeText) + "\n    buttons:";
@@ -202,11 +216,11 @@ struct AlertSheet final : actions::Sheet {
     void answer(bool confirm) override { end(alert, confirm ? NSAlertFirstButtonReturn : NSAlertSecondButtonReturn); }
 };
 
-inline metadb_handle_list rowsOf(const std::vector<int> &roots) {
+inline metadb_handle_list rowsOf(const actions::Texts &paths) {
     metadb_handle_list out;
-    for (int n : roots) {
+    for (const std::string &path : paths) {
         metadb_handle_ptr h;
-        h.handle = std::make_shared<metadb_handle>(metadb_handle{"/Income/" + std::to_string(n) + "/a.flac"});
+        if (!path.empty()) h.handle = std::make_shared<metadb_handle>(metadb_handle{path});
         out.add_item(h);
     }
     return out;
@@ -219,7 +233,12 @@ struct Actions final : actions::Subject {
 
     void startRunScan() override { ::intake::actionsStartRunScan(); }
     actions::ActionTable menu(const std::vector<int> &roots) override {
-        rows = rowsOf(roots);
+        actions::Texts paths;
+        for (int n : roots) paths.push_back("/Income/" + std::to_string(n) + "/a.flac");
+        return menuOf(paths);
+    }
+    actions::ActionTable menuOf(const actions::Texts &paths) override {
+        rows = rowsOf(paths);
         pfc::list_t<jl_context_action> items;
         ::intake::actionsBuildMenu(rows, items);
         actions::ActionTable table;
@@ -234,7 +253,9 @@ struct Actions final : actions::Subject {
         return table;
     }
     void click(size_t item) override {
+        // Beyond them: an item of an older menu.
         if (item < ids.size()) ::intake::actionsExecute(ids[item], rows);
+        else if (!ids.empty()) ::intake::actionsExecute(ids[0] - 256, rows);
     }
     jl::intake::RootErrorStore &errors() override { return ::intake::actionsErrorStore(); }
     bool laneBusy() override { return ::intake::actionsLaneBusy(); }
@@ -263,7 +284,7 @@ playlist_manager *playlist_manager::get() {
     static playlist_manager one;
     return &one;
 }
-t_size playlist_manager::get_playlist_count() { return 1; }
+t_size playlist_manager::get_playlist_count() { return world().playlists; }
 t_size playlist_manager::get_active_playlist() { return 0; }
 
 // --- the rest of the component ---
@@ -276,7 +297,11 @@ std::chrono::steady_clock::time_point steadyNow() { return {}; }
 
 ActivityHub &activityHub() { return world().hub; }
 std::shared_ptr<const IntakeView> providerCurrentView() { return world().view; }
-const char *intakeNativePath(const char *path, pfc::string_base &, NativePathMenuBudget *, bool *) { return path; }
+const char *intakeNativePath(const char *path, pfc::string_base &, NativePathMenuBudget *budget, bool *) {
+    if (macVolumeUuid(path).empty()) return path;
+    if (budget->allows("slow")) budget->note("slow", 2 * kSlowNativePathMicros);
+    return nullptr;
+}
 
 ServiceActionInfo serviceActionInfo() { return world().info; }
 bool serviceMutationConfig(CliConfig &out) { return world().mutationConfig(out); }
@@ -295,11 +320,11 @@ void config::setInt(const char *key, int64_t value) { world().stored[key] = std:
 void config::setString(const char *key, const std::string &value) { world().stored[key] = value; }
 
 int tagFlowStuckPid() { return world().stuckTagWrite; }
-void tagFlowInit(const std::string &directory) { host::g_parts += "tags begin in " + directory + ";"; }
-void tagFlowShutdown() { host::g_parts += "tags end;"; }
+void tagFlowInit(const std::string &directory) { world().parts += "tags begin in " + directory + ";"; }
+void tagFlowShutdown() { world().parts += "tags end;"; }
 std::string tagFlowOpen(const ActionEntry &entry) { return "tags: " + entry.title; }
-void tagFlowAdopt(const LeftoverRun &run) { host::g_parts += "tags adopt " + run.stem + ";"; }
-void tagFlowFinishLeftover(const LeftoverRun &run, const EnvelopeResult &) { host::g_parts += "tags finish " + run.stem + ";"; }
+void tagFlowAdopt(const LeftoverRun &run) { world().parts += "tags adopt " + run.stem + ";"; }
+void tagFlowFinishLeftover(const LeftoverRun &run, const EnvelopeResult &) { world().parts += "tags finish " + run.stem + ";"; }
 
 AutoScanDriver::AutoScanDriver(Host h) : host_(std::move(h)), scheduler_(host_.style) {}
 bool AutoScanDriver::wanted(uint64_t) const { return world().scanWanted; }
@@ -308,51 +333,50 @@ void AutoScanDriver::unmuteGc(uint64_t handle) { world().unmute(handle); }
 
 PlaylistRef playlistRefFor(t_size playlist) { return {playlist, {}, false}; }
 t_size findPlaylist(const PlaylistRef &ref) { return ref.index; }
-std::vector<SwapRow> swapRowsFromHandles(metadb_handle_list_cref, const std::unordered_set<std::string> &, const IntakeView &, NativePathMenuBudget *, size_t *) {
-    return std::vector<SwapRow>(host::g_incomeRows);
+std::vector<SwapRow> swapRowsFromHandles(metadb_handle_list_cref handles, const std::unordered_set<std::string> &rootIds, const IntakeView &view, NativePathMenuBudget *, size_t *unchecked) {
+    std::vector<SwapRow> out;
+    ViewScratch scratch;
+    *unchecked = 0;
+    for (size_t i = 0; i < handles.get_count(); i++) {
+        const IntakeRecord *r = view.recordFor(handles[i]->get_path(), scratch);
+        if (!macVolumeUuid(handles[i]->get_path()).empty()) ++*unchecked;
+        else if (r != nullptr && rootIds.contains(r->id)) out.push_back({handles[i], handles[i]->get_path(), 0, handles[i]->get_path(), r->id});
+    }
+    return out;
 }
-std::vector<SwapRow> swapIncomeRows(t_size, const std::unordered_set<std::string> &, const IntakeView &, NativePathMenuBudget *, size_t *) {
-    return std::vector<SwapRow>(host::g_incomeRows);
+std::vector<SwapRow> swapIncomeRows(t_size playlist, const std::unordered_set<std::string> &rootIds, const IntakeView &, NativePathMenuBudget *, size_t *) {
+    std::vector<SwapRow> out(world().tracksIn(playlist, rootIds));
+    if (!out.empty()) out[0].rootId = *rootIds.begin();
+    for (const std::string &id : rootIds) {
+        for (SwapRow &row : out) row.rootId += " " + id;  // for swapStart
+    }
+    return out;
 }
 IncomeRowCensus incomeRowCensus(const std::unordered_set<std::string> &rootIds, const IntakeView &, const PlaylistRef &first) {
+    const auto c = world().census(rootIds, first.index);
     IncomeRowCensus census;
-    for (size_t i = 0; i < host::g_incomeRows; i++) {
-        SwapRow row;
-        row.rootId = *rootIds.begin();
-        for (const auto &[n, r] : world().records) {
-            if (r.id == row.rootId) row.native = row.path = r.rootPath + "/a.flac";
-        }
-        census.rows.push_back(row);
-        census.entries.push_back(1);
+    for (const auto &row : c.rows) {
+        census.rows.push_back({{}, row.native, 0, row.native, row.rootId});
+        census.entries.push_back(row.entries);
     }
-    if (host::g_incomeRows != 0) census.playlists.push_back(first);
-    census.total = census.inFirst = host::g_incomeRows;
+    for (const size_t playlist : c.playlists) census.playlists.push_back({playlist, {}, false});
+    census.total = c.total;
+    census.inFirst = c.inFirst;
+    census.unchecked = c.unchecked;
     return census;
 }
-bool swapStart(t_size, std::vector<SwapRow> rows, std::shared_ptr<const IntakeView>, std::function<void(const SwapResult &)> done, std::string &) {
-    world().say("swap of " + std::to_string(rows.size()));
-    host::g_swapEnds = [done] {
-        host::g_incomeRows = 0;
-        done(SwapResult());
-    };
-    return true;
+bool swapStart(t_size playlist, std::vector<SwapRow> rows, std::shared_ptr<const IntakeView>, std::function<void(const SwapResult &)> done, std::string &why) {
+    std::unordered_set<std::string> ids;
+    for (const SwapRow &row : rows) {
+        std::istringstream all(row.rootId);
+        for (std::string id; all >> id;) ids.insert(id);
+    }
+    return world().startSwap(playlist, rows.size(), ids, [done] { done(SwapResult()); }, why);
 }
 void swapReadPlacedFiles(std::vector<IntakeRecord> records, std::function<void(std::vector<PlacedFilesReply>)> done) {
-    world().say("read the sidecars of " + std::to_string(records.size()));
-    std::vector<PlacedFilesReply> replies;
-    for (const IntakeRecord &r : records) {
-        PlacedFilesReply reply;
-        reply.id = r.id;
-        reply.ok = true;
-        reply.files.id = r.id;
-        reply.files.rootPath = reply.files.rootKey = r.rootPath;
-        reply.files.targetPath = r.placedTargetPath;
-        reply.files.files = {{"a.flac"}, {"b.flac"}};
-        replies.push_back(reply);
-    }
-    world().executor->postMain([done, replies] { done(replies); });
+    world().readSidecars(records, std::move(done));
 }
-void swapShutdown() { host::g_parts += "swap ends;"; }
+void swapShutdown() { world().parts += "swap ends;"; }
 
 JL_COMPONENT_END
 
@@ -362,31 +386,28 @@ AutoScanDriver &autoScanDriver() {
     static auto *driver = new AutoScanDriver({});
     return *driver;
 }
-void setupFlowInit(const std::string &directory) { host::g_parts += "setup begins in " + directory + ";"; }
-void setupFlowShutdown() { host::g_parts += "setup ends;"; }
+void setupFlowInit(const std::string &directory) { world().parts += "setup begins in " + directory + ";"; }
+void setupFlowShutdown() { world().parts += "setup ends;"; }
 
-RunFileAccess &posixRunFileAccess() { return host::runFiles(); }
+RunFileAccess &posixRunFileAccess() { return world().runFiles; }
 std::string uniqueRunStem(const std::string &dir, std::chrono::system_clock::time_point, const char *prefix) {
-    return jl::intake::uniqueRunStem(host::runFiles(), dir, world().executor->clock().wall(), host::Utc(), prefix);
+    return jl::intake::uniqueRunStem(world().runFiles, dir, world().executor->clock().wall(), host::Utc(), prefix);
 }
 bool writeRunFile(const std::string &dir, const std::string &stem, const RunFile &file, std::string &error) {
-    return jl::intake::writeRunFile(host::runFiles(), dir, stem, file, error);
+    return jl::intake::writeRunFile(world().runFiles, dir, stem, file, error);
 }
 bool readRunOutput(const std::string &dir, const std::string &name, std::string &text, std::string &error) {
-    return jl::intake::readRunOutput(host::runFiles(), dir, name, text, error);
+    return jl::intake::readRunOutput(world().runFiles, dir, name, text, error);
 }
-size_t deleteRunFiles(const std::string &dir, const std::string &stem) { return jl::intake::deleteRunFiles(host::runFiles(), dir, stem); }
+size_t deleteRunFiles(const std::string &dir, const std::string &stem) { return jl::intake::deleteRunFiles(world().runFiles, dir, stem); }
 LeftoverScan scanLeftoverRuns(const std::string &dir, const LivenessCheck &live, const OutputWriterLookup &writer) {
-    return jl::intake::scanLeftoverRuns(host::runFiles(), dir, live, writer);
+    return jl::intake::scanLeftoverRuns(world().runFiles, dir, live, writer);
 }
-bool processIsLive(std::int64_t pid, const ProcessStartTime &) { return pid == 99; }
-bool findOutputWriter(const std::string &, std::int64_t &, ProcessStartTime &) { return false; }
+bool processIsLive(std::int64_t pid, const ProcessStartTime &) { return world().isLive(pid); }
+bool findOutputWriter(const std::string &path, std::int64_t &pid, ProcessStartTime &start) { return world().writerOf(path, pid, start); }
 const WatchExit &watchExitOnMac() {
-    static const auto *watch = new WatchExit([](std::int64_t, const ProcessStartTime &, std::shared_ptr<jl::Lane>, jl::Task) {
-        struct Watch final : ExitWatch {
-            void cancel() override {}
-        };
-        return std::make_unique<Watch>();
+    static const auto *watch = new WatchExit([](std::int64_t pid, const ProcessStartTime &, std::shared_ptr<jl::Lane> lane, jl::Task onExit) {
+        return world().watch(pid, std::move(lane), std::move(onExit));
     });
     return *watch;
 }

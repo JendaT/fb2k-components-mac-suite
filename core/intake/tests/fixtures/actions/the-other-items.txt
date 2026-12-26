@@ -1,0 +1,185 @@
+0 lane: free, a scan may start; build: 
+
+# rows of the library
+0 Debug [intake] menu: 10 item(s) for 1 root in 1 row(s)
+0 menu of /Library/1/a.flac:
+    [Propose -]
+    [Assign to other collection… -]
+    [Approve -]
+    [Reject… -]
+    [Execute placement… -]
+    [Resume placement -]
+    [Swap to library paths -]
+    [Delete local copy…]
+    [Edit library tags…]
+    [Refresh intake status]
+0 Debug [intake] menu: 10 item(s) for 2 roots in 3 row(s)
+0 menu of /Library/1/a.flac, /Income/1/a.flac, /Library/2/b.flac:
+    [Propose -]
+    [Assign to other collection… -]
+    [Approve -]
+    [Reject… -]
+    [Execute placement… -]
+    [Resume placement -]
+    [Swap to library paths (1 of 2)]
+    [Delete local copy…]
+    [Edit library tags (one album at a time)… -]
+    [Refresh intake status]
+0 Debug [intake] menu: 10 item(s) for 1 root in 1 row(s)
+0 menu of /Library/2/a.flac:
+    [Propose -]
+    [Assign to other collection… -]
+    [Approve -]
+    [Reject… -]
+    [Execute placement… -]
+    [Resume placement -]
+    [Swap to library paths -]
+    [Delete local copy…]
+    [Edit library tags…]
+    [Refresh intake status]
+0 Info [intake] gc dry run: starting for 1 root: itk_00000002
+0 bar: Checking what Delete removes for Artist 2 – Album 2…
+0 read the sidecars of 1
+0 Debug [intake] menu: Delete local copy…: reading the file lists of 1 root, with a gc dry run
+0 Debug [intake] run: gc itk_00000002 --dry-run --json
+0 runs gc | itk_00000002 | --dry-run | --json > /cache/
+0 lane: another intake command is still running (busy); build: a dry run
+0 exit 0
+0 Debug [intake] gc: ok, exit 0, 0.00 s
+0 bar: Checked what Delete removes for Artist 2 – Album 2 [check]
+0 Debug [intake] delete: income-row census over 1 playlist(s): 0 income entries in 0, 0 unchecked
+0 Debug [intake] delete-local: confirmation: 3 path(s): /Income/2/a.flac | /Income/2/low.mp3 (lower-quality copy) | /Income/2/cover.jpg (other file); gc's list for 1 of 1 root(s); Swap, then delete not offered (no income row)
+0 lane: free; build: the open question
+0 the button Cancel
+0 Debug [intake] delete-local: cancelled in the confirmation
+0 lane: free, a scan may start; build: 
+
+# tags
+0 Debug [intake] menu: 10 item(s) for 1 root in 1 row(s)
+0 menu of /Income/3/a.flac:
+    [Propose]
+    [Assign to other collection…]
+    [Approve -]
+    [Reject…]
+    [Execute placement… -]
+    [Resume placement -]
+    [Swap to library paths -]
+    [Delete local copy… -]
+    [Review tags…]
+    [Refresh intake status]
+0 Debug [intake] menu: Review tags…: tags: Review tags…
+0 Debug [intake] menu: 10 item(s) for 1 root in 1 row(s)
+0 menu of /Library/1/a.flac:
+    [Propose -]
+    [Assign to other collection… -]
+    [Approve -]
+    [Reject… -]
+    [Execute placement… -]
+    [Resume placement -]
+    [Swap to library paths -]
+    [Delete local copy…]
+    [Edit library tags…]
+    [Refresh intake status]
+0 Debug [intake] menu: Edit library tags…: tags: Edit library tags…
+
+# a folder that is no album of intake's
+0 Debug [intake] menu: 2 item(s) for 0 roots in 2 row(s)
+0 menu of /Library/Other/CD 1/a.flac, /Library/Other/CD 2/b.flac:
+    [Find intake record for this folder…]
+    [Refresh intake status]
+0 Debug [intake] menu: Find intake record for this folder…: tags: Find intake record for this folder…
+0 Debug [intake] menu: 1 item(s) for 0 roots in 2 row(s)
+0 menu of /Library/Other/a.flac, /Library/Another/b.flac:
+    [Refresh intake status]
+0 Debug [intake] menu: 1 item(s) for 0 roots in 1 row(s)
+0 menu of /Income/New/a.flac:
+    [Refresh intake status]
+0 Debug [intake] menu: 10 item(s) for 1 root in 2 row(s)
+0 menu of /Library/Other/a.flac, /Library/1/a.flac:
+    [Propose -]
+    [Assign to other collection… -]
+    [Approve -]
+    [Reject… -]
+    [Execute placement… -]
+    [Resume placement -]
+    [Swap to library paths -]
+    [Delete local copy…]
+    [Edit library tags…]
+    [Refresh intake status]
+0 Debug [intake] menu: 10 item(s) for 1 root in 2 row(s)
+0 menu of /Library/Other/a.flac, /Income/3/a.flac:
+    [Propose]
+    [Assign to other collection…]
+    [Approve -]
+    [Reject…]
+    [Execute placement… -]
+    [Resume placement -]
+    [Swap to library paths -]
+    [Delete local copy… -]
+    [Review tags…]
+    [Refresh intake status]
+0 Debug [intake] menu: 1 item(s) for 0 roots in 2 row(s)
+0 menu of /Library/Other/a.flac, :
+    [Refresh intake status]
+0 Debug [intake] menu: 1 item(s) for 0 roots in 0 row(s)
+0 menu of :
+    [Refresh intake status]
+
+# a slow volume
+0 Info [intake] menu: 3 mac-volume path conversions took over 20 ms on one volume; 2 row(s) on that volume were left out
+0 Debug [intake] menu: 10 item(s) for 1 root in 6 row(s)
+0 menu of mac-volume://slow/1, mac-volume://slow/2, mac-volume://slow/3, mac-volume://slow/4, mac-volume://slow/5, /Income/3/a.flac:
+    [Propose]
+    [Assign to other collection…]
+    [Approve -]
+    [Reject…]
+    [Execute placement… -]
+    [Resume placement -]
+    [Swap to library paths -]
+    [Delete local copy… -]
+    [Review tags…]
+    [Refresh intake status]
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 menu of /Income/3/a.flac:
+    [Propose -]
+    [Assign to [Ambient]]
+    [Assign to other collection…]
+    [Approve]
+    [Reject…]
+    [Execute placement… -]
+    [Resume placement -]
+    [Swap to library paths -]
+    [Delete local copy… -]
+    [Review tags…]
+    [Refresh intake status]
+0 Info [intake] menu: 3 mac-volume path conversions took over 20 ms on one volume; 1 row(s) on that volume were left out
+0 Debug [intake] menu: 10 item(s) for 1 root in 5 row(s)
+0 menu of mac-volume://slow/1, mac-volume://slow/2, mac-volume://slow/3, mac-volume://slow/4, /Income/3/a.flac:
+    [Propose -]
+    [Assign to other collection…]
+    [Approve]
+    [Reject…]
+    [Execute placement… -]
+    [Resume placement -]
+    [Swap to library paths -]
+    [Delete local copy… -]
+    [Review tags…]
+    [Refresh intake status]
+
+# no longer the latest menu
+0 Info [intake] context action 3584 ignored: not from the latest intake menu
+
+# intake is inert, or empty
+0 Debug [intake] menu: 1 item(s) for 0 roots in 1 row(s)
+0 menu of /Library/Other/a.flac:
+    [Refresh intake status]
+0 Debug [intake] menu: 1 item(s) for 1 root in 1 row(s)
+0 menu of /Income/3/a.flac:
+    [Refresh intake status]
+0 Debug [intake] menu: 1 item(s) for 0 roots in 1 row(s)
+0 menu of /Library/Other/a.flac:
+    [Refresh intake status]
+0 Debug [intake] menu: 1 item(s) for 0 roots in 1 row(s)
+0 menu of /Library/Other/a.flac:
+    [Refresh intake status]
+0 the others: tags begin in /cache;setup begins in /cache;
