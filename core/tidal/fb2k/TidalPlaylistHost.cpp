@@ -7,30 +7,13 @@
 #include <SDK/foobar2000.h>
 #include "tidal/TidalLog.h"
 #include "tidal/URLUtils.h"
+#include "tidal/fb2k/TidalPlaylistIdentity.h"
 #include "tidal/fb2k/TidalPlaylistLock.h"
 #include "tidal/fb2k/TidalSources.h"
 
 JL_COMPONENT_BEGIN(tidal)
 
 namespace {
-
-/// A playlist across a wait, in which others may come and go.
-struct PlaylistIdentity {
-    GUID guid = pfc::guid_null;
-    t_size index = SIZE_MAX;  // for a host without playlist GUIDs
-
-    /// SIZE_MAX when the playlist is gone.
-    t_size find() const {
-        playlist_manager_v5::ptr v5;
-        const t_size found = guid != pfc::guid_null && playlist_manager_v5::tryGet(v5) ? v5->find_playlist_by_guid(guid) : index;
-        return found < playlist_manager::get()->get_playlist_count() ? found : SIZE_MAX;
-    }
-};
-
-GUID guidOf(t_size index) {
-    playlist_manager_v5::ptr v5;
-    return playlist_manager_v5::tryGet(v5) ? v5->playlist_get_guid(index) : pfc::guid_null;
-}
 
 metadb_handle_list handlesOf(t_size index) {
     metadb_handle_list all;
@@ -146,7 +129,7 @@ public:
         playlist_manager::get()->playlist_get_name(index, name);
         return textFromHost(name);
     }
-    std::optional<std::string> guid(std::size_t index) override { return playlistGuid(pfc::print_guid(guidOf(index)).c_str()); }
+    std::optional<std::string> guid(std::size_t index) override { return playlistGuid(pfc::print_guid(playlistGuidOf(index)).c_str()); }
     std::optional<std::size_t> findGuid(const std::string &guid) override {
         const GUID parsed = pfc::GUID_from_text(guid.c_str());
         return parsed == pfc::guid_null ? std::nullopt : found(PlaylistIdentity{.guid = parsed}.find());
@@ -178,7 +161,7 @@ public:
 
     void import(std::size_t index, const std::vector<std::string> &trackIds, std::optional<TextMap> replacing, Imported done) override {
         const service_ptr_t<service_impl_t<ImportNotify>> notify = new service_impl_t<ImportNotify>();
-        notify->playlist = {guidOf(index), index};
+        notify->playlist = {playlistGuidOf(index), index};
         for (const std::string &id : trackIds) notify->paths.push_back("tidal://track/" + id);
         notify->replacing = std::move(replacing);
         notify->done = std::move(done);

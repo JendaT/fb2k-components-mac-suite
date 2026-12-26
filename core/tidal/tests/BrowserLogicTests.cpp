@@ -101,18 +101,6 @@ TEST(paginationMath) {
     CHECK(!hasMorePages(0, 50));  // empty page -> done
 }
 
-TEST(backRouting) {
-    CHECK(backReturnsToArtistAlbums(BrowseMode::ArtistTopTracks, true));  // top tracks with artist goes back to artist albums
-    CHECK(!backReturnsToArtistAlbums(BrowseMode::ArtistTopTracks, false));  // top tracks without artist collapses to root
-    // Was asserted the other way round, which is the bug: opening an album from
-    // an artist and pressing back dropped the whole artist context.
-    CHECK(backReturnsToArtistAlbums(BrowseMode::AlbumTracks, true));  // album tracks opened from an artist goes back to that artist's albums
-    CHECK(!backReturnsToArtistAlbums(BrowseMode::AlbumTracks, false));  // album tracks opened from a search collapses to root
-    CHECK(!backReturnsToArtistAlbums(BrowseMode::ArtistAlbums, true));  // artist albums is the top of the artist path, so back leaves it
-    CHECK(!backReturnsToArtistAlbums(BrowseMode::PlaylistTracks, true));  // playlist tracks ignores stale artist context
-    CHECK(!backReturnsToArtistAlbums(BrowseMode::PlaylistTracks, false));  // playlist tracks collapses to root
-}
-
 TEST(modeChangeNoOps) {
     CHECK(isSearchTypeChangeNoOp(SearchType::Tracks, SearchType::Tracks, BrowseMode::SearchResults));  // same type at search results is no-op
     CHECK(!isSearchTypeChangeNoOp(SearchType::Tracks, SearchType::Albums, BrowseMode::SearchResults));  // different type is not no-op

@@ -112,14 +112,6 @@ bool hasMorePages(std::int64_t returnedCount, std::int64_t pageSize) {
     return returnedCount >= pageSize;
 }
 
-// MARK: Navigation
-
-bool backReturnsToArtistAlbums(BrowseMode mode, bool hasArtist) {
-    // Both of these are reached *from* an artist's album list, so back belongs
-    // there. Playlist tracks and library drill-downs have no artist level.
-    return hasArtist && (mode == BrowseMode::ArtistTopTracks || mode == BrowseMode::AlbumTracks);
-}
-
 // MARK: Quality badge
 
 std::optional<std::string> displayQuality(const std::optional<std::string> &audioQuality,

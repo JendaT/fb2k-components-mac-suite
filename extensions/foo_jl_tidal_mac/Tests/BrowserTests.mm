@@ -13,15 +13,11 @@
 #include "tidal/fb2k/tests/BrowserRig.h"
 #include "../../../shared/UIStyles.h"
 #include "../../../shared/mac/Bridge.h"
-#import "../src/API/TidalAPI.h"
-#import "../src/API/TidalAPITesting.h"
 #import "../src/Services/TidalAuthService.h"
-#import "../src/Services/TidalSharedServices.h"
 #import "../src/UI/TidalAlbumArtCache.h"
 #import "../src/UI/TidalBrowserController.h"
 #include "TestHarness.h"
 #include <objc/runtime.h>
-#include <mach/mach_time.h>
 
 using namespace jl::tidal;
 using namespace jl::tidal::browsing;
@@ -31,29 +27,7 @@ using jl::str;
 
 #pragma mark - Stand-ins
 
-static double g_now = 0;  // seconds, of the timers below
-
 NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthStateDidChange";
-
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wincomplete-implementation"
-#pragma clang diagnostic ignored "-Wobjc-property-implementation"
-@implementation JLTidalAuthService
-@dynamic state, userCode, verificationURL, errorMessage, authenticated, lastRefreshWasTerminal, lastRefreshAttempt, lastRefreshError,
-    browserSignInPending, browserExchangeInFlight, browserSignInMessage;
-+ (instancetype)shared {
-    static JLTidalAuthService *const service = [[JLTidalAuthService alloc] init];
-    return service;
-}
-- (BOOL)hasSession { return browsing::hasSession(); }
-- (JLTidalSession *)session {
-    const auto session = browsing::api().session();
-    return session ? [[JLTidalSession alloc] initWithCore:*session] : nil;
-}
-@end
-#pragma clang diagnostic pop
-
-const TidalServices &tidal::sharedServices() { return browsing::services(); }
 
 @interface BrowserDefaults : NSUserDefaults
 @property (nonatomic) NSMutableDictionary<NSString *, id> *values;
@@ -68,20 +42,6 @@ const TidalServices &tidal::sharedServices() { return browsing::services(); }
 @end
 static BrowserDefaults *g_defaults;
 
-struct Later {
-    double due;
-    dispatch_block_t block;
-};
-static std::vector<Later> g_later;
-// In place of the system's.
-extern "C" void dispatch_after(dispatch_time_t when, dispatch_queue_t, dispatch_block_t block) {
-    // It counts in the clock's own ticks.
-    mach_timebase_info_data_t tick;
-    mach_timebase_info(&tick);
-    const double seconds = static_cast<double>(when - dispatch_time(DISPATCH_TIME_NOW, 0)) * tick.numer / tick.denom / NSEC_PER_SEC;
-    g_later.push_back({g_now + std::round(seconds * 100) / 100, [block copy]});
-}
-
 static NSInteger g_clickedRow = -1;
 static NSPasteboard *g_pasteboard;
 static std::string g_askedPicture;
@@ -92,12 +52,6 @@ static void replace(Class c, SEL selector, BOOL isClassMethod, id block) {
     method_setImplementation(method, imp_implementationWithBlock(block));
 }
 static void replaceSystem() {
-    static JLTidalAPI *const shared = [[JLTidalAPI alloc] initWithSessionConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]];
-    const Ivar client = class_getInstanceVariable([JLTidalAPI class], "_client");
-    auto *place = reinterpret_cast<std::unique_ptr<const ApiClient> *>(static_cast<char *>((__bridge void *)shared) + ivar_getOffset(client));
-    *place = std::make_unique<const ApiClient>(browsing::api());
-    replace([JLTidalAPI class], @selector(shared), YES, ^(id) { return shared; });
-
     g_defaults = [[BrowserDefaults alloc] initWithSuiteName:nil];
     replace([NSUserDefaults class], @selector(standardUserDefaults), YES, ^(id) { return g_defaults; });
     g_pasteboard = [NSPasteboard pasteboardWithUniqueName];
@@ -115,9 +69,9 @@ static void replaceSystem() {
     // No picture is there, and what is asked for shows with the cell.
     replace([JLTidalAlbumArtCache class], @selector(cachedImageForCoverID:size:), NO, ^NSImage *(id, NSString *, NSInteger) { return nil; });
     replace([JLTidalAlbumArtCache class], @selector(loadImageForCoverID:size:kind:completion:), NO,
-            ^(id, NSString *, NSInteger size, JLTidalArtKind kind, void (^)(NSImage *)) {
+            ^(id, NSString *, NSInteger size, ArtKind kind, void (^)(NSImage *)) {
         static constexpr const char *kKinds[] = {"album", "artist", "playlist"};
-        g_askedPicture = std::to_string(size) + " " + kKinds[kind];
+        g_askedPicture = std::to_string(size) + " " + kKinds[static_cast<int>(kind)];
     });
 }
 
@@ -140,7 +94,6 @@ static const char *fontOf(NSFont *font) {
 struct MacRig final : Rig {
     JLTidalBrowserController *controller = nil;
     NSWindow *window = nil;
-    double typedAt = 0;
 
     template <class T = NSView> T *part(const char *name) { return [controller valueForKey:@(name)]; }
     NSTableView *table() { return part<NSTableView>("tableView"); }
@@ -177,7 +130,6 @@ struct MacRig final : Rig {
         NSSearchField *const field = part<NSSearchField>("searchField");
         if (!isTyping()) [window makeFirstResponder:field];
         field.currentEditor.string = ns(text);
-        typedAt = g_now;
         [controller controlTextDidChange:[NSNotification notificationWithName:NSControlTextDidChangeNotification object:field]];
     }
     void endTyping(bool isEnter) override {
@@ -212,11 +164,7 @@ struct MacRig final : Rig {
     NSMenu *openMenu(int row) {
         g_clickedRow = row;
         NSMenu *const menu = table().menu;
-        for (NSMenuItem *item in menu.itemArray) {
-            // One with a submenu is always on: the system doesn't ask.
-            if (item.action && !item.submenu) item.enabled = [(id<NSMenuItemValidation>)controller validateMenuItem:item];
-            for (NSMenuItem *child in item.submenu.itemArray) child.enabled = [(id<NSMenuItemValidation>)controller validateMenuItem:child];
-        }
+        [menu.delegate menuNeedsUpdate:menu];
         return menu;
     }
     static void write(NSMenu *menu, const std::string &indent, std::vector<std::string> &out) {
@@ -241,7 +189,7 @@ struct MacRig final : Rig {
     void choose(int row, const std::string &title) override {
         NSMenuItem *const item = find(openMenu(row), ns(title));
         if (!item.isEnabled) line("!! can't be chosen");
-        else [NSApp sendAction:item.action to:item.target ?: controller from:item];
+        else [NSApp sendAction:item.action to:item.target from:item];
         g_clickedRow = -1;
     }
     DragRead drag(const std::vector<int> &rows) override {
@@ -277,17 +225,7 @@ struct MacRig final : Rig {
 
     void signInChanged() override { [NSNotificationCenter.defaultCenter postNotificationName:JLTidalAuthStateDidChangeNotification object:nil]; }
     void pass(Millis time) override {
-        const double end = g_now + static_cast<double>(time.count()) / 1000;
-        NSTimer *const timer = controller ? [controller valueForKey:@"searchDebounceTimer"] : nil;
-        if (timer.isValid && typedAt + 0.4 <= end + 1e-6) [timer fire];
-        g_now = end;
-        std::vector<Later> due;
-        std::erase_if(g_later, [&](const Later &l) {
-            if (l.due > end + 1e-6) return false;
-            due.push_back(l);
-            return true;
-        });
-        for (const Later &l : due) l.block();
+        executor()->advance(time);
         run();
     }
     void run() override {

@@ -170,8 +170,7 @@ echo "==> Compiling unit tests (Browser)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/BrowserTests.mm" \
     "$PROJECT_DIR"/src/UI/{TidalAlbumArtCache,TidalBrowserController}.mm \
-    "$PROJECT_DIR"/src/Services/{TidalAlbumTrackStore,TidalSearchService,TidalStreamResolver}.mm \
-    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalPlaylistHost,TidalPlaylistLock,TidalSources,TidalSync,TidalTrackInfo}.cpp \
+    "$CORE_DIR"/fb2k/{TidalBrowser,TidalConfig,TidalHost,TidalPlaylistHost,TidalPlaylistLock,TidalSources,TidalSync,TidalTrackInfo}.cpp \
     "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/browser_tests"

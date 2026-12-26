@@ -3,9 +3,8 @@
 //
 //  Decisions of the browser panel: which result list is active for a given
 //  (browseMode, searchType, librarySection), pagination gating and
-//  offset/hasMore math, back-button routing, mode-change no-op rules, and
-//  recognising a TIDAL link pasted into the search field. The panel owns the
-//  state.
+//  offset/hasMore math, mode-change no-op rules, and recognising a TIDAL link
+//  pasted into the search field. The state is BrowserModel's.
 //
 
 #pragma once
@@ -83,13 +82,6 @@ std::int64_t offsetAfterSearchPage(std::int64_t requestOffset, std::int64_t retu
 
 /// A full page implies more may exist; a short page ends pagination.
 bool hasMorePages(std::int64_t returnedCount, std::int64_t pageSize);
-
-// MARK: Navigation
-
-/// Back steps one level: a drill-down entered from an artist returns to that
-/// artist's album list, not all the way out to the search results. Only when
-/// there is no artist context does back collapse to the root.
-bool backReturnsToArtistAlbums(BrowseMode mode, bool hasArtist);
 
 // MARK: Quality badge
 

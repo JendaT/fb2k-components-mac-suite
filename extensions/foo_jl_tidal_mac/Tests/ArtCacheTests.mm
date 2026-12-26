@@ -14,6 +14,8 @@
 #include <mutex>
 #include <vector>
 
+using jl::tidal::ArtKind;
+
 static std::mutex g_logMutex;
 static std::vector<std::string> g_log;
 static bool logged(const std::string &wanted) {
@@ -36,7 +38,7 @@ static StubReply *answer(NSInteger status, NSData *body) {
     return reply;
 }
 
-static Outcome *load(JLTidalAlbumArtCache *cache, NSString *coverID, NSInteger size, JLTidalArtKind kind = JLTidalArtKindAlbum) {
+static Outcome *load(JLTidalAlbumArtCache *cache, NSString *coverID, NSInteger size, ArtKind kind = ArtKind::Album) {
     Outcome *const outcome = [Outcome new];
     [cache loadImageForCoverID:coverID size:size kind:kind completion:^(NSImage *image) { [outcome record:image error:nil]; }];
     return outcome;
@@ -51,10 +53,10 @@ static std::string asked(void) {
 static void testSizes(void) {
     [StubURLProtocol resetWithResponder:^(NSURLRequest *, NSInteger) { return answer(404, nil); }];
     JLTidalAlbumArtCache *const cache = newCache();
-    const std::pair<NSInteger, JLTidalArtKind> all[] = {
-        {1, JLTidalArtKindAlbum},     {80, JLTidalArtKindAlbum},    {81, JLTidalArtKindAlbum},   {320, JLTidalArtKindAlbum},   {321, JLTidalArtKindAlbum},
-        {641, JLTidalArtKindAlbum},   {751, JLTidalArtKindAlbum},   {1081, JLTidalArtKindAlbum}, {9999, JLTidalArtKindAlbum},  {80, JLTidalArtKindArtist},
-        {161, JLTidalArtKindArtist},  {321, JLTidalArtKindArtist},  {481, JLTidalArtKindArtist}, {80, JLTidalArtKindPlaylist}, {500, JLTidalArtKindPlaylist}};
+    const std::pair<NSInteger, ArtKind> all[] = {
+        {1, ArtKind::Album},     {80, ArtKind::Album},    {81, ArtKind::Album},   {320, ArtKind::Album},   {321, ArtKind::Album},
+        {641, ArtKind::Album},   {751, ArtKind::Album},   {1081, ArtKind::Album}, {9999, ArtKind::Album},  {80, ArtKind::Artist},
+        {161, ArtKind::Artist},  {321, ArtKind::Artist},  {481, ArtKind::Artist}, {80, ArtKind::Playlist}, {500, ArtKind::Playlist}};
     const char *const sizes[] = {"80", "80", "160", "320", "640", "750", "1080", "1280", "1280", "160", "320", "640", "750", "160", "750"};
     std::string wanted;
     int i = 0;
@@ -69,7 +71,7 @@ static void testSizes(void) {
 static void testJoined(void) {
     [StubURLProtocol resetWithResponder:^(NSURLRequest *, NSInteger) { return [StubReply hang]; }];
     JLTidalAlbumArtCache *const cache = newCache();
-    Outcome *const first = load(cache, @"c-1", 80), *const second = load(cache, @"c-1", 40), *const other = load(cache, @"c-1", 80, JLTidalArtKindArtist);
+    Outcome *const first = load(cache, @"c-1", 80), *const second = load(cache, @"c-1", 40), *const other = load(cache, @"c-1", 80, ArtKind::Artist);
     CHECK(waitUntil(10, ^BOOL { return StubURLProtocol.requests.count == 2; }), "two sizes asked for");
     CHECK([cache cachedImageForCoverID:@"c-1" size:80] == nil, "nothing yet");
     [StubURLProtocol releaseHungWithStatus:404 json:nil];
@@ -93,7 +95,7 @@ static void testKept(void) {
     CHECK(image && image.size.width == 3 && image.size.height == 2, "the picture");
     CHECK([cache cachedImageForCoverID:@"c-1" size:100] == image, "kept");
     CHECK([cache cachedImageForCoverID:@"c-1" size:80] == nil && [cache cachedImageForCoverID:@"" size:160] == nil, "only in its size");
-    Outcome *const second = load(cache, @"c-1", 80, JLTidalArtKindPlaylist);
+    Outcome *const second = load(cache, @"c-1", 80, ArtKind::Playlist);
     CHECK_EQ(second.calls, 0, "never before the call returns");
     CHECK(answered(second) && second.value == image, "the kept one, for another kind too");
     CHECK_EQ((int)StubURLProtocol.requests.count, 1, "one request");
