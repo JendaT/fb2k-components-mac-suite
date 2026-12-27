@@ -44,6 +44,7 @@ inline constexpr const char* kKeyPeakFallSpeed = "foo_jl_spectrum.peak_fall_spee
 inline constexpr const char* kKeyPeakFallDbPerSec = "foo_jl_spectrum.peak_fall_db_s";
 inline constexpr const char* kKeyPeakHoldMs = "foo_jl_spectrum.peak_hold_ms";
 inline constexpr const char* kKeyPeakHold = "foo_jl_spectrum.peak_hold";
+inline constexpr const char* kKeyPeakHoldForever = "foo_jl_spectrum.peak_hold_forever";
 inline constexpr const char* kKeyTopDb = "foo_jl_spectrum.top_db";
 inline constexpr const char* kKeyRangeDb = "foo_jl_spectrum.range_db";
 inline constexpr const char* kKeyShowDbGuides = "foo_jl_spectrum.show_db_guides";
@@ -189,6 +190,7 @@ constexpr int      kMaxTopDb          = 0;
 constexpr int      kDefaultRangeDb    = 90;      // dB from the top of the display to the bottom
 constexpr int      kRangeDbChoices[]  = { 60, 80, 90, 120 };
 constexpr bool     kDefaultPeakHold   = true;    // Show falling peak caps
+constexpr bool     kDefaultPeakHoldForever = false; // Peaks stay at the highest level until clicked
 constexpr bool     kDefaultShowDbGuides = true;  // Show dB scale on the right edge
 constexpr bool     kDefaultShowFreqAxis = true;  // Show frequency labels/gridlines
 constexpr bool     kDefaultShowLegend = false;   // Live / Peak hold legend in Curve mode
@@ -293,6 +295,7 @@ struct EngineSettings {
     float  slopeDbPerOct = 0.0f; // level tilt around 1 kHz (0 = flat)
     int    freqScale  = 0;       // FreqScale
     bool   peakHold    = true;
+    bool   peakHoldForever = false;  // peaks stay at the highest level until resetPeaks()
     float  topDb      = 0.0f;    // level at bar height 1
     float  rangeDb    = 80.0f;   // dB from bar height 1 down to 0
 

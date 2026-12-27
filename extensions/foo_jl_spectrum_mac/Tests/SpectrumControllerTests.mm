@@ -197,11 +197,44 @@ TEST(theMenu) {
         prepare(playback);
         SpectrumController *c = panel();
         [c spectrumViewRequestsContextMenu:c.spectrumView atPoint:NSZeroPoint];
-        CHECK_EQ(menuText(), "Full Screen,|Preferences...,");
+        CHECK_EQ(menuText(), "Full Screen,Reset Peaks,|Preferences...,");
         choose(@"Preferences...");
         CHECK_EQ(stub::log, "preferences 2F9A7C41");
     }
     g_playback = nullptr;
+}
+
+TEST(aClickOrTheMenuRestartsHeldPeaks) {
+    for (const bool click : {true, false}) {
+        session::Playback playback;
+        @autoreleasepool {
+            prepare(playback);
+            playback.stream.now = 10;
+            Panel p{panel()};
+            p.store("smoothing_mode", jl::spectrum::SmoothingPeak);
+            p.store("peak_hold_forever", 1);
+            p.enter();
+            double now = 1;
+            const auto frames = [&](int count) {
+                playback.told.clear();
+                for (int i = 0; i < count; ++i) p.frame(now += 1 / 60.0);
+                return playback.told;
+            };
+            frames(20);
+            playback.stream.playing = false;
+            frames(1500);
+            CHECK_EQ(frames(5), "");
+            if (click) {
+                [p.c spectrumViewRequestsPeakReset:p.c.spectrumView];
+            } else {
+                [p.c spectrumViewRequestsContextMenu:p.c.spectrumView atPoint:NSZeroPoint];
+                choose(@"Reset Peaks");
+            }
+            CHECK_EQ(frames(5), " levels 40 0.000 0.000 0.000 -");
+            p.leave();
+        }
+        g_playback = nullptr;
+    }
 }
 
 TEST(theHostDecidesTheFrame) {

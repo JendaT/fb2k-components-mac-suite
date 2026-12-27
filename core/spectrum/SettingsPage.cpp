@@ -26,7 +26,10 @@ bool colorBarsOnly(SettingsStore& store) {
 }
 bool hasLine(SettingsStore& store) { return !colorBarsOnly(store); }
 bool peaksOn(SettingsStore& store) { return store.getBool(kKeyPeakHold, kDefaultPeakHold) && hasLine(store); }
+// Peaks held until clicked neither hold for a time nor fall.
+bool peaksFall(SettingsStore& store) { return peaksOn(store) && !store.getBool(kKeyPeakHoldForever, kDefaultPeakHoldForever); }
 std::string peaksOffNote(SettingsStore& store) { return colorBarsOnly(store) ? "Not drawn with color bars" : "Show peaks is off"; }
+std::string peaksStayNote(SettingsStore& store) { return peaksOn(store) ? "Held until clicked" : peaksOffNote(store); }
 
 SettingRow heading(const char* label) {
     SettingRow r;
@@ -123,6 +126,7 @@ void writeDefaults(SettingsStore& store) {
     store.setInt(kKeyTopDb, kDefaultTopDb);
     store.setInt(kKeyRangeDb, kDefaultRangeDb);
     store.setBool(kKeyPeakHold, kDefaultPeakHold);
+    store.setBool(kKeyPeakHoldForever, kDefaultPeakHoldForever);
     store.setBool(kKeyShadowFill, kDefaultShadowFill);
     store.setBool(kKeyShowDbGuides, kDefaultShowDbGuides);
     store.setBool(kKeyShowFreqAxis, kDefaultShowFreqAxis);
@@ -269,14 +273,16 @@ std::vector<SettingRow> settingsRows() {
     add(enabledIf([](SettingsStore& s) { return !colorBarStyle(s) && s.getBool(kKeyShadowFill, kDefaultShadowFill); },
         slider(kKeyShadowFallSpeed, kDefaultShadowFallSpeed, "Shadow fall", 0, 100, "", "How fast the shadow falls (higher = faster)")))
         .note = [](SettingsStore& s) { return std::string(colorBarStyle(s) ? "Not drawn with color bars" : "Shadow fill is off"); };
-    add(enabledIf(peaksOn, readBy(getPeakFallDbPerSec, slider(kKeyPeakFallDbPerSec, kDefaultPeakFallDbPerSec, "Peak fall",
-        kMinPeakFallDbPerSec, kMaxPeakFallDbPerSec, " dB/s", "How fast peaks fall after their hold")))).note = peaksOffNote;
+    add(enabledIf(peaksFall, readBy(getPeakFallDbPerSec, slider(kKeyPeakFallDbPerSec, kDefaultPeakFallDbPerSec, "Peak fall",
+        kMinPeakFallDbPerSec, kMaxPeakFallDbPerSec, " dB/s", "How fast peaks fall after their hold")))).note = peaksStayNote;
     {
-        SettingRow& hold = add(enabledIf(peaksOn, slider(kKeyPeakHoldMs, kDefaultPeakHoldMs, "Peak hold", 0, kMaxPeakHoldMs, " ms",
+        SettingRow& hold = add(enabledIf(peaksFall, slider(kKeyPeakHoldMs, kDefaultPeakHoldMs, "Peak hold", 0, kMaxPeakHoldMs, " ms",
             "How long a peak stays before it falls")));
         hold.step = 10;
-        hold.note = peaksOffNote;
+        hold.note = peaksStayNote;
     }
+    add(enabledIf(peaksOn, toggle(kKeyPeakHoldForever, kDefaultPeakHoldForever, "Hold peaks until clicked",
+        "The peaks stay at the highest level so far, e.g. over a whole song, until you click the panel or choose Reset Peaks")));
 
     add(heading("Appearance"));
     {

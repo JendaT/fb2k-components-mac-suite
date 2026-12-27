@@ -8,6 +8,7 @@
 #include <bit>
 #include <cstddef>
 #include <numbers>
+#include <tuple>
 #include <utility>
 
 JL_COMPONENT_BEGIN(spectrum)
@@ -279,6 +280,14 @@ void SpectrumEngine::configure(const SpectrumEngine::Settings& settings) {
         _binPowSide.clear();
     }
     _bandsDirty = true;  // bin ranges depend on sample rate, computed lazily
+
+    // Held peaks never fall, so they would stay where another scale or another
+    // signal put them, or stay on after the option is off.
+    const auto measure = [](const Settings& s) {
+        return std::tuple(s.peakHold && s.peakHoldForever, s.topDb, s.rangeDb, s.slopeDbPerOct, s.minHz, s.maxHz, s.freqScale,
+                          s.analysis, s.bandFraction, s.stereoMode);
+    };
+    if (old.peakHold && old.peakHoldForever && measure(old) != measure(_settings)) resetPeaks();
 }
 
 void SpectrumEngine::mapFilterBankBands() {
@@ -652,6 +661,11 @@ void SpectrumEngine::updateLayer(std::vector<float>& layer, std::vector<float>& 
 void SpectrumEngine::updatePeaks(double dtSec) {
     _clock += dtSec;
     const size_t n = _bars.size();
+    if (_settings.peakHoldForever) {
+        clearPeakHistory();
+        raiseTo(_peaks, _bars);
+        return;
+    }
     const double hold = _settings.peakHoldSec;
     const double fallPerSec = _settings.peakFall * 60.0;
 
@@ -782,9 +796,10 @@ bool SpectrumEngine::tick(double dt) {
         std::fill(_peaks.begin(), _peaks.end(), 0.0f);
     }
 
+    const bool peaksFall = !holdsPeaks();
     bool anyActive = false;
     for (int i = 0; i < bars && !anyActive; ++i) {
-        if (_bars[i] > 0.0f || _shadow[i] > 0.0f || _peaks[i] > 0.0f) anyActive = true;
+        if (_bars[i] > 0.0f || _shadow[i] > 0.0f || (peaksFall && _peaks[i] > 0.0f)) anyActive = true;
     }
     for (float v : _sideBars) {
         if (anyActive) break;
@@ -828,16 +843,28 @@ void SpectrumEngine::noteReadAttempt(bool hasTime, bool gotData, MonoTime attemp
     _reader->noteReady(std::chrono::duration_cast<Millis>(_time->continuous() - _readyFrom).count());
 }
 
-void SpectrumEngine::reset() {
+void SpectrumEngine::reset(bool keepHeldPeaks) {
+    const bool keep = keepHeldPeaks && holdsPeaks() && anyPeak();
     std::fill(_bars.begin(), _bars.end(), 0.0f);
     std::fill(_shadow.begin(), _shadow.end(), 0.0f);
-    std::fill(_peaks.begin(), _peaks.end(), 0.0f);
+    if (!keep) std::fill(_peaks.begin(), _peaks.end(), 0.0f);
     std::fill(_sideBars.begin(), _sideBars.end(), 0.0f);
     std::fill(_binPow.begin(), _binPow.end(), 0.0f);
     std::fill(_binPowSide.begin(), _binPowSide.end(), 0.0f);
     resetFilterBank();
     clearPeakHistory();
-    _active = false;
+    _active = keep;                                // one frame, to show them again
+}
+
+void SpectrumEngine::resetPeaks() {
+    if (!anyPeak()) return;
+    clearPeakHistory();
+    _peaks = _bars;
+    _active = true;                                // a frame, also while stopped
+}
+
+bool SpectrumEngine::anyPeak() const {
+    return std::any_of(_peaks.begin(), _peaks.end(), [](float p) { return p > 0.0f; });
 }
 
 void SpectrumEngine::suspend() {

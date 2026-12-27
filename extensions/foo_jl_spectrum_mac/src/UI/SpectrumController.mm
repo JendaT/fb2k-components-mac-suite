@@ -304,6 +304,7 @@ namespace {
     switch (command) {
         case jl::spectrum::CommandFullScreen:  [self toggleFullScreen]; break;
         case jl::spectrum::CommandPreferences: jl::spectrum::showPreferencesPage(); break;
+        case jl::spectrum::CommandResetPeaks:  _session->resetPeaks(); break;
     }
 }
 
@@ -331,6 +332,10 @@ namespace {
 
 - (void)spectrumViewRequestsFullScreenToggle:(SpectrumView *)view {
     [self toggleFullScreen];
+}
+
+- (void)spectrumViewRequestsPeakReset:(SpectrumView *)view {
+    _session->resetPeaks();
 }
 
 // From the panel this opens the full-screen window; from inside it (or while

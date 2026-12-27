@@ -136,3 +136,18 @@ TEST(numbersAreIntsAsInThePanel) {
     CHECK_EQ(storedSetting(rowOf(rows, kKeyMinHz), *store), -2146426832.0);
     CHECK_EQ(getViewSettings(*store).gapPercent, -2146426832);
 }
+
+TEST(heldPeaksNeitherHoldNorFall) {
+    const auto rows = settingsRows();
+    const auto note = [&](const char* key, const record::Values& given) {
+        const SettingRow& row = rowOf(rows, key);
+        const auto store = record::stored(given);
+        return row.enabled(*store) ? "" : storedSettingText(row, *store);
+    };
+    for (const char* key : {kKeyPeakFallDbPerSec, kKeyPeakHoldMs}) {
+        CHECK_EQ(note(key, {}), "");
+        CHECK_EQ(note(key, {{kKeyPeakHoldForever, 1}}), "Held until clicked");
+        CHECK_EQ(note(key, {{kKeyPeakHoldForever, 1}, {kKeyPeakHold, 0}}), "Show peaks is off");
+    }
+    CHECK(!rowOf(rows, kKeyPeakHoldForever).enabled(*record::stored({{kKeyPeakHold, 0}})));
+}

@@ -143,6 +143,7 @@ EngineSettings getEngineSettings(SettingsStore& store, int viewBars) {
     s.slopeDbPerOct = static_cast<float>(store.getInt(kKeySlopeTenths, kDefaultSlopeTenths)) / 10.0f;
     s.freqScale = d.freqScale;
     s.peakHold = store.getBool(kKeyPeakHold, kDefaultPeakHold);
+    s.peakHoldForever = store.getBool(kKeyPeakHoldForever, kDefaultPeakHoldForever);
     s.topDb = static_cast<float>(getTopDb(store));
     s.rangeDb = static_cast<float>(getRangeDb(store));
 
