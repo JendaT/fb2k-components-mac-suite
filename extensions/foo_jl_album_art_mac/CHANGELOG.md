@@ -5,11 +5,11 @@ All notable changes to Album Art (Extended) will be documented in this file.
 ## [Unreleased]
 
 ### Added
-- **Automatic covers**: off by default; when the album that plays has no cover, one proved by the track list or a MusicBrainz id is saved to its folder, never over a file. Untested in the app.
-- **Find Covers for Selected Albums**: in the right-click menu of tracks in any list; up to 200 albums one after another by the rules of automatic covers, also while those are off, with progress, Stop and a result. Untested in the app.
-- **Covers without saving**: automatic covers can also only be shown, from a cache with a Clear button, in every panel that asks foobar2000 for the cover; one that can't be saved, as on a read-only drive, is shown too. Untested in the app.
+- **Automatic covers**: off by default; when the album that plays has no cover, one proved by the track list or a MusicBrainz id is saved to its folder, never over a file.
+- **Find Covers for Selected Albums**: in the right-click menu of tracks in any list; up to 200 albums one after another by the rules of automatic covers, also while those are off, with progress, Stop and a result.
+- **Covers without saving**: automatic covers can also only be shown, from a cache with a Clear button, in every panel that asks foobar2000 for the cover; one that can't be saved, as on a read-only drive, is shown too.
 - **Never save in**: folders that automatic covers leave alone; folders Intake works on are left alone too.
-- **Undo**: takes back any picture saved to an album folder and restores the one it replaced, from the panel's menu or the new "Saved covers" list in the preferences. Untested in the app.
+- **Undo**: takes back any picture saved to an album folder and restores the one it replaced, from the panel's menu or the new "Saved covers" list in the preferences. Restoring a replaced picture is untested in the app.
 - **TIDAL**: Find covers through the Tidal component when it is installed and signed in, up to the original size; no developer account needed. Existing developer credentials are used only without that component. Untested in the app.
 - **Preferences page**: Display > Album Art now has switches for the four sources, the file name for front covers, where a saved cover goes, the view and the slideshow; a remembered save choice and the view settings are kept.
 - **Keyboard and VoiceOver**: Tab, the arrow keys, Return and Escape work in the search results; VoiceOver finds the picture, the arrows and each result with its source and size. Untested in the app.
