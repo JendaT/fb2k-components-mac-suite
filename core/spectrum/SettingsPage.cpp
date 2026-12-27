@@ -176,6 +176,12 @@ const std::vector<Preset>& presets() {
         {"Fine detail", {{kKeyCurveStyle, CurveStyleLine}, {kKeyCurveOctaveFraction, 0}, {kKeyFftSize, 16384},
                          {kKeyWindow, WindowBlackmanHarris}, {kKeyFreqScale, FreqScaleLog}, {kKeyRangeDb, 120}}},
         {"Mid + side", {{kKeyStereoMode, StereoMidSide}, {kKeyCurveStyle, CurveStyleLine}, {kKeyCurveOctaveFraction, 12}}},
+        // Like a hardware 1/3-octave analyzer: levels up at once and down at
+        // 20 dB/s, peaks held 2 s and then falling at 15 dB/s.
+        {"Hardware RTA", {{kKeyAnalysis, AnalysisFilterBank}, {kKeyFilterBankFraction, 3}, {kKeyDrawMode, DrawModeBars}, {kKeyLedSegments, 1},
+                          {kKeyLedGlowMs, 500}, {kKeySmoothingMode, SmoothingPeak}, {kKeyReleaseDbPerSec, 20}, {kKeyPeakHold, 1},
+                          {kKeyPeakHoldMs, 2000}, {kKeyPeakFallDbPerSec, 15}, {kKeyStereoMode, StereoLouder}, {kKeyTopDb, 0},
+                          {kKeyRangeDb, 50}, {kKeySlopeTenths, 0}}},
     };
     return all;
 }

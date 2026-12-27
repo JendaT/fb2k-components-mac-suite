@@ -173,6 +173,7 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 | **Filter bank, 1/3 octave** | Filter bank at 1/3 octave, one bar per band (31 bars), 250 ms averaging, Slope 0, peaks on |
 | **Fine detail** | Line at full detail, FFT 16384, Blackman-Harris window, logarithmic scale, 120 dB range |
 | **Mid + side** | Mid + side lines (Line style) at 1/12-octave detail |
+| **Hardware RTA** | Like a hardware 1/3-octave analyzer: the filter bank at 1/3 octave as bars of LED segments with a 0.5 s afterglow, Peak smoothing at 20 dB/s, peaks held 2 s then falling 15 dB/s, Louder of L / R, 0 dB top, 50 dB range, Slope 0 |
 
 ### Display
 

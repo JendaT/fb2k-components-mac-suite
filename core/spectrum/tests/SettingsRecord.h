@@ -57,7 +57,7 @@ inline File load() {
     }
     CHECK_EQ(out.rows.size(), 49);
     CHECK_EQ(out.shown.size(), 215);
-    CHECK_EQ(out.changes.size(), 150);
+    CHECK_EQ(out.changes.size(), 151);
     return out;
 }
 inline std::unique_ptr<jl::SettingsStore> stored(const Values& given) {

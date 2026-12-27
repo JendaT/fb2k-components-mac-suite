@@ -165,3 +165,17 @@ TEST(ledBarsHaveAnAfterglowForAShadow) {
     leds->setInt(kKeyCurveStyle, CurveStyleLine);
     CHECK(rowOf(rows, kKeyShadowFill).enabled(*leds));
 }
+
+// Each starts from the defaults, so nothing of the one before stays.
+TEST(aPresetLeavesNothingOfAnother) {
+    const SettingRow row = presetRow();
+    for (const auto& before : row.choices) {
+        for (const auto& after : row.choices) {
+            const auto once = makeMemorySettings(), twice = makeMemorySettings();
+            changeSetting(row, *twice, static_cast<double>(before.first));
+            changeSetting(row, *twice, static_cast<double>(after.first));
+            changeSetting(row, *once, static_cast<double>(after.first));
+            CHECK_EQ(record::text(contents(*twice)), record::text(contents(*once)));
+        }
+    }
+}
