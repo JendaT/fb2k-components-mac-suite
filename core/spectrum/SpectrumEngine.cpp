@@ -93,16 +93,28 @@ namespace {
         return std::fabs(f) <= 1000.0f ? f : 0.0f;
     }
 
-    // Mid is the channel average (what the core's mono mode shows); side is
-    // half the difference of the first two channels. `side` may be null.
-    void splitMidSide(const double* data, unsigned channels, size_t count, float* mid, float* side) {
+    // What the spectrum is of, and a second signal if `second` isn't null.
+    // Mono is the channel average (what the core's mono mode shows); Mid + side
+    // adds half the difference of the first two channels. Left and Right are
+    // the first and the second channel, Louder of L / R both. A mono source has
+    // one for all of them.
+    void splitChannels(int mode, const double* data, unsigned channels, size_t count, float* first, float* second) {
+        const unsigned right = channels >= 2 ? 1 : 0;
+        if (mode == StereoLeft || mode == StereoRight || mode == StereoLouder) {
+            const unsigned shown = mode == StereoRight ? right : 0;
+            for (size_t i = 0; i < count; ++i) {
+                first[i] = cleanSample(data[i * channels + shown]);
+                if (second) second[i] = cleanSample(data[i * channels + right]);
+            }
+            return;
+        }
         const float invCh = 1.0f / (float)channels;
         for (size_t i = 0; i < count; ++i) {
             const double* f = data + i * channels;
             float sum = 0.0f;
             for (unsigned c = 0; c < channels; ++c) sum += cleanSample(f[c]);
-            mid[i] = sum * invCh;
-            if (side) side[i] = channels >= 2 ? 0.5f * (cleanSample(f[0]) - cleanSample(f[1])) : 0.0f;
+            first[i] = sum * invCh;
+            if (second) second[i] = right ? 0.5f * (cleanSample(f[0]) - cleanSample(f[1])) : 0.0f;
         }
     }
 
@@ -466,12 +478,12 @@ bool SpectrumEngine::readAudio(double t) {
     const double* data = audio.samples;
     if (channels == 0 || frames == 0 || data == nullptr) return false;
 
-    const bool wantSide = _settings.stereoMode == StereoMidSide;
+    const bool two = readsTwo();
     const size_t count = std::min(frames, (size_t)n);
-    splitMidSide(data, channels, count, _mid.data(), wantSide ? _side.data() : nullptr);
+    splitChannels(_settings.stereoMode, data, channels, count, _mid.data(), two ? _side.data() : nullptr);
     // A short chunk (start of a track) is zero-padded.
     std::fill(_mid.begin() + (std::ptrdiff_t)count, _mid.end(), 0.0f);
-    if (wantSide) std::fill(_side.begin() + (std::ptrdiff_t)count, _side.end(), 0.0f);
+    if (two) std::fill(_side.begin() + (std::ptrdiff_t)count, _side.end(), 0.0f);
     return true;
 }
 
@@ -480,7 +492,7 @@ bool SpectrumEngine::readAudio(double t) {
 // position. The pattern of Level Meter's MeterSource::pull, except that no
 // audio is fed twice and the catch-up is short.
 bool SpectrumEngine::readFilterBank(double now) {
-    const bool wantSide = _settings.stereoMode == StereoMidSide;
+    const bool two = readsTwo();
 
     // Absolute time restarts at every playback start or seek (vis.h), so a
     // seek either way shows as time going back.
@@ -534,10 +546,10 @@ bool SpectrumEngine::readFilterBank(double now) {
             }
             _fbChannels = channels;
             _fbIn.resize(frames);
-            if (wantSide) _fbInSide.resize(frames);
-            splitMidSide(data, channels, frames, _fbIn.data(), wantSide ? _fbInSide.data() : nullptr);
+            if (two) _fbInSide.resize(frames);
+            splitChannels(_settings.stereoMode, data, channels, frames, _fbIn.data(), two ? _fbInSide.data() : nullptr);
             _fbMid.process(_fbIn.data(), frames);
-            if (wantSide) _fbSide.process(_fbInSide.data(), frames);
+            if (two) _fbSide.process(_fbInSide.data(), frames);
             _fbEnd = from + (double)frames / rate;
         }
     }
@@ -546,7 +558,7 @@ bool SpectrumEngine::readFilterBank(double now) {
     // they hold, so paused bars stay up as in FFT mode, which re-reads the
     // same frame.
     _fbMid.update();
-    if (wantSide) _fbSide.update();
+    if (two) _fbSide.update();
     return _fbRate > 0.0;
 }
 
@@ -766,11 +778,14 @@ bool SpectrumEngine::tick(double dt) {
 
     if (gotData && filterBank) {
         bandLevels(_fbMid, _binMag);
-        if (wantSide) bandLevels(_fbSide, _binMagSide);
+        if (readsTwo()) bandLevels(_fbSide, _binMagSide);
     } else if (gotData) {
         computeSpectrum(_mid, _binMag);
-        if (wantSide) computeSpectrum(_side, _binMagSide);
+        if (readsTwo()) computeSpectrum(_side, _binMagSide);
     }
+    // Per bin or band, before any smoothing: a sound panned to one side reads
+    // its full level.
+    if (gotData && _settings.stereoMode == StereoLouder) raiseTo(_binMag, _binMagSide);
     updateLayer(_bars, _binMag, _binPow, gotData, binCount, attackKeep, decayKeep, rmsKeep, release);
     if (wantSide) updateLayer(_sideBars, _binMagSide, _binPowSide, gotData, binCount, attackKeep, decayKeep, rmsKeep, release);
 

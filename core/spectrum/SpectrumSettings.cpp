@@ -61,6 +61,11 @@ int getSmoothingMode(SettingsStore& store) {
     return mode == SmoothingRms || mode == SmoothingPeak ? static_cast<int>(mode) : SmoothingAttackDecay;
 }
 
+int getStereoMode(SettingsStore& store) {
+    const std::int64_t mode = store.getInt(kKeyStereoMode, kDefaultStereoMode);
+    return mode >= StereoMono && mode <= StereoLouder ? static_cast<int>(mode) : StereoMono;
+}
+
 int getWindowType(SettingsStore& store) {
     return store.getInt(kKeyWindow, kDefaultWindow) == WindowBlackmanHarris ? WindowBlackmanHarris : WindowHann;
 }
@@ -139,7 +144,7 @@ EngineSettings getEngineSettings(SettingsStore& store, int viewBars) {
     s.smoothing = getNumber(store, kKeySmoothing, kDefaultSmoothing);
     s.smoothingMode = getSmoothingMode(store);
     s.rmsMs = getRmsMs(store);
-    s.stereoMode = getNumber(store, kKeyStereoMode, kDefaultStereoMode);
+    s.stereoMode = getStereoMode(store);
     s.slopeDbPerOct = static_cast<float>(store.getInt(kKeySlopeTenths, kDefaultSlopeTenths)) / 10.0f;
     s.freqScale = d.freqScale;
     s.peakHold = store.getBool(kKeyPeakHold, kDefaultPeakHold);

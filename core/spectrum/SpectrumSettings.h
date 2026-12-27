@@ -139,10 +139,13 @@ enum Analysis {
     AnalysisFilterBank = 1   // One band-pass filter per fractional-octave band (core/spectrum/FilterBank.h)
 };
 
-// Which channels the spectrum shows
+// Which channels the spectrum shows ("Channels" in the preferences)
 enum StereoMode {
     StereoMono = 0,     // Mid (L+R)/2 only
-    StereoMidSide = 1   // Mid, plus the side (L-R)/2 as a second line
+    StereoMidSide = 1,  // Mid, plus the side (L-R)/2 as a second line
+    StereoLeft = 2,     // Left channel only
+    StereoRight = 3,    // Right channel only
+    StereoLouder = 4    // At each frequency the louder of left and right
 };
 
 // Which colour pair the panel draws with: the one for foobar2000's
@@ -245,6 +248,7 @@ int getRangeDb(SettingsStore& store);
 
 // These give a known value whatever is stored.
 int getSmoothingMode(SettingsStore& store);         // others read as Attack / decay
+int getStereoMode(SettingsStore& store);            // others read as Mono
 int getWindowType(SettingsStore& store);
 int getColorMode(SettingsStore& store);
 // Whether the panel is always light (false) or dark (true), whatever

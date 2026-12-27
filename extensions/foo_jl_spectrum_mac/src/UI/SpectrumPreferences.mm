@@ -52,7 +52,7 @@ CGFloat popupWidth(const SettingRow &row) {
     static const std::map<std::string, CGFloat> widths = {
         {kKeyDrawMode, 130}, {kKeyCurveStyle, 170}, {kKeyCurveOctaveFraction, 130}, {kKeyBarCount, 100}, {kKeyBarStyle, 130},
         {kKeyOrientation, 130}, {kKeyRangeDb, 100}, {kKeyAnalysis, 130}, {kKeyFilterBankFraction, 120}, {kKeyFftSize, 100},
-        {kKeyWindow, 150}, {kKeyStereoMode, 130}, {kKeyFreqScale, 210}, {kKeySmoothingMode, 150}, {kKeyTheme, 160}, {kKeyColorMode, 130},
+        {kKeyWindow, 150}, {kKeyStereoMode, 150}, {kKeyFreqScale, 210}, {kKeySmoothingMode, 150}, {kKeyTheme, 160}, {kKeyColorMode, 130},
     };
     const auto it = widths.find(row.id);
     return it == widths.end() ? 150 : it->second;

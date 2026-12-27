@@ -346,7 +346,7 @@ inline std::string runAll(const Run::Make& make) {
     {   Run r(out, "settings out of range", make);
         Run::Settings& s = r.settings;
         s.analysis = 7; s.bandFraction = 5; s.barCount = 0; s.fftSize = 3000; s.window = 9; s.minHz = -5; s.maxHz = 3;
-        s.smoothing = 900; s.smoothingMode = 4; s.rmsMs = -1; s.stereoMode = 3; s.freqScale = 8; s.shadowFall = 0.0f;
+        s.smoothing = 900; s.smoothingMode = 4; s.rmsMs = -1; s.stereoMode = 9; s.freqScale = 8; s.shadowFall = 0.0f;
         s.peakFall = -1.0f; s.peakHoldSec = -3.0f; s.rangeDb = 0.0f;
         r.configure();
         r.stream.now = 1.0;

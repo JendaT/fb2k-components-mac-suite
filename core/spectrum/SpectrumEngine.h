@@ -87,6 +87,8 @@ private:
     float barTarget(int bar, const std::vector<float>& mag, const std::vector<double>& cumPow, int binCount) const;
     // The "stream ready" line's timing, after each read attempt until logged.
     void noteReadAttempt(bool hasTime, bool gotData, MonoTime attemptAt);
+    // Whether a second signal is analysed: the side, or the right channel.
+    bool readsTwo() const { return _settings.stereoMode == StereoMidSide || _settings.stereoMode == StereoLouder; }
     // Fill _mid (and _side) with fftSize samples around stream time `t`.
     bool readAudio(double t);
     // Filter bank: feed the audio up to stream time `now` that was not fed
@@ -123,7 +125,8 @@ private:
     float _windowSum = 1.0f;
     std::vector<float> _windowed;    // scratch, fftSize
     std::vector<float> _re, _im;     // spectrum scratch, fftSize/2
-    std::vector<float> _mid, _side;  // PCM for one FFT frame
+    // PCM for one FFT frame: what the spectrum is of, and the second signal.
+    std::vector<float> _mid, _side;
 
     // Filter bank. Band i's level goes into bin i + 1 of _binMag, so the bar,
     // RMS, shadow and peak code below runs unchanged (bin 0 stays zero, as
@@ -135,7 +138,7 @@ private:
     unsigned _fbChannels = 0;    // channel count of the audio last fed
     double _fbEnd = -1.0;        // stream time up to which audio was fed; negative: restart
     double _fbPrevNow = 0.0;     // the previous read's playback time
-    std::vector<float> _fbIn, _fbInSide;  // one read, as mid and side
+    std::vector<float> _fbIn, _fbInSide;  // one read, as _mid and _side
 
     // Per-bar frequency bin ranges into the FFT magnitude array.
     std::vector<int> _binLo;   // inclusive

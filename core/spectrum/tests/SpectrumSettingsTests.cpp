@@ -125,6 +125,11 @@ TEST(theReleaseOfPeakSmoothing) {
     }
 }
 
+TEST(unknownChannelsAreMono) {
+    for (const std::int64_t mode : {-1LL, 0LL, 5LL, 4294967298LL}) CHECK_EQ(getStereoMode(*record::stored({{kKeyStereoMode, mode}})), StereoMono);
+    for (const int mode : {StereoMidSide, StereoLeft, StereoRight, StereoLouder}) CHECK_EQ(getStereoMode(*record::stored({{kKeyStereoMode, mode}})), mode);
+}
+
 // The filter bank's bands have their own width, and bars show every bin.
 TEST(curveDetailIsForTheFftCurveOnly) {
     const auto fraction = [](int analysis, int drawMode) {

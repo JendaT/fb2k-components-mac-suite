@@ -245,8 +245,10 @@ std::vector<SettingRow> settingsRows() {
     add(shownIf(fft, readBy(getWindowType, choice(kKeyWindow, kDefaultWindow, "Window",
         {{WindowHann, "Hann"}, {WindowBlackmanHarris, "Blackman-Harris"}},
         "Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks"))));
-    add(choice(kKeyStereoMode, kDefaultStereoMode, "Stereo", {{StereoMono, "Mono"}, {StereoMidSide, "Mid + side"}},
-        "Mid + side adds the stereo difference (L-R) as a second line"));
+    add(readBy(getStereoMode, choice(kKeyStereoMode, kDefaultStereoMode, "Channels",
+        {{StereoMono, "Mono"}, {StereoMidSide, "Mid + side"}, {StereoLeft, "Left"}, {StereoRight, "Right"}, {StereoLouder, "Louder of L / R"}},
+        "Mid + side adds the stereo difference (L-R) as a second line. Louder of L / R shows, at each frequency, the louder channel: "
+        "a sound panned hard to one side reads its full level, where Mono shows it 6 dB lower")));
     // Filter-bank bars are bands, always on a logarithmic axis.
     add(shownIf([](SettingsStore& s) { return !getDisplaySettings(s).fixedScale; }, choice(kKeyFreqScale, kDefaultFreqScale, "Frequency scale",
         {{FreqScaleLog, "Logarithmic"}, {FreqScaleLinear, "Linear"}, {FreqScaleSoftLog, "Logarithmic (compact bass)"}})));
