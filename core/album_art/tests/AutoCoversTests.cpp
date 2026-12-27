@@ -80,7 +80,12 @@ struct Bench : AutoHost, WriteHost, ArtHost, Log {
     std::string nativeFolder(const std::string& host) override { return host.starts_with(kDrive) ? kMount + host.substr(kDrive.size()) : ""; }
     bool hasTrash(const std::string&) override { return false; }
     Result<std::string> moveToTrash(const std::string&) override { CHECK(false); return Error{}; }
-    bool writable(const std::string&) override { CHECK(!executor->onMain()); return canWrite; }
+    bool writable(const std::string&) override {
+        CHECK(!executor->onMain());
+        ++writables;
+        if (whileItLooks) whileItLooks(writables);
+        return canWrite;
+    }
     bool tagsTakePictures(const std::string&) override { return true; }
     EmbedReport embed(const std::string&, RemoteType, ByteView, WriteGate::Turn&) override { CHECK(false); return {}; }
     void artSaved(const TrackInfo& t, std::vector<SavedFile> f, std::function<void(std::vector<ShownInstead>)>) override { refreshed += t.location + " " + f.at(0).file + ";"; }
@@ -133,7 +138,8 @@ struct Bench : AutoHost, WriteHost, ArtHost, Log {
     std::optional<FolderVerdict> verdict;
     std::function<void(int)> beforeLook;
     bool online = true, canWrite = true, blind = false;
-    int looks = 0;
+    std::function<void(int)> whileItLooks;                         // at the folder: before the search, and before it saves
+    int looks = 0, writables = 0;
     std::string refreshed, logged;
 
 private:
@@ -216,6 +222,45 @@ TEST(switchedOffMeanwhile) {
     late.executor->stallLane("files", false);
     late.settle();
     CHECK_EQ(late.cover(), "none");
+}
+
+// The settings change while the folder is looked at for the last time.
+TEST(changedRightBeforeTheWrite) {
+    for (const bool writable : {true, false}) {
+        const auto saves = [&](const std::function<void(Bench&)>& change) {
+            Bench b;
+            b.whileItLooks = [&](int n) {
+                if (n != 2) return;
+                b.canWrite = writable;
+                change(b);
+                b.covers->settingsChanged();
+            };
+            b.play(Bench::track(), 10s);
+            CHECK(b.writables == 2 && b.log->saved().empty() == (b.cover() == "none"));
+            return b.cover() + " " + b.fallback();
+        };
+        CHECK_EQ(saves([](Bench&) {}), writable ? "C none" : "none C");
+        CHECK_EQ(saves([](Bench& b) { b.settings->setInt("foo_jl_album_art.auto.mode", 0); }), "none none");
+        CHECK_EQ(saves([](Bench& b) { storeSkipFolders(*b.settings, {"mac-volume://ID/Music"}); }), "none none");
+    }
+    Bench b;                                                       // after it, when nothing was written: nothing is shown either
+    b.whileItLooks = [&](int n) {
+        if (n != 2) return;
+        b.canWrite = false;
+        b.executor->postMain([&b] {
+            storeSkipFolders(*b.settings, {"mac-volume://ID/Music"});
+            b.covers->settingsChanged();
+        });
+    };
+    b.play();
+    CHECK(b.cover() == "none" && b.fallback() == "none");
+
+    Bench selected;
+    SelectedReport report;
+    selected.whileItLooks = [&](int n) { if (n == 2) selected.covers->stopSelected(); };
+    selected.covers->lookFor({Bench::track()}, [&](const SelectedReport& r) { report = r; });
+    selected.settle();
+    CHECK(selected.cover() == "none" && report.ended == "Stopped" && report.others.empty());
 }
 
 TEST(notOneAlbum) {

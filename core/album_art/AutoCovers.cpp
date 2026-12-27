@@ -11,6 +11,7 @@ constexpr const char* kNoMatch = "No certain match. Try Find Cover...";
 constexpr const char* kUnanswered = "Not every source answered. It will be tried again";
 constexpr const char* kUnansweredOnce = "Not every source answered";
 constexpr const char* kUnreadable = "The folder can't be read";
+constexpr const char* kChanged = "The settings were changed meanwhile";
 constexpr const char* kLeftAlone = "Automatic covers leave this folder alone";
 constexpr const char* kListUnreadable = "the list of folders to leave alone can't be read. Please add them again";
 constexpr const char* kLogUnusable = "the list of saved covers can't be read or written, so nothing could be undone";
@@ -77,6 +78,7 @@ void AutoCovers::playing(std::optional<TrackInfo> track) {
 }
 
 void AutoCovers::settingsChanged() {
+    if (writing_ && storedSkipFolders(*p_.settings) != writesSkip_) writes_.cancel();
     const AutoMode now = over_ ? AutoMode::Off : storedAutoMode(*p_.settings);
     if (std::exchange(mode_, now) != now) {
         stopPlaying();
@@ -309,6 +311,7 @@ void AutoCovers::save(FoundCover cover) {
     ++step_;
     const auto skip = skipFolders();
     if (!skip || !p_.covers->usable() || leftAlone()) return end(End::Other, "It was to be left alone meanwhile");
+    writesSkip_ = storedSkipFolders(*p_.settings);
     if (onlyShows()) return show(std::move(cover));
     writing_ = true;
     writes_ = {};
@@ -321,7 +324,9 @@ void AutoCovers::save(FoundCover cover) {
         const std::string& folder = *track.folder;
         const Result<FileInfo> song = p.files->stat(*track.file);
         if (song) result.volume = song.value().volume;
-        result.refused = song && !off.cancelled() ? refusesCovers(*p.files, *p.writer, host, folder, skip, style) : FolderRefusal{kUnreadable, true};
+        if (!song) result.refused = FolderRefusal{kUnreadable, true};
+        else if (!off.cancelled()) result.refused = refusesCovers(*p.files, *p.writer, host, folder, skip, style);
+        if (off.cancelled()) result.refused = FolderRefusal{kChanged, true};   // looking at the folder takes a while
         if (!result.refused) {
             if (!turn.begin()) return;
             result.report = saveCover(*p.files, {}, {.folder = folder, .type = RemoteType::Front, .picture = cover.picture, .name = name, .replace = {}}, style);
@@ -334,7 +339,7 @@ void AutoCovers::save(FoundCover cover) {
 
 void AutoCovers::written(const FoundCover& cover, const Written& result) {
     ++step_;
-    const bool mayShow = !job_->selected && on();
+    const bool mayShow = !job_->selected && on() && !writes_.cancelled();
     if (!result.report) return result.refused->readOnly && mayShow ? show(cover) : end(End::Other, result.refused->why, !result.refused->unreachable);
     const SaveReport& report = *result.report;
     const std::string name(path::fileName(report.path, style_));

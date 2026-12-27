@@ -127,6 +127,7 @@ private:
     std::optional<Selected> selected_;
     bool writing_ = false;
     CancelToken writes_;                                           // ends a write that hasn't begun
+    std::optional<std::vector<std::string>> writesSkip_;           // storedSkipFolders when it was posted
     std::string resting_;                                          // what went wrong; until foobar2000 starts again
     struct Line { std::string why; WallTime when{}; };
     std::map<std::string, Line> lines_;                            // by the host's folder
