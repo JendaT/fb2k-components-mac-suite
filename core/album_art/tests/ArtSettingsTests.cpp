@@ -66,9 +66,11 @@ TEST(automaticCovers) {
     CHECK_EQ(storedSmallest(*store), 500);
     store->setInt("foo_jl_album_art.auto.mode", 2);
     CHECK(storedAutoMode(*store) == AutoMode::Save);
+    store->setInt("foo_jl_album_art.auto.mode", 1);
+    CHECK(storedAutoMode(*store) == AutoMode::Show);
     store->setInt("foo_jl_album_art.auto.min_pixels", 1400);
     CHECK_EQ(storedSmallest(*store), 1400);
-    for (const int other : {-1, 1, 3}) {                           // from a newer version: never more than was asked for
+    for (const int other : {-1, 3}) {                           // from a newer version: never more than was asked for
         store->setInt("foo_jl_album_art.auto.mode", other);
         store->setInt("foo_jl_album_art.auto.min_pixels", other);
         CHECK(storedAutoMode(*store) == AutoMode::Off);

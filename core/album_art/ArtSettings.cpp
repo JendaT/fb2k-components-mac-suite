@@ -44,7 +44,8 @@ CoverName storedCoverName(SettingsStore& store) {
 }
 
 AutoMode storedAutoMode(SettingsStore& store) {
-    return store.getInt(settingKey(kAutoModeKey), 0) == static_cast<int>(AutoMode::Save) ? AutoMode::Save : AutoMode::Off;
+    const std::int64_t value = store.getInt(settingKey(kAutoModeKey), 0);
+    return value == 1 || value == 2 ? static_cast<AutoMode>(value) : AutoMode::Off;
 }
 
 int storedSmallest(SettingsStore& store) {

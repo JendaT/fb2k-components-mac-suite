@@ -2,7 +2,9 @@
 #include "album_art/HostGate.h"
 #include "album_art/fb2k/ArtPanels.h"
 #include "album_art/fb2k/ArtworkEmbed.h"
+#include "album_art/fb2k/CoverFallback.h"
 #include "album_art/fb2k/HostAlbum.h"
+#include "album_art/fb2k/HostPanel.h"
 #include "common/Text.h"
 
 namespace {
@@ -109,6 +111,62 @@ TEST(selectedAlbums) {
     CHECK(w.playlists.all.size() == 2 && w.playlists.active == 1);
     CHECK_EQ(w.playlists.all.back().first, "No Certain Cover");
     CHECK_EQ(jl::text::join(w.playlists.all.back().second, ";"), kSong);
+}
+
+TEST(shownWithoutSaving) {
+    host();
+    World w;
+    addAlbum(w, *coverFiles);
+    startCovers();
+    executor().runAll();
+    const std::string second = "file://" + kFolder + "02.flac";
+    const auto front = pfc::list_single_ref_t<GUID>(album_art_ids::cover_front), back = pfc::list_single_ref_t<GUID>(album_art_ids::cover_back);
+    const auto shows = [&](const std::string& path, const pfc::list_base_const_t<GUID>& types) -> std::string {
+        metadb_handle_list tracks;
+        tracks.add_item(w.track(path));
+        try {
+            const auto extractor = openShownCover(tracks, types);
+            CHECK_EQ(extractor->query_paths(album_art_ids::cover_front, w.abort)->get_count(), 0u);
+            bool other = true;
+            try { extractor->query(album_art_ids::disc, w.abort); } catch (const exception_album_art_not_found&) { other = false; }
+            CHECK(!other);
+            const album_art_data_ptr data = extractor->query(album_art_ids::cover_front, w.abort);
+            return {static_cast<const char*>(data->data()), data->size()};
+        } catch (const exception_album_art_not_found&) {
+            return "none";
+        }
+    };
+    const auto changeMode = [&](int mode) {
+        coverSettings->setInt("foo_jl_album_art.auto.mode", mode);
+        w.refreshes.calls.clear();
+        artSettingsChanged().notify();
+        return w.refreshes.calls.size();
+    };
+    changeMode(1);
+    Picture p;
+    p.bytes = std::make_shared<const Bytes>(Bytes{'p', 'i', 'c'});
+    artWrites().post([&](WriteGate::Turn&) {
+        const std::string folder = siblingOf(kSong, "");
+        CHECK(coverCache()->add({.location = kSong, .key = albumKey(folder, "Record"), .album = "Record", .source = "TIDAL"}, p));
+    });
+    executor().runAll();
+    CHECK_EQ(shows(kSong, front), "pic");
+    CHECK_EQ(shows(second, front), "pic");                         // the same album
+    CHECK_EQ(shows(kSong, back), "none");
+    CHECK_EQ(shows("file://" + kFolder + "03.flac", front), "none");   // its tags are unknown
+    CHECK_EQ(changeMode(2), 0u);
+    CHECK_EQ(changeMode(0), 1u);                                   // what showed it looks again
+    CHECK_EQ(shows(kSong, front), "none");
+    CHECK_EQ(changeMode(1), 1u);
+
+    ArtPanels::instance().playingTrack(w.track(second));
+    w.refreshes.calls.clear();
+    clearShownCovers();
+    executor().runAll();
+    CHECK(w.refreshes.calls == std::vector<Strings>({{"01.flac#0", "02.flac#0"}}));   // one track of each album, and the one that plays
+    CHECK(shows(kSong, front) == "none" && coverCache()->size() == 0);
+    ArtPanels::instance().playingTrack({});
+    executor().runAll();
 }
 
 TEST(quit) {

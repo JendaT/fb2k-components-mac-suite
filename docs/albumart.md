@@ -89,7 +89,7 @@ for panels in layouts, the slideshow, and the list of saved covers.
 *New in 1.3.0. Off until you switch it on.*
 
 In **Preferences > Display > Album Art** set **Playing album has no cover** to
-**Save one to the album folder**. Ten seconds after a track starts, the
+**Save one to the album folder**, or to **Show one without saving it**. Ten seconds after a track starts, the
 component looks for a cover if its album has none. No panel has to be open.
 
 - It saves only a cover that is proved: the online album has the same track list,
@@ -101,6 +101,14 @@ component looks for a cover if its album has none. No panel has to be open.
   are folders that Intake works on.
 - An album without a certain match is tried again after 30 days, or when you
   switch on another source.
+
+With **Show one without saving it** nothing goes to the album folder: the cover is
+kept in a cache of up to 500 MB, and foobar2000 gets it from there for its own
+panels and for other components too. A cover that can't be saved, on a read-only drive
+for example, is shown this way as well. The panel's right-click menu then says "Cover
+from TIDAL, 1400 x 1400, not saved". A cover of the album's own always comes first.
+**Clear** in the preferences removes all covers that are only shown, and with
+**Do nothing** none of them is shown.
 
 ### Find Covers for Selected Albums
 

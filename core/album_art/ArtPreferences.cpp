@@ -65,7 +65,8 @@ std::vector<SettingRow> artPage(const ArtPageHooks& hooks) {
     every.enabled = [](SettingsStore& store) { return storedSlideshow(store).on; };
 
     SettingRow automatic = choice(settingKey(kAutoModeKey), "Playing album has no cover:", "Ten seconds after a track of it has started", static_cast<int>(AutoMode::Off),
-                                  {{static_cast<int>(AutoMode::Off), "Do nothing"}, {static_cast<int>(AutoMode::Save), "Save one to the album folder"}});
+                                  {{static_cast<int>(AutoMode::Off), "Do nothing"}, {static_cast<int>(AutoMode::Show), "Show one without saving it"},
+                                   {static_cast<int>(AutoMode::Save), "Save one to the album folder"}});
     automatic.spokenName = "When the album I play has no cover";
     automatic.read = [](SettingsStore& store) { return static_cast<double>(storedAutoMode(store)); };
     SettingRow smallest = choice(settingKey(kSmallestKey), "Smallest size:", "Of the shorter side", kSmallestDefault, {});
@@ -82,6 +83,16 @@ std::vector<SettingRow> artPage(const ArtPageHooks& hooks) {
     SettingRow stop{.kind = Kind::Button, .id = std::string(kRowStopSelected), .label = "Stop", .sameLine = true};
     stop.spokenName = "Stop looking for covers for the selected albums";
     stop.visible = [ask = hooks.selected](SettingsStore&) { return !ask().empty(); };
+
+    SettingRow shown = note(kRowShown, "");
+    shown.format = [ask = hooks.shown](double) {
+        constexpr std::uint64_t kMega = 1'000'000;
+        const std::uint64_t bytes = ask();
+        return "Covers shown without saving: " + (bytes == 0 ? "none" : std::to_string((bytes + kMega - 1) / kMega) + " MB");
+    };
+    SettingRow clear{.kind = Kind::Button, .id = std::string(kRowClearShown), .label = "Clear", .sameLine = true};
+    clear.spokenName = "Clear the covers shown without saving";
+    clear.visible = [ask = hooks.shown](SettingsStore&) { return ask() > 0; };
 
     return {
         heading("Automatic covers"),
@@ -116,6 +127,8 @@ std::vector<SettingRow> artPage(const ArtPageHooks& hooks) {
         heading("Saved covers"),
         note(kRowSavedCovers, ""),
         note("saved.help", "The last 200 pictures saved to album folders. Undo moves the file to the Trash and puts a replaced one back. The album then gets no automatic one."),
+        std::move(shown),
+        std::move(clear),
     };
 }
 

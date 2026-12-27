@@ -31,7 +31,7 @@ CoverName storedCoverName(SettingsStore& store);
 
 // What happens when the album that plays has no cover: kAutoModeKey. The numbers are stored; any other is Off.
 inline constexpr const char *kAutoModeKey = "auto.mode", *kSmallestKey = "auto.min_pixels", *kSkipFoldersKey = "auto.skip_folders";
-enum class AutoMode : int { Off = 0, Save = 2 };
+enum class AutoMode : int { Off = 0, Show = 1, Save = 2 };           // Show: from CoverCache, and nothing is saved
 AutoMode storedAutoMode(SettingsStore& store);
 inline constexpr int kSmallestChoices[] = {300, 500, 1000, 1400}, kSmallestDefault = 500;   // pixels of the shorter side
 int storedSmallest(SettingsStore& store);

@@ -16,7 +16,8 @@ struct Page {
     std::shared_ptr<jl::SettingsStore> store = jl::makeMemorySettings();
     TidalState tidal = TidalState::Ready;
     std::string selected;
-    std::vector<SettingRow> rows = artPage({.tidal = [this] { return tidal; }, .automatic = [] { return "Off"; }, .selected = [this] { return selected; }});
+    std::uint64_t shown = 0;
+    std::vector<SettingRow> rows = artPage({.tidal = [this] { return tidal; }, .automatic = [] { return "Off"; }, .selected = [this] { return selected; }, .shown = [this] { return shown; }});
 
     const SettingRow& row(std::string_view id) const {
         const auto found = std::ranges::find(rows, id, &SettingRow::id);
@@ -58,7 +59,8 @@ TEST(theRows) {
 TEST(automatic) {
     Page p;
     CHECK(p.enabled("auto.min_pixels"));                           // it holds for the selected albums too
-    CHECK(!p.change("auto.mode", 1));                              // showing without saving isn't built yet
+    CHECK(p.change("auto.mode", 1) && storedAutoMode(*p.store) == AutoMode::Show);
+    CHECK(!p.change("auto.mode", 3));
     CHECK(p.change("auto.mode", 2) && storedAutoMode(*p.store) == AutoMode::Save);
     for (const int pixels : {300, 500, 1000, 1400}) CHECK(p.change("auto.min_pixels", pixels) && storedSmallest(*p.store) == pixels);
     CHECK(!p.change("auto.min_pixels", 600));
@@ -74,6 +76,19 @@ TEST(selectedAlbums) {
     p.selected = "12 of 34, 7 saved";
     CHECK_EQ(jl::settingText(state, *p.store), "Selected albums: 12 of 34, 7 saved");
     CHECK(stop.visible(*p.store));
+}
+
+TEST(shownWithoutSaving) {
+    Page p;
+    const SettingRow &size = p.row(kRowShown), &clear = p.row(kRowClearShown);
+    CHECK(clear.sameLine && clear.kind == Kind::Button && &clear == &size + 1);
+    CHECK_EQ(jl::settingText(size, *p.store), "Covers shown without saving: none");
+    CHECK(!clear.visible(*p.store));
+    for (const auto& [bytes, text] : {std::pair(1, "1 MB"), std::pair(38'000'000, "38 MB"), std::pair(38'000'001, "39 MB")}) {
+        p.shown = static_cast<std::uint64_t>(bytes);
+        CHECK_EQ(jl::settingText(size, *p.store), std::string("Covers shown without saving: ") + text);
+        CHECK(clear.visible(*p.store));
+    }
 }
 
 TEST(sources) {

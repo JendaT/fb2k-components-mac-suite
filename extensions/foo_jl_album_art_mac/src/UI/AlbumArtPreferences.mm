@@ -96,7 +96,8 @@ struct ShownRow {
     y += 30;
 
     const std::vector<SettingRow> rows = jl::album_art::artPage({.tidal = AlbumArtTidalState, .automatic = [] { return jl::album_art::autoCovers().state(); },
-                                                                         .selected = [] { return jl::album_art::autoCovers().selected(); }});
+                                                                         .selected = [] { return jl::album_art::autoCovers().selected(); },
+                                                                         .shown = [] { return jl::album_art::coverCache()->size(); }});
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const BOOL goesOn = i + 1 < rows.size() && rows[i + 1].sameLine;
         const CGFloat height = [self addRow:rows[i] at:y goesOn:goesOn];
@@ -169,7 +170,7 @@ struct ShownRow {
             break;
         }
         case Kind::Button: {                                       // beside a long note
-            NSButton *button = [self addButton:label action:@selector(stopSelected:) at:NSZeroPoint];
+            NSButton *button = [self addButton:label action:row.id == jl::album_art::kRowClearShown ? @selector(clearShown:) : @selector(stopSelected:) at:NSZeroPoint];
             button.frame = NSMakeRect(kWidth - JLPrefsLeftMargin - kNoteButton, y, kNoteButton, NSHeight(button.frame));
             button.accessibilityLabel = jl::ns(row.spokenName);
             control = button;
@@ -385,6 +386,7 @@ struct ListColumn { NSString *name, *title; CGFloat width; };
 }
 
 - (void)stopSelected:(NSButton *)sender { jl::album_art::autoCovers().stopSelected(); }
+- (void)clearShown:(NSButton *)sender { jl::album_art::clearShownCovers(); }
 
 - (void)showComponentInfo:(NSButton *)sender {
     JLShowComponentInfo(sender, JLComponentInfoRows());

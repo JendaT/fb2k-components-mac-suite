@@ -46,7 +46,8 @@ struct Bench {
     std::shared_ptr<Asked> prompts = std::make_shared<Asked>();
     WriteGate gate{executor->makeLane("files", Priority::Utility)};
     std::shared_ptr<AutoCovers> automatic = std::make_shared<AutoCovers>(
-        AutoParts{.host = host, .covers = std::make_shared<CoverLog>(std::make_shared<MemoryFiles>(), "/covers.json", executor, path::Style::Posix), .settings = makeMemorySettings(), .executor = executor, .gate = gate}, path::Style::Posix);
+        AutoParts{.host = host, .covers = std::make_shared<CoverLog>(std::make_shared<MemoryFiles>(), "/covers.json", executor, path::Style::Posix),
+                  .shown = std::make_shared<CoverCache>(std::make_shared<MemoryFiles>(), "/covers", std::make_shared<ManualClock>(), path::Style::Posix), .settings = makeMemorySettings(), .executor = executor, .gate = gate}, path::Style::Posix);
     std::vector<TrackInfo> opened;
     void find(SelectedAlbums albums) { findSelected(std::move(albums), {automatic, prompts, [this](std::vector<TrackInfo> t) { opened = std::move(t); }}); }
 };

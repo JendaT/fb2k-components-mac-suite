@@ -96,6 +96,12 @@ struct Bench : AutoHost, WriteHost, ArtHost, Log {
         const auto text = files->textAt(kMount + "/" + folder + "/cover.jpg");
         return !text ? "none" : text->empty() ? "empty" : nameOf(bytes(*text));
     }
+    // What foobar2000 gets for this track when it has found no cover.
+    std::string fallback(const TrackInfo& t = track()) const {
+        const auto c = coverToShow(t, *shown, *log, *settings, kStyle);
+        const auto picture = c ? shown->read(*c) : std::nullopt;
+        return picture ? nameOf(*picture) : "none";
+    }
     std::string said(const std::string& folder = "Music/Album") const { return covers->line(kDrive + "/" + folder); }
     // Another start of foobar2000.
     void restart() {
@@ -108,7 +114,7 @@ struct Bench : AutoHost, WriteHost, ArtHost, Log {
         const auto codec = std::make_shared<FakeCodec>();
         const std::shared_ptr<Clock> clock(std::shared_ptr<void>(), &executor->clock());
         const auto finder = std::make_shared<CoverFinder>([this] { return ArtworkSources{source}; }, std::make_shared<PictureLoader>(http, executor, codec), codec, executor, clock, self);
-        return std::make_shared<AutoCovers>(AutoParts{.host = self, .finder = finder, .sources = [this] { return ids; }, .online = [this] { return online; }, .covers = log, .writer = self, .art = self,
+        return std::make_shared<AutoCovers>(AutoParts{.host = self, .finder = finder, .sources = [this] { return ids; }, .online = [this] { return online; }, .covers = log, .shown = shown, .writer = self, .art = self,
                                                       .files = files, .settings = settings, .executor = executor, .clock = clock, .calendar = std::make_shared<FixedCalendar>(), .log = self, .gate = gate}, kStyle);
     }
 
@@ -120,6 +126,8 @@ struct Bench : AutoHost, WriteHost, ArtHost, Log {
     std::set<std::string> ids = {"caa"};
     WriteGate gate{executor->makeLane("files", Priority::Utility)};
     std::shared_ptr<CoverLog> log = newLog();
+    std::shared_ptr<MemoryFiles> caches = std::make_shared<MemoryFiles>();
+    std::shared_ptr<CoverCache> shown = std::make_shared<CoverCache>(caches, "/covers", std::shared_ptr<Clock>(std::shared_ptr<void>(), &executor->clock()), kStyle);
     std::shared_ptr<AutoCovers> covers = make();
     std::optional<CoverState> state;
     std::optional<FolderVerdict> verdict;
@@ -147,7 +155,7 @@ TEST(savesAProvedOne) {
 }
 
 TEST(offByDefault) {
-    for (const int mode : {-1, 0, 1, 3}) {
+    for (const int mode : {-1, 0, 3}) {
         Bench b;
         if (mode < 0) {                                            // never chosen
             b.settings = makeMemorySettings();
@@ -354,12 +362,194 @@ TEST(anUnreadableListOfFolders) {
     CHECK(b.covers->state().starts_with("They rest: the list of folders"));
 }
 
+// What can't be saved is shown.
 TEST(aReadOnlyDrive) {
     Bench b;
     b.canWrite = false;
     b.play();
-    CHECK(b.source->asked.empty() && b.cover() == "none");
-    CHECK_EQ(b.said(), "The folder can't be written to");
+    CHECK(b.cover() == "none" && b.fallback() == "C" && b.log->saved().empty());
+    CHECK_EQ(b.said(), "Cover from Cover Art Archive, 1400 x 1400, not saved");
+    b.play();
+    CHECK_EQ(b.source->asked, "Album;");
+
+    Bench later;                                                   // since it was looked at
+    later.beforeLook = [&](int n) { later.canWrite = n < 3; };
+    later.play();
+    CHECK(later.cover() == "none" && later.fallback() == "C");
+
+    Bench selected;                                                // those are saved or nothing
+    selected.canWrite = false;
+    selected.covers->lookFor({Bench::track()}, [](const SelectedReport& r) { CHECK((r.others == std::map<std::string, int>{{"The folder can't be written to", 1}})); });
+    selected.settle();
+    CHECK(selected.source->asked.empty() && selected.fallback() == "none");
+    selected.beforeLook = [&](int n) { selected.canWrite = n < 4; };   // not until the save
+    selected.canWrite = true;
+    selected.covers->lookFor({Bench::track()}, [](const SelectedReport& r) { CHECK_EQ(r.others.begin()->first, "The folder can't be written to"); });
+    selected.settle();
+    CHECK(selected.source->asked == "Album;" && selected.fallback() == "none" && selected.shown->all().empty());
+
+    Bench off;                                                     // switched off before the write fails
+    off.beforeLook = [&](int n) {
+        off.canWrite = n < 3;
+        if (n == 3) off.settings->setInt("foo_jl_album_art.auto.mode", 0);
+    };
+    off.play();
+    CHECK(off.source->asked == "Album;" && off.shown->all().empty());
+}
+
+TEST(shownWithoutSaving) {
+    Bench b;
+    b.settings->setInt("foo_jl_album_art.auto.mode", 1);
+    CHECK_EQ(b.covers->state(), "Nothing shown yet");
+    b.play();
+    CHECK(b.cover() == "none" && b.log->saved().empty() && b.files->paths().size() == 5);   // the song and the folders around it
+    CHECK_EQ(b.fallback(), "C");
+    CHECK_EQ(b.said(), "Cover from Cover Art Archive, 1400 x 1400, not saved");
+    CHECK_EQ(b.covers->state(), "Last: Album, from Cover Art Archive, not saved, 2024-10-04");
+    CHECK(b.refreshed.starts_with("mac-volume://ID/Music/Album/01.flac /covers/"));
+    b.play();
+    CHECK_EQ(b.source->asked, "Album;");                           // it is there
+    b.settings->setInt("foo_jl_album_art.auto.min_pixels", 1400);
+    b.play();
+    CHECK_EQ(b.source->asked, "Album;");
+
+    CHECK_EQ(b.fallback(Bench::track("Music/Album", "Another")), "none");
+    CHECK_EQ(b.fallback(Bench::track("Music/B")), "none");
+    b.settings->setInt("foo_jl_album_art.auto.mode", 0);
+    CHECK(b.fallback() == "none" && b.said().empty());
+
+    // Saving goes on from there, and then nothing is left to show.
+    b.settings->setInt("foo_jl_album_art.auto.mode", 2);
+    b.covers->settingsChanged();
+    b.executor->advance(10s);
+    b.settle();
+    CHECK(b.cover() == "C" && b.shown->all().empty() && b.fallback() == "none");
+    CHECK_EQ(b.covers->state(), "Last: Album, from Cover Art Archive, 2024-10-04");
+}
+
+TEST(theLastOne) {
+    Bench b;
+    b.addAlbum("Music/B");
+    b.addAlbum("Music/D");
+    b.play();
+    b.canWrite = false;
+    b.offer("B");
+    b.play(Bench::track("Music/B", "B"));
+    CHECK_EQ(b.covers->state(), "Last: B, from Cover Art Archive, not saved, 2024-10-04");
+    b.canWrite = true;
+    b.offer("D");
+    b.play(Bench::track("Music/D", "D"));
+    CHECK_EQ(b.covers->state(), "Last: D, from Cover Art Archive, 2024-10-04");
+}
+
+TEST(aLargerOneIsWanted) {
+    Bench b;
+    b.http->setAnswer([](const HttpRequest&) -> Result<HttpResponse> { return FakeHttp::text(200, jpeg("Small", 600, 600)); });
+    b.settings->setInt("foo_jl_album_art.auto.mode", 1);
+    b.play();
+    CHECK_EQ(b.fallback(), "Small");
+    b.http->setAnswer([](const HttpRequest&) -> Result<HttpResponse> { return FakeHttp::text(200, jpeg("C", 1400, 1400)); });
+    b.settings->setInt("foo_jl_album_art.auto.min_pixels", 1000);
+    b.play();
+    CHECK(b.fallback() == "C" && b.shown->all().size() == 1);
+}
+
+TEST(shownByTheSameRules) {
+    const auto shows = [](const std::function<void(Bench&)>& change) {
+        Bench b;
+        b.settings->setInt("foo_jl_album_art.auto.mode", 1);
+        change(b);
+        b.play();
+        CHECK(b.cover() != "C" && b.log->saved().empty());
+        return b.fallback();
+    };
+    CHECK_EQ(shows([](Bench&) {}), "C");
+    CHECK_EQ(shows([](Bench& b) { b.source->list = tracks(9); }), "none");
+    CHECK_EQ(shows([](Bench& b) { b.verdict = FolderVerdict{false, "Several albums in this folder", {}}; }), "none");
+    CHECK_EQ(shows([](Bench& b) { b.state = CoverState::Unreachable; }), "none");
+    CHECK_EQ(shows([](Bench& b) { b.files->addFile(kMount + "/Music/Album/.intake.json", "{}"); }), "none");
+    CHECK_EQ(shows([](Bench& b) { storeSkipFolders(*b.settings, {"mac-volume://ID/Music"}); }), "none");
+    CHECK_EQ(shows([](Bench& b) { b.files->addFile(kMount + "/Music/Album/folder.png", jpeg("Mine")); }), "none");
+    CHECK_EQ(shows([](Bench& b) { b.caches->setFreeSpace(3); }), "none");
+}
+
+// The album has got a cover from elsewhere.
+TEST(noLongerShown) {
+    Bench b;
+    b.settings->setInt("foo_jl_album_art.auto.mode", 1);
+    b.play();
+    b.files->addFile(kMount + "/Music/Album/cover.jpg", jpeg("Mine"));
+    b.play();
+    CHECK(b.shown->all().empty() && b.said().empty() && b.cover() == "Mine");
+}
+
+TEST(anUndoneCoverIsntShown) {
+    Bench b;
+    b.settings->setInt("foo_jl_album_art.auto.mode", 1);
+    b.verdict = FolderVerdict{true, "", {.artist = "Artist", .album = "Album", .tracks = tracks(10)}};
+    const TrackInfo disc = Bench::track("Music/Album", "Album CD1");   // named otherwise by this track than by the folder
+    b.play(disc);
+    CHECK_EQ(b.fallback(disc), "C");
+    TrackInfo folder = Bench::track();
+    Picture p;
+    p.bytes = shared("x");
+    const SavedCover saved = savedCoverOf(folder, {}, p, {.path = kMount + "/Music/Album/cover.jpg"}, SavedBy::Hand, {}, kStyle);
+    b.log->add(saved);
+    b.log->undone(saved.id);
+    CHECK(b.fallback(disc) == "none" && b.said().empty());
+
+    Bench same;                                                    // named as the track names it
+    same.settings->setInt("foo_jl_album_art.auto.mode", 1);
+    ShownCover shown{.location = disc.location, .key = albumKey(kDrive + "/Music/Album", disc.album), .album = "Album", .source = "TIDAL"};
+    same.shown->add(shown, p);
+    SavedCover hand = savedCoverOf(disc, {}, p, {.path = kMount + "/Music/Album/cover.jpg"}, SavedBy::Hand, {}, kStyle);
+    CHECK_EQ(same.fallback(disc), "-");
+    same.log->add(hand);
+    same.log->undone(hand.id);
+    CHECK_EQ(same.fallback(disc), "none");
+}
+
+// From saving to showing while the search is under way: nothing is saved any more.
+TEST(theChoiceChangesMeanwhile) {
+    Bench b;
+    b.source->silent = true;
+    b.play();
+    b.settings->setInt("foo_jl_album_art.auto.mode", 1);
+    b.covers->settingsChanged();
+    CHECK_EQ(b.source->cancels, 1);
+    b.source->silent = false;
+    b.executor->advance(10s);
+    b.settle();
+    CHECK(b.cover() == "none" && b.fallback() == "C");
+
+    // When the write waits for its turn
+    Bench late;
+    late.beforeLook = [&](int n) { if (n == 3) late.executor->stallLane("files", true); };
+    late.play();
+    late.settings->setInt("foo_jl_album_art.auto.mode", 1);
+    late.covers->settingsChanged();
+    late.executor->stallLane("files", false);
+    late.settle();
+    CHECK_EQ(late.cover(), "none");
+
+    Bench off;
+    off.settings->setInt("foo_jl_album_art.auto.mode", 1);
+    off.beforeLook = [&](int n) { if (n == 3) off.executor->stallLane("files", true); };
+    off.play();
+    off.settings->setInt("foo_jl_album_art.auto.mode", 0);
+    off.covers->settingsChanged();
+    off.executor->stallLane("files", false);
+    off.settle();
+    CHECK(off.shown->all().empty() && off.refreshed.empty());
+}
+
+TEST(selectedOnesAreSavedAlsoWhileOthersAreShown) {
+    Bench b;
+    b.settings->setInt("foo_jl_album_art.auto.mode", 1);
+    b.play();
+    b.covers->lookFor({Bench::track()}, [](const SelectedReport& r) { CHECK_EQ(r.saved, 1); });
+    b.settle();
+    CHECK(b.cover() == "C" && b.shown->all().empty() && b.log->saved().size() == 1);
 }
 
 TEST(twoDiscs) {
@@ -434,9 +624,14 @@ TEST(errorsInARow) {
         b.play(Bench::track("Music/" + name, name));
         CHECK_EQ(b.cover("Music/" + name), "none");
     }
-    CHECK_EQ(b.source->asked, "A0;A1;A2;");
-    CHECK(b.said("Music/A0").starts_with("Not saved: "));
-    CHECK(b.said("Music/A4").starts_with("Saving to this drive has failed several times"));
+    CHECK_EQ(b.source->asked, "A0;A1;A2;A3;A4;");
+    CHECK(b.said("Music/A0").starts_with("Not saved, only shown: "));
+    CHECK_EQ(b.said("Music/A4"), "Cover from Cover Art Archive, 1400 x 1400, not saved");   // it wasn't tried
+    for (int i = 0; i < 5; ++i) CHECK_EQ(b.fallback(Bench::track("Music/A" + std::to_string(i), "A" + std::to_string(i))), "C");
+    std::string why;
+    b.covers->lookFor({Bench::track("Music/A4", "A4")}, [&](const SelectedReport& r) { why = r.others.begin()->first; });
+    b.settle();
+    CHECK(why.starts_with("Saving to this drive has failed several times"));
     CHECK(b.log->saved().empty());
 }
 

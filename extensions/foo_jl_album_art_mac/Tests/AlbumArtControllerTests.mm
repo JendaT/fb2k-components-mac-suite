@@ -912,6 +912,23 @@ void testCoverLists() {
     CHECK_STR_EQ([control(page, @"Smallest size:") titleOfSelectedItem], @"500 pixels", "its default");
     CHECK_TRUE(says(page, @"Nothing saved yet"), "how it stands");
 
+    pick(page, @"When the album I play has no cover", @"Show one without saving it");
+    CHECK_TRUE(jl::album_art::storedAutoMode(*settings) == jl::album_art::AutoMode::Show, "only shown");
+    CHECK_TRUE(says(page, @"Nothing shown yet"), "how it stands then");
+    CHECK_TRUE(says(page, @"Covers shown without saving: none"), "nothing is kept");
+    NSButton *const clear = (NSButton *)control(page, @"Clear the covers shown without saving");
+    CHECK_TRUE(clear.hidden, "nothing to clear");
+    jl::album_art::Picture picture;
+    picture.bytes = std::make_shared<const jl::Bytes>(jl::Bytes{1});
+    CHECK_TRUE((bool)jl::album_art::coverCache()->add({.location = "/a/01.flac", .key = "k", .album = "Album", .source = "TIDAL"}, picture), "one is shown");
+    jl::album_art::artSettingsChanged().notify();
+    CHECK_TRUE(says(page, @"Covers shown without saving: 1 MB") && !clear.hidden, "what it takes up");
+    const size_t uncleared = story.size();
+    [clear performClick:nil];
+    CHECK_TRUE(told(uncleared, "clears the covers that are only shown"), "all of them");
+    (void)jl::album_art::coverCache()->clear();
+    pick(page, @"When the album I play has no cover", @"Save one to the album folder");
+
     NSTableView *folders = [page valueForKey:@"folderTable"], *covers = [page valueForKey:@"coverTable"];
     NSButton *remove = [page valueForKey:@"remove"], *undo = [page valueForKey:@"undo"];
     jl::album_art::storeSkipFolders(*settings, {"/a", "/b"});

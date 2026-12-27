@@ -259,12 +259,17 @@ std::shared_ptr<CoverLog> coverLog() {
     static auto *const log = new auto(std::make_shared<CoverLog>(std::make_shared<MemoryFiles>(), "/covers.json", std::shared_ptr<Executor>(std::shared_ptr<void>(), &hostExecutor())));
     return *log;
 }
+std::shared_ptr<CoverCache> coverCache() {
+    static auto *const cache = new auto(std::make_shared<CoverCache>(std::make_shared<MemoryFiles>(), "/covers", std::make_shared<ManualClock>()));
+    return *cache;
+}
+void clearShownCovers() { fakes::note("clears the covers that are only shown"); }
 AlbumNote albumNote(const metadb_handle_ptr &) { return fakes::albumNote; }
 // For the preferences, which only ask it how it stands.
 AutoCovers &autoCovers() {
     static std::shared_ptr<AutoCovers> one;
     static auto *const gate = new WriteGate(nullptr);
-    one = std::make_shared<AutoCovers>(AutoParts{.covers = coverLog(), .settings = fakes::settings, .calendar = std::make_shared<FixedCalendar>(), .gate = *gate});
+    one = std::make_shared<AutoCovers>(AutoParts{.covers = coverLog(), .shown = coverCache(), .settings = fakes::settings, .calendar = std::make_shared<FixedCalendar>(), .gate = *gate});
     return *one;
 }
 void undoSavedCover(const std::string &id) { fakes::note("undo of " + id); }

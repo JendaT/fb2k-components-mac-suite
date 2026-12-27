@@ -96,6 +96,7 @@ private:
 struct SavedRow { std::string id, album, source, size, time, tip; };
 std::vector<SavedRow> savedRows(const CoverLog& covers, const LocalCalendar& calendar);
 
+std::string sizeText(Size pixels);                                 // "1400 x 1300"
 std::string savedLine(const SavedCover& cover);                    // "Cover saved from TIDAL, 1400 x 1400"
 
 JL_COMPONENT_END

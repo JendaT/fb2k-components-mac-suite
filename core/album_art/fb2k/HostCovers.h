@@ -21,14 +21,21 @@ struct CoverPlatform {
     std::shared_ptr<LocalCalendar> calendar;
     std::shared_ptr<Prompts> prompts;
     std::shared_ptr<Log> log;
-    std::string folder;                                            // for the list; it may have to be made
+    std::string folder, cacheFolder;                               // for the list, and for the covers that are only shown; they may have to be made
 };
 CoverPlatform coverPlatform();                                     // each platform's own files define it
 
 std::shared_ptr<CoverLog> coverLog();
+std::shared_ptr<CoverCache> coverCache();
 void startCovers();                                                // when foobar2000 has started
 AutoCovers& autoCovers();
 void findCoversOf(metadb_handle_list_cref tracks);                 // of their albums, once the user has agreed
+
+void clearShownCovers();                                           // and the panels show none of them any more
+
+// For CoverFallback, on any thread. Nothing before startCovers and once foobar2000 quits.
+std::optional<ShownCover> shownCoverOf(const metadb_handle_ptr& track);
+std::optional<Bytes> readShownCover(const ShownCover& cover);      // waits for the computer's own disk
 
 AlbumNote albumNote(const metadb_handle_ptr& track);               // of the folder it is in
 void undoSavedCover(const metadb_handle_ptr& track);               // the one that albumNote names

@@ -13,8 +13,6 @@ namespace {
 
 constexpr int kMostDamaged = 100;                                  // files put aside
 
-std::string sizeText(Size pixels) { return num::fixed(pixels.w, 0) + " x " + num::fixed(pixels.h, 0); }
-
 // A name and nothing else: what is read from the file goes into paths.
 bool isName(const std::string& s) { return !s.empty() && s != "." && s != ".." && s.find_first_of("/\\") == s.npos; }
 
@@ -258,6 +256,8 @@ bool CoverLog::wasTried(const std::string& key, const std::set<std::string>& sou
     const auto ago = now > t.when ? now - t.when : t.when - now;   // the clock may have been set back
     return ago < kTriedFor && smallest >= t.smallest && std::ranges::includes(t.sources, sources);
 }
+
+std::string sizeText(Size pixels) { return num::fixed(pixels.w, 0) + " x " + num::fixed(pixels.h, 0); }
 
 std::string savedLine(const SavedCover& cover) {
     const std::string what = cover.type == RemoteType::Front ? "Cover" : remoteTypeDisplayName(cover.type);

@@ -128,6 +128,7 @@ CoverPlatform jl::album_art::coverPlatform() {
         .prompts = jl::makePrompts(),
         .log = AlbumArtLog(),
         .folder = profileFolder(),
+        .cacheFolder = jl::path::join(jl::makeFolders({})->cache(), "foo_jl_album_art/covers"),
     };
 }
 

@@ -362,5 +362,5 @@ CoverPlatform jl::album_art::coverPlatform() {
     const auto log = std::make_shared<FakeLog>();
     return {.finder = std::make_shared<CoverFinder>([] { return ArtworkSources{std::make_shared<NoCovers>()}; }, std::make_shared<PictureLoader>(std::make_shared<FakeHttp>(), shared, nullptr), nullptr, shared, clock, log),
             .sources = [] { return coverSources; }, .online = [] { return true; }, .writer = std::make_shared<FakeWriter>(), .files = coverFiles, .settings = coverSettings,
-            .clock = clock, .calendar = std::make_shared<FixedCalendar>(), .prompts = coverPrompts, .log = log, .folder = "C:\\profile"};
+            .clock = clock, .calendar = std::make_shared<FixedCalendar>(), .prompts = coverPrompts, .log = log, .folder = "C:\\profile", .cacheFolder = "C:\\caches\\covers"};
 }

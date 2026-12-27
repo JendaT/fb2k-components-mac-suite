@@ -2,12 +2,17 @@
 #include "album_art/CoverUndo.h"
 #include "album_art/HostGate.h"
 #include "album_art/SelectedCovers.h"
+#include "album_art/fb2k/ArtPanels.h"
 #include "album_art/fb2k/ArtworkEmbed.h"
 #include "album_art/fb2k/HostAlbum.h"
 #include "album_art/fb2k/HostArt.h"
 #include "album_art/fb2k/HostExecutor.h"
 #include "album_art/fb2k/HostPanel.h"
 #include "album_art/fb2k/TrackInfoReader.h"
+#include "common/Text.h"
+
+#include <atomic>
+#include <set>
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -23,23 +28,51 @@ private:
     FolderJudge judge_;
 };
 
+// The panels that show one of these albums, and foobar2000, look again.
+void artOfThemChanged(const std::vector<ShownCover>& covers) {
+    if (covers.empty() || hostIsShuttingDown()) return;
+    const auto composed = [](const std::string& folder) { return text::normalize(folder, text::Form::Composed); };
+    std::set<std::string> folders;
+    metadb_handle_list tracks;
+    for (const ShownCover& c : covers) {
+        folders.insert(composed(c.folder()));
+        tracks.add_item(metadb::get()->handle_create(c.location.c_str(), c.subsong));
+    }
+    // A panel may show another track of the album.
+    for (const TrackSource source : {TrackSource::SelectionFirst, TrackSource::PlayingFirst}) {
+        const metadb_handle_ptr track = ArtPanels::instance().trackFor(source);
+        if (track.is_valid() && folders.contains(composed(siblingOf(track->get_path(), "")))) tracks.add_item(track);
+    }
+    tracks.sort_by_pointer_remove_duplicates();
+    ArtPanels::instance().artChanged(tracks);
+}
+
 struct Covers {
     explicit Covers(CoverPlatform platform)
-        : p(std::move(platform)), log(std::make_shared<CoverLog>(p.files, path::join(p.folder, "covers.json"), executor())), art(makeArtHost(p.files)),
-          automatic(std::make_shared<AutoCovers>(AutoParts{.host = std::make_shared<Host>(p.files), .finder = p.finder, .sources = p.sources, .online = p.online, .covers = log, .writer = p.writer,
+        : p(std::move(platform)), log(std::make_shared<CoverLog>(p.files, path::join(p.folder, "covers.json"), executor())),
+          shown(std::make_shared<CoverCache>(p.files, p.cacheFolder, p.clock)), art(makeArtHost(p.files)),
+          automatic(std::make_shared<AutoCovers>(AutoParts{.host = std::make_shared<Host>(p.files), .finder = p.finder, .sources = p.sources, .online = p.online, .covers = log, .shown = shown, .writer = p.writer,
                                                            .art = art, .files = p.files, .settings = p.settings, .executor = executor(), .clock = p.clock, .calendar = p.calendar, .log = p.log, .gate = artWrites()})),
-          settings(artSettingsChanged().add([this] { automatic->settingsChanged(); })) {}
+          shows(showsNow()), settings(artSettingsChanged().add([this] {
+              automatic->settingsChanged();
+              const bool now = showsNow();
+              if (std::exchange(shows, now) != now) artOfThemChanged(shown->all());
+          })) {}
+    bool showsNow() const { return storedAutoMode(*p.settings) != AutoMode::Off; }
     static std::shared_ptr<Executor> executor() { return {std::shared_ptr<void>(), &hostExecutor()}; }
     const CoverPlatform p;
     const std::shared_ptr<CoverLog> log;
+    const std::shared_ptr<CoverCache> shown;
     const std::shared_ptr<ArtHost> art;
     const std::shared_ptr<AutoCovers> automatic;
+    bool shows;                                                    // whether foobar2000 gets the covers that are only shown
     const ObserverList<>::Token settings;
 };
 Covers& covers() {
     static auto* const all = new Covers(coverPlatform());
     return *all;
 }
+std::atomic<Covers*> started = nullptr;                            // for the other threads
 
 void openPlaylist(const std::vector<TrackInfo>& tracks) {
     if (hostIsShuttingDown()) return;
@@ -55,10 +88,41 @@ void openPlaylist(const std::vector<TrackInfo>& tracks) {
 }  // namespace
 
 std::shared_ptr<CoverLog> coverLog() { return covers().log; }
+std::shared_ptr<CoverCache> coverCache() { return covers().shown; }
 AutoCovers& autoCovers() { return *covers().automatic; }
 
 void startCovers() {
-    artWrites().post([log = coverLog()](WriteGate::Turn& turn) { if (turn.begin()) (void)log->load(); });
+    // A cover that can't be told from one that was undone isn't shown.
+    artWrites().post([log = coverLog(), shown = coverCache()](WriteGate::Turn& turn) {
+        if (!turn.begin() || !log->load()) return;
+        shown->load();
+        // Who asked before now was told that there are none.
+        hostExecutor().postMain([] { if (covers().showsNow()) artOfThemChanged(coverCache()->all()); });
+    });
+    started = &covers();
+}
+
+void clearShownCovers() {
+    if (hostIsShuttingDown()) return;
+    artWrites().post([](WriteGate::Turn& turn) {
+        if (!turn.begin()) return;
+        hostExecutor().postMain([gone = started.load()->shown->clear()] {
+            artOfThemChanged(gone);
+            coverLog()->changed().notify();
+        });
+    });
+}
+
+std::optional<ShownCover> shownCoverOf(const metadb_handle_ptr& track) {
+    const Covers* const c = started;
+    if (!c || hostIsShuttingDown()) return std::nullopt;
+    const auto info = trackInfoOf(track);
+    return info ? coverToShow(*info, *c->shown, *c->log, *c->p.settings) : std::nullopt;
+}
+
+std::optional<Bytes> readShownCover(const ShownCover& cover) {
+    const Covers* const c = started;
+    return c && !hostIsShuttingDown() ? c->shown->read(cover) : std::nullopt;
 }
 
 void findCoversOf(metadb_handle_list_cref tracks) {

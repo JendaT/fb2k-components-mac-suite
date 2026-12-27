@@ -125,7 +125,7 @@ arrows.
 ### Preferences
 
 **Preferences > Display > Album Art**:
-- **Automatic covers** - Off, or save one to the album folder; the smallest size;
+- **Automatic covers** - Off, show one without saving it, or save one to the album folder; the smallest size;
   the folders where none is ever saved; what was saved last, or why it rests;
   how far the selected albums are, with **Stop**.
 - **Sources** - A switch for each: Cover Art Archive, TIDAL, iTunes, Deezer.
@@ -136,7 +136,8 @@ arrows.
 - **View** - Hero or Classic for the panels in layouts, and the slideshow. The
   right-click menu changes the same settings.
 - **Saved covers** - The last 200 pictures saved to album folders, with **Show in
-  Finder** and **Undo**.
+  Finder** and **Undo**. Below, how much the covers take up that are only shown,
+  with **Clear**.
 
 ### In JL Shell
 
@@ -162,8 +163,19 @@ cover is saved only if:
 
 All of this is looked at again right before the save. Nothing is ever replaced.
 
+With **Show one without saving it** a cover is looked for by the same rules, but
+only shown, and the folder needn't be writable. The picture goes to
+`~/Library/Caches/foo_jl_album_art/covers` (at most 500 MB, then the oldest go), and
+foobar2000 gets it from there when it finds no cover itself, so every component that
+asks foobar2000 can show it. With saving switched on, a cover is shown like this if
+the drive is read-only or the save fails; covers for selected albums aren't. It is
+no longer shown once the album has a cover of its own, after an Undo of a cover of
+the album, after **Clear**, and with **Do nothing**. Folders in **Never save in**
+get none either.
+
 It rests until foobar2000 starts again if foobar2000 doesn't show a cover it has
-just saved, and on a drive where three saves in a row failed. It also rests while
+just saved. On a drive where three saves in a row failed nothing more is saved until
+then. It also rests while
 the list of saved covers can't be read or written, as nothing could be undone
 then. An album without a certain match is asked for again after 30 days, or if
 another source is on or a smaller size is chosen; if a source didn't answer,
@@ -315,7 +327,7 @@ foo_jl_album_art_mac/
 └── README.md
 ```
 
-The artwork types, track info, embed rules and settings, the online sources and the search over them, a panel's views, fetches, steps, menu and thumbnails (`PanelModel`), saving (`PanelSave`, `CoverWriter`, `WriteGate`), the automatic covers and those for selected albums (`AutoCovers`, `SelectedCovers`), the list of saved ones and its Undo (`CoverLog`, `CoverUndo`), and the Hero's layout, image set, slideshow gate and backdrop are plain C++ in `core/album_art`, with their tests. The part that uses the SDK (fetching, callbacks, text, tags, embedding, `HostCovers`, `CoversMenu`) is in `core/album_art/fb2k`; the palette and the shutdown gate are in `core/common`.
+The artwork types, track info, embed rules and settings, the online sources and the search over them, a panel's views, fetches, steps, menu and thumbnails (`PanelModel`), saving (`PanelSave`, `CoverWriter`, `WriteGate`), the automatic covers and those for selected albums (`AutoCovers`, `SelectedCovers`), the list of saved ones and its Undo (`CoverLog`, `CoverUndo`), the covers that are only shown (`CoverCache`), and the Hero's layout, image set, slideshow gate and backdrop are plain C++ in `core/album_art`, with their tests. The part that uses the SDK (fetching, callbacks, text, tags, embedding, `HostCovers`, `CoversMenu`, `CoverFallback`) is in `core/album_art/fb2k`; the palette and the shutdown gate are in `core/common`.
 
 ## Technical Details
 
