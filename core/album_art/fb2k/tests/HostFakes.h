@@ -295,6 +295,7 @@ struct World {
     std::string state(const std::string& path = kSong) {
         switch (coverState(track(path), abort)) {
             case CoverState::Has: return "has";
+            case CoverState::InTags: return "in tags";
             case CoverState::Missing: return "missing";
             case CoverState::Unreachable: return "unreachable";
         }

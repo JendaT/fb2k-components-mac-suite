@@ -15,6 +15,7 @@ const HostCover kNone{HostCover::Answer::None, {}}, kFailed{HostCover::Answer::F
 std::string state(const HostCover& cover, const std::string& track = kSong, bool there = true, path::Style style = kPosix) {
     switch (coverStateOf(cover, track, [&] { return there; }, style)) {
         case CoverState::Has: return "has";
+        case CoverState::InTags: return "in tags";
         case CoverState::Missing: return "missing";
         case CoverState::Unreachable: return "unreachable";
     }
@@ -25,13 +26,20 @@ std::string state(const HostCover& cover, const std::string& track = kSong, bool
 
 TEST(hasACover) {
     CHECK_EQ(state(picture({"/Volumes/music/Artist/Album/cover.jpg"})), "has");
-    CHECK_EQ(state(picture({kSong})), "has");                      // in its tags
     CHECK_EQ(state(picture({"/Volumes/music/Artist/Album/Scans/front.jpg"})), "has");
     CHECK_EQ(state(picture({"/Volumes/music/Artist/folder.jpg"})), "has");   // of a set with a folder for each disc
     CHECK_EQ(state(picture({"/stub.png", "/Volumes/music/Artist/Album/cover.jpg"})), "has");
     CHECK_EQ(state(picture({"/Volumes/Music/artist/ALBUM/cover.jpg"})), "has");
     CHECK_EQ(state(picture({"/Volumes/music/Caf\u00E9/A/cover.jpg"}), "/Volumes/music/Cafe\u0301/A/01.flac"), "has");
     CHECK_EQ(state(picture({"C:\\Music\\Album\\cover.jpg"}), "C:\\Music\\Album\\01.flac", true, kWindows), "has");
+}
+
+TEST(onlyInTheTrack) {
+    CHECK_EQ(state(picture({kSong})), "in tags");
+    CHECK_EQ(state(picture({"/Volumes/Music/artist/ALBUM/01.FLAC"})), "in tags");
+    CHECK_EQ(state(picture({"/stub.png", kSong})), "in tags");
+    CHECK_EQ(state(picture({kSong, "/Volumes/music/Artist/Album/cover.jpg"})), "has");
+    CHECK_EQ(state(picture({"tidal://track/1"}), "tidal://track/1"), "in tags");
 }
 
 TEST(aMadeUpPictureIsNone) {

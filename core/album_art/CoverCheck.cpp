@@ -10,7 +10,7 @@ namespace {
 bool same(std::string_view a, std::string_view b) { return comparablePath(a) == comparablePath(b); }
 
 bool beside(const std::string& file, const std::string& track, path::Style style) {
-    if (same(file, track) || !path::isAbsolute(track, style)) return true;
+    if (!path::isAbsolute(track, style)) return true;
     const std::string folder = path::parent(track, style), around = path::parent(folder, style);
     // Everything is in a disk's root
     const std::string& widest = around == path::root(track, style) ? folder : around;
@@ -23,7 +23,11 @@ std::string comparablePath(std::string_view path) { return text::lowerAscii(text
 
 CoverState coverStateOf(const HostCover& cover, const std::string& track, const std::function<bool()>& trackThere, path::Style style) {
     if (cover.answer == HostCover::Answer::Failed) return CoverState::Unreachable;
-    if (cover.answer == HostCover::Answer::Picture && std::ranges::any_of(cover.paths, [&](const std::string& p) { return beside(p, track, style); })) return CoverState::Has;
+    if (cover.answer == HostCover::Answer::Picture) {
+        const auto inTags = [&](const std::string& p) { return same(p, track); };
+        if (std::ranges::any_of(cover.paths, [&](const std::string& p) { return !inTags(p) && beside(p, track, style); })) return CoverState::Has;
+        if (std::ranges::any_of(cover.paths, inTags)) return CoverState::InTags;
+    }
     return trackThere() ? CoverState::Missing : CoverState::Unreachable;
 }
 

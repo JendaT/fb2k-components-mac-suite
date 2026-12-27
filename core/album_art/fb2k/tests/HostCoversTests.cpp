@@ -26,7 +26,7 @@ TEST(looks) {
     std::vector<std::string> answers;
     const auto look = [&](bool coverOnly) {
         judge.look({kSong, 0}, coverOnly, [&](AlbumLook l) {
-            answers.push_back(std::string(l.cover == CoverState::Has ? "has" : l.cover == CoverState::Missing ? "missing" : "unreachable") + (l.album.oneAlbum ? " " + l.album.album.album : ""));
+            answers.push_back(std::string(l.cover == CoverState::Has ? "has" : l.cover == CoverState::InTags ? "in tags" : l.cover == CoverState::Missing ? "missing" : "unreachable") + (l.album.oneAlbum ? " " + l.album.album.album : ""));
         });
         executor().runAll();
         return answers.empty() ? "" : answers.back();
@@ -36,6 +36,8 @@ TEST(looks) {
     CHECK_EQ(look(true), "missing");
     w.art.answers = {{{}, {"file://" + kFolder + "cover.jpg"}}};
     CHECK_EQ(look(false), "has");
+    w.art.answers = {{{}, {kSong}}};
+    CHECK_EQ(look(false), "in tags");
     w.art.answers = {{[] { throw exception_io(); }, {}}};
     CHECK_EQ(look(false), "unreachable");
     answers.clear();

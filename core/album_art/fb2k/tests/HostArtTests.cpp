@@ -13,8 +13,8 @@ TEST(coverStates) {
     w.art.answers = {{{}, {"file://" + kFolder + "cover.jpg"}}};
     CHECK_EQ(w.state(), "has");
     CHECK_EQ(w.art.asked, 1);
-    w.art.answers = {{{}, {kSong}}};                               // in its tags
-    CHECK_EQ(w.state(), "has");
+    w.art.answers = {{{}, {kSong}}};
+    CHECK_EQ(w.state(), "in tags");
     w.art.answers = {{{}, {"file://C:\\stub.png"}}};
     CHECK_EQ(w.state(), "missing");
     w.art.answers = {{{}, {}}};

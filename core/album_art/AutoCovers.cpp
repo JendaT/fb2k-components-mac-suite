@@ -223,11 +223,11 @@ std::optional<std::vector<SkipFolder>> AutoCovers::skipFolders() {
 
 bool AutoCovers::hasOrHides(const AlbumLook& look) {
     if (look.cover == CoverState::Missing) return false;
-    if (look.cover == CoverState::Has) {
-        forgetShown();
+    if (look.cover == CoverState::Unreachable) end(End::Other, kUnreadable);
+    else {
+        if (look.cover == CoverState::Has) forgetShown();
         end(End::Had);
     }
-    else end(End::Other, kUnreadable);
     return true;
 }
 

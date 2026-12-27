@@ -5,8 +5,9 @@
 
 JL_COMPONENT_BEGIN(album_art)
 
-// Whether an album has a cover. Unreachable: nobody can tell now, which is never the same as Missing.
-enum class CoverState { Has, Missing, Unreachable };
+// Whether an album has a cover. InTags: only in the tags of the track that was asked about, which says nothing of the album's others.
+// Unreachable: nobody can tell now, which is never the same as Missing.
+enum class CoverState { Has, InTags, Missing, Unreachable };
 
 // What the host said when it was asked for one picture of a track.
 struct HostCover {

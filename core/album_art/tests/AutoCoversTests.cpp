@@ -483,6 +483,21 @@ TEST(noLongerShown) {
     CHECK(b.shown->all().empty() && b.said().empty() && b.cover() == "Mine");
 }
 
+// One track has a picture in its tags and the others have none.
+TEST(stillShownForTheOthers) {
+    Bench b;
+    b.settings->setInt("foo_jl_album_art.auto.mode", 1);
+    b.play();
+    b.state = CoverState::InTags;
+    b.play();
+    b.covers->lookFor({Bench::track()}, [](const SelectedReport& r) { CHECK_EQ(r.had, 1); });
+    b.settle();
+    b.state.reset();
+    CHECK_EQ(b.fallback(), "C");
+    b.play();
+    CHECK(b.source->asked == "Album;" && b.shown->all().size() == 1);
+}
+
 TEST(anUndoneCoverIsntShown) {
     Bench b;
     b.settings->setInt("foo_jl_album_art.auto.mode", 1);

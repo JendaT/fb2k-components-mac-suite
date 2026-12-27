@@ -105,7 +105,7 @@ private:
     void save(FoundCover cover);
     void written(const FoundCover& cover, const Written& result);
     void show(FoundCover cover, const std::string& notSaved = {});   // notSaved: why, if it was to be saved
-    void forgetShown();                                            // the album has a cover of its own
+    void forgetShown();                                            // the album's folder has a cover
     void end(End how, const std::string& why = {}, bool keep = false);   // keep: `why` is the album's line() from now on
     void endAll(const std::string& why, bool keep = false);        // the same, and what it is keeps the other selected ones from a cover too
     void giveUpSelected(const std::string& why);                   // those that wait
