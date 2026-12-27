@@ -14,7 +14,8 @@ bool curveMode(SettingsStore& store) { return getNumber(store, kKeyDrawMode, kDe
 bool barsMode(SettingsStore& store) { return !curveMode(store); }
 bool filterBank(SettingsStore& store) { return getAnalysis(store) == AnalysisFilterBank; }
 bool fft(SettingsStore& store) { return !filterBank(store); }
-bool rms(SettingsStore& store) { return getNumber(store, kKeySmoothingMode, kDefaultSmoothingMode) == SmoothingRms; }
+bool rms(SettingsStore& store) { return getSmoothingMode(store) == SmoothingRms; }
+bool peakSmoothing(SettingsStore& store) { return getSmoothingMode(store) == SmoothingPeak; }
 bool colorBarStyle(SettingsStore& store) {
     const int style = getNumber(store, kKeyCurveStyle, kDefaultCurveStyle);
     return curveMode(store) && (style == CurveStyleColorBars || style == CurveStyleLineColorBars);
@@ -136,6 +137,7 @@ void writeDefaults(SettingsStore& store) {
     store.setInt(kKeySmoothingMode, kDefaultSmoothingMode);
     store.setInt(kKeySmoothing, kDefaultSmoothing);
     store.setInt(kKeyRmsMs, kDefaultRmsMs);
+    store.setInt(kKeyReleaseDbPerSec, kDefaultReleaseDbPerSec);
     store.setInt(kKeyShadowFallSpeed, kDefaultShadowFallSpeed);
     store.setInt(kKeyPeakFallDbPerSec, kDefaultPeakFallDbPerSec);
     store.setInt(kKeyPeakHoldMs, kDefaultPeakHoldMs);
@@ -256,9 +258,13 @@ std::vector<SettingRow> settingsRows() {
         "Tilts the spectrum around 1 kHz so high frequencies read higher")).format = [](double tenths) { return num::fixed(tenths / 10.0, 1) + " dB/oct"; };
 
     add(heading("Motion"));
-    add(choice(kKeySmoothingMode, kDefaultSmoothingMode, "Smoothing mode", {{SmoothingAttackDecay, "Attack / decay"}, {SmoothingRms, "RMS average"}},
-        "RMS average averages signal power over time, so levels rise and fall evenly like a real-time analyzer"));
-    add(shownIf([](SettingsStore& s) { return !rms(s); }, slider(kKeySmoothing, kDefaultSmoothing, "Smoothing", 0, 100, "")));
+    add(readBy(getSmoothingMode, choice(kKeySmoothingMode, kDefaultSmoothingMode, "Smoothing mode",
+        {{SmoothingAttackDecay, "Attack / decay"}, {SmoothingRms, "RMS average"}, {SmoothingPeak, "Peak"}},
+        "RMS average averages signal power over time, so levels rise and fall evenly like a real-time analyzer. "
+        "Peak rises at once and falls at a steady rate, like a hardware analyzer")));
+    add(shownIf(peakSmoothing, readBy(getReleaseDbPerSec, slider(kKeyReleaseDbPerSec, kDefaultReleaseDbPerSec, "Release",
+        kMinReleaseDbPerSec, kMaxReleaseDbPerSec, " dB/s", "How fast the levels fall; 20 dB/s is a common hardware setting"))));
+    add(shownIf([](SettingsStore& s) { return getSmoothingMode(s) == SmoothingAttackDecay; }, slider(kKeySmoothing, kDefaultSmoothing, "Smoothing", 0, 100, "")));
     add(shownIf(rms, readBy(getRmsMs, slider(kKeyRmsMs, kDefaultRmsMs, "Averaging time", 0, kMaxRmsMs, " ms")))).step = 5;
     add(enabledIf([](SettingsStore& s) { return !colorBarStyle(s) && s.getBool(kKeyShadowFill, kDefaultShadowFill); },
         slider(kKeyShadowFallSpeed, kDefaultShadowFallSpeed, "Shadow fall", 0, 100, "", "How fast the shadow falls (higher = faster)")))

@@ -21,7 +21,7 @@ It differs from the FFT, even from the **RTA, 1/3 octave** preset (FFT 8192, ave
 - **Range**: the bands whose centre lies within Lowest and Highest frequency, with 2% to spare so the "20 Hz" band (19.95 Hz) is kept. At 44.1 kHz the 20 kHz band's upper edge is held at 0.95 x Nyquist; at 32 kHz the 16 kHz and 20 kHz bands have no filter and read zero, keeping their place
 - **Pink noise reads flat**, since each band sums the power over the same fraction of an octave. In FFT mode pink noise falls 3 dB per octave, which a Slope makes up for; the **Filter bank, 1/3 octave** preset sets Slope to 0
 - **CPU**: every sample runs through every filter, so the cost grows with the band count and the sample rate; 1/6 and 1/12 octave show "More CPU on hi-res audio" in Preferences. Measured times are under [Filter Bank Analysis](#filter-bank-analysis)
-- RMS average, attack / decay, shadow, peaks, Mid + side and Slope work as in FFT mode
+- RMS average, attack / decay, Peak smoothing, shadow, peaks, Mid + side and Slope work as in FFT mode
 
 ### Draw Modes
 
@@ -73,8 +73,9 @@ Bars, gridlines, labels and the frequency readout all follow the selected scale.
 |------|-------------|
 | **Attack / decay** | Fast rise and slower fall, applied to the displayed dB value |
 | **RMS average** | Running average of signal power per FFT bin; levels rise and fall at one even rate, like a real-time analyzer |
+| **Peak** | Levels rise at once and fall in a straight line at the **Release** rate (3-60 dB/s, default 20), like a hardware analyzer |
 
-In **RMS average** an **Averaging time** slider (0-500 ms, in 5 ms steps) takes the place of Smoothing. Each mode keeps its own value, so switching modes does not carry an amount over that means something else in the other mode. Settings from 0.3.0, where RMS used the shared Smoothing value at 2 ms per step, carry over until the slider is moved.
+In **RMS average** an **Averaging time** slider (0-500 ms, in 5 ms steps) takes the place of Smoothing, and in **Peak** a **Release** slider does. Each mode keeps its own value, so switching modes does not carry an amount over that means something else in the other mode. Settings from 0.3.0, where RMS used the shared Smoothing value at 2 ms per step, carry over until the slider is moved.
 
 ### Spectral Slope
 
@@ -99,7 +100,7 @@ Each bar has three layers that rise instantly and fall at different rates:
 | Layer | Behavior |
 |-------|----------|
 | **Bar** | Current level, smoothed by the selected smoothing mode |
-| **Shadow** | Dim fill behind the bar that eases down at a steady medium rate; in RMS average its fall is scaled to the curve's own fall rate, so it always trails the curve |
+| **Shadow** | Dim fill behind the bar that eases down at a steady medium rate; in RMS average and Peak its fall is scaled to the curve's own fall rate, so it always trails the curve |
 | **Peak** | Thin cap that holds for a configurable time, then falls at a steady dB/s rate |
 
 The peak line is the highest of every recent level, each held for the hold time and then falling at the peak fall rate. A level that arrives during another's hold is kept, not forgotten, so neighbouring bands fall together and the line stays as smooth across frequency as the curve.
@@ -199,9 +200,10 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 
 | Setting | Description | Range | Default |
 |---------|-------------|-------|---------|
-| Smoothing mode | How levels are smoothed over time | Attack / decay, RMS average | RMS average |
+| Smoothing mode | How levels are smoothed over time | Attack / decay, RMS average, Peak | RMS average |
 | Smoothing | Attack / decay only (higher = smoother) | 0-100 | 82 |
 | Averaging time | RMS average only, in 5 ms steps | 0-500 ms | 255 ms |
+| Release | Peak only: how fast levels fall | 3-60 dB/s | 20 dB/s |
 | Shadow fall | How fast the shadow falls; disabled while the shadow is not drawn | 0-100 | 76 |
 | Peak fall | How fast peaks fall after their hold; disabled while peaks are off | 1-60 dB/s | 12 dB/s |
 | Peak hold | How long a peak stays before it falls; disabled while peaks are off | 0-2000 ms | 920 ms |
@@ -242,7 +244,8 @@ splitter horizontal style=thin
 - Band edges recomputed when the stream's sample rate changes; the DC bin is skipped
 - Peak magnitude across each band's bins (reads punchier than the average)
 - RMS average keeps a one-pole average of power for every FFT bin and reads the bars off the averaged spectrum. With nothing coming in, the curve falls at most `10 x log10(e) / tau` dB/s (about 17 dB/s at 255 ms); the shadow fall slider maps to 15-90% of that rate
-- Bar height is `(dB - (Top - Range)) / Range`, clamped to 0..1; peak fall and the RMS shadow fall are converted to height per frame against the current Range, so their dB/s rates hold at any range
+- Peak smoothing raises a bar to its new level at once and otherwise lowers it by the release, never below the new level; with nothing coming in it falls to the floor at that rate. The shadow fall slider maps to 15-90% of the release
+- Bar height is `(dB - (Top - Range)) / Range`, clamped to 0..1; peak fall, Peak smoothing's release and the shadow fall that follows a rate are converted to height per frame against the current Range, so their dB/s rates hold at any range
 - The slope is a per-bar gain of `slope x log2(f / 1 kHz)` dB at the bar's centre frequency
 - Rates for smoothing, shadow fall, peak fall, and peak hold are defined per 1/60 s and scaled by the time since the previous update, so motion is the same at any refresh rate
 

@@ -132,3 +132,33 @@ TEST(anotherRateMovesNoBar) {
         CHECK_EQ(top(p), before);
     }
 }
+
+// Up at once, then down in a straight line, also when the audio ends.
+TEST(peakSmoothingFallsAtItsRelease) {
+    for (EngineSettings settings : {EngineSettings{}, bank()}) {
+        settings.smoothingMode = SmoothingPeak;
+        settings.releaseFall = 0.004f;
+        double amplitude = 0.5;
+        Player p(settings);
+        p.stream.signal = [&](std::int64_t i, unsigned) { return amplitude * scenarios::sineAt(1000.0, p.stream.rate, i); };
+        p.frames(60);
+        const double loud = p.loudest();
+        CHECK(loud > 0.8);
+        amplitude = 0.05;                                          // 20 dB down: a quarter of the height
+        p.frames(30);                                              // the audio before the change is out of the frame
+        const double falling = p.loudest();
+        p.frames(10);
+        CHECK_NEAR(static_cast<double>(p.loudest()), falling - 0.04, 1e-4);
+        p.frames(60);
+        const double quiet = p.loudest();
+        CHECK_NEAR(quiet, loud - 0.25, 0.01);
+        amplitude = 0.5;
+        p.frames(8);
+        CHECK_NEAR(static_cast<double>(p.loudest()), loud, 0.01);
+        p.stream.playing = false;
+        p.frames(50);
+        CHECK_NEAR(static_cast<double>(p.loudest()), loud - 0.2, 0.01);
+        p.frames(250);
+        CHECK_EQ(p.loudest(), 0.0f);
+    }
+}

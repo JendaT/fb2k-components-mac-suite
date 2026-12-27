@@ -37,6 +37,7 @@ inline constexpr const char* kKeyGapPercent = "foo_jl_spectrum.gap_percent";
 inline constexpr const char* kKeySmoothing = "foo_jl_spectrum.smoothing";
 inline constexpr const char* kKeySmoothingMode = "foo_jl_spectrum.smoothing_mode";
 inline constexpr const char* kKeyRmsMs = "foo_jl_spectrum.rms_ms";
+inline constexpr const char* kKeyReleaseDbPerSec = "foo_jl_spectrum.release_db_s";
 inline constexpr const char* kKeySlopeTenths = "foo_jl_spectrum.slope_tenths";
 inline constexpr const char* kKeyShadowFallSpeed = "foo_jl_spectrum.shadow_fall_speed";
 inline constexpr const char* kKeyPeakFallSpeed = "foo_jl_spectrum.peak_fall_speed";   // up to 0.3.0: 0-100 gravity, read only to migrate
@@ -101,7 +102,8 @@ inline double freqScaleHz(int scale, double pos) {
 // How bar levels are smoothed over time
 enum SmoothingMode {
     SmoothingAttackDecay = 0,   // Fast attack, slower decay, applied to the dB display value
-    SmoothingRms = 1            // Exponential average of power per FFT bin (RTA-style)
+    SmoothingRms = 1,           // Exponential average of power per FFT bin (RTA-style)
+    SmoothingPeak = 2           // Instant rise, linear fall at the Release rate (hardware RTA)
 };
 
 // How the spectrum is drawn
@@ -170,6 +172,9 @@ constexpr int      kDefaultSmoothing  = 82;      // Attack/decay smoothing 0-100
 constexpr int      kDefaultSmoothingMode = SmoothingRms;
 constexpr int      kDefaultRmsMs      = 255;     // RMS mode: power averaging time constant (ms); falls up to ~17 dB/s
 constexpr int      kMaxRmsMs          = 500;
+constexpr int      kDefaultReleaseDbPerSec = 20; // Peak smoothing: how fast levels fall (dB/s)
+constexpr int      kMinReleaseDbPerSec = 3;
+constexpr int      kMaxReleaseDbPerSec = 60;
 constexpr int      kDefaultSlopeTenths = 10;      // Spectral slope around 1 kHz, in 0.1 dB/octave
 constexpr int      kMaxSlopeTenths    = 60;
 constexpr int      kDefaultShadowFallSpeed = 76; // Shadow band fall speed 0-100 (higher = faster)
@@ -223,6 +228,9 @@ int getNumber(SettingsStore& store, const char* key, int fallback);
 // written back.
 int getRmsMs(SettingsStore& store);
 
+// Peak smoothing's release in dB/s.
+int getReleaseDbPerSec(SettingsStore& store);
+
 // Peak line fall rate in dB/s. Up to 0.3.0 the peak fell with accelerating
 // "gravity" set by a 0-100 speed; a stored speed converts to the steady rate
 // that covers the same first 20 dB in the same time. Never written back.
@@ -234,6 +242,7 @@ int getTopDb(SettingsStore& store);
 int getRangeDb(SettingsStore& store);
 
 // These give a known value whatever is stored.
+int getSmoothingMode(SettingsStore& store);         // others read as Attack / decay
 int getWindowType(SettingsStore& store);
 int getColorMode(SettingsStore& store);
 // Whether the panel is always light (false) or dark (true), whatever
@@ -292,6 +301,7 @@ struct EngineSettings {
     float  shadowFall    = 0.012f;   // shadow band linear fall per frame
     float  peakFall      = 0.0025f;  // peak line linear fall per frame, after its hold
     float  peakHoldSec   = 0.4f;     // how long a peak holds before falling
+    float  releaseFall   = 0.0037f;  // Peak smoothing: bar linear fall per frame
 };
 // `viewBars` is the bar or point count that fits the view, taken when the
 // count follows it.

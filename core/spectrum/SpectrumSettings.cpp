@@ -30,6 +30,10 @@ int getRmsMs(SettingsStore& store) {
     return within(ms, 0, kMaxRmsMs);
 }
 
+int getReleaseDbPerSec(SettingsStore& store) {
+    return within(store.getInt(kKeyReleaseDbPerSec, kDefaultReleaseDbPerSec), kMinReleaseDbPerSec, kMaxReleaseDbPerSec);
+}
+
 int getPeakFallDbPerSec(SettingsStore& store) {
     std::int64_t rate = store.getInt(kKeyPeakFallDbPerSec, -1);
     if (rate < 0) {
@@ -50,6 +54,11 @@ int getTopDb(SettingsStore& store) { return within(store.getInt(kKeyTopDb, kDefa
 
 int getRangeDb(SettingsStore& store) {
     return oneOf(kRangeDbChoices, store.getInt(kKeyRangeDb, kDefaultRangeDb), kDefaultRangeDb);
+}
+
+int getSmoothingMode(SettingsStore& store) {
+    const std::int64_t mode = store.getInt(kKeySmoothingMode, kDefaultSmoothingMode);
+    return mode == SmoothingRms || mode == SmoothingPeak ? static_cast<int>(mode) : SmoothingAttackDecay;
 }
 
 int getWindowType(SettingsStore& store) {
@@ -128,7 +137,7 @@ EngineSettings getEngineSettings(SettingsStore& store, int viewBars) {
     s.minHz = d.minHz;
     s.maxHz = d.maxHz;
     s.smoothing = getNumber(store, kKeySmoothing, kDefaultSmoothing);
-    s.smoothingMode = getNumber(store, kKeySmoothingMode, kDefaultSmoothingMode);
+    s.smoothingMode = getSmoothingMode(store);
     s.rmsMs = getRmsMs(store);
     s.stereoMode = getNumber(store, kKeyStereoMode, kDefaultStereoMode);
     s.slopeDbPerOct = static_cast<float>(store.getInt(kKeySlopeTenths, kDefaultSlopeTenths)) / 10.0f;
@@ -150,6 +159,11 @@ EngineSettings getEngineSettings(SettingsStore& store, int viewBars) {
         const double curveFall = curveFallDbPerSec / 60.0 / s.rangeDb;
         s.shadowFall = static_cast<float>(curveFall * (0.15 + 0.75 * shadowSpeed));
     }
+    const double releaseFall = getReleaseDbPerSec(store) / 60.0 / s.rangeDb;
+    s.releaseFall = static_cast<float>(releaseFall);
+    // Peak smoothing falls about as fast as the fixed shadow rates, so the
+    // slider is scaled to its release in the same way.
+    if (s.smoothingMode == SmoothingPeak) s.shadowFall = static_cast<float>(releaseFall * (0.15 + 0.75 * shadowSpeed));
     s.peakFall = static_cast<float>(getPeakFallDbPerSec(store) / 60.0 / s.rangeDb);
     s.peakHoldSec = static_cast<float>(peakHoldMs / 1000.0);
     return s;

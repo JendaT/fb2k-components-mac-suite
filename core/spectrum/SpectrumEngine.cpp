@@ -205,6 +205,7 @@ void SpectrumEngine::configure(const SpectrumEngine::Settings& settings) {
     if (_settings.smoothing < 0)   _settings.smoothing = 0;
     if (_settings.smoothing > 100) _settings.smoothing = 100;
     _settings.rmsMs = std::max(0, std::min(_settings.rmsMs, kMaxRmsMs));
+    if (_settings.releaseFall < 0.0001f) _settings.releaseFall = 0.0001f;
     if (_settings.shadowFall < 0.0005f) _settings.shadowFall = 0.0005f;
     if (_settings.peakFall < 0.0001f) _settings.peakFall = 0.0001f;
     // The peak history grows with the hold time.
@@ -582,9 +583,11 @@ void SpectrumEngine::computeSpectrum(const std::vector<float>& in, std::vector<f
 }
 
 void SpectrumEngine::updateLayer(std::vector<float>& layer, std::vector<float>& mag, std::vector<float>& pow,
-                                   bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep) {
+                                   bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep,
+                                   float release) {
     const int bars = (int)layer.size();
     const bool rms = _settings.smoothingMode == SmoothingRms;
+    const bool peak = _settings.smoothingMode == SmoothingPeak;
     // Running power sums for octave smoothing, taken from `mag` once it holds
     // the values the bars are read from.
     const auto prepare = [&](int bins) {
@@ -604,6 +607,10 @@ void SpectrumEngine::updateLayer(std::vector<float>& layer, std::vector<float>& 
         }
         prepare(binCount);
         for (int i = 0; i < bars; ++i) layer[i] = barTarget(i, mag, _cumPow, binCount);
+    } else if (live && peak) {
+        // Up at once, down in a straight line and no further than the new level.
+        prepare(binCount);
+        for (int i = 0; i < bars; ++i) layer[i] = std::max(barTarget(i, mag, _cumPow, binCount), layer[i] - release);
     } else if (live) {
         prepare(binCount);
         for (int i = 0; i < bars; ++i) {
@@ -622,6 +629,8 @@ void SpectrumEngine::updateLayer(std::vector<float>& layer, std::vector<float>& 
         }
         prepare(bins);
         for (int i = 0; i < bars; ++i) layer[i] = barTarget(i, mag, _cumPow, bins);
+    } else if (peak) {
+        for (float& level : layer) level = std::max(0.0f, level - release);
     } else {
         // No live audio: decay everything toward zero.
         for (int i = 0; i < bars; ++i) {
@@ -705,6 +714,8 @@ bool SpectrumEngine::tick(double dt) {
     const double rmsTauMs = _settings.rmsMs;
     const float rmsKeep = rmsTauMs > 0.0 ? (float)std::exp(-(frames * 1000.0 / 60.0) / rmsTauMs) : 0.0f;
 
+    const float release = _settings.releaseFall * frames;
+
     bool gotData = false;
     const bool filterBank = _settings.analysis == AnalysisFilterBank;
     if (!_reader->isOpen()) ensureStream();
@@ -746,8 +757,8 @@ bool SpectrumEngine::tick(double dt) {
         computeSpectrum(_mid, _binMag);
         if (wantSide) computeSpectrum(_side, _binMagSide);
     }
-    updateLayer(_bars, _binMag, _binPow, gotData, binCount, attackKeep, decayKeep, rmsKeep);
-    if (wantSide) updateLayer(_sideBars, _binMagSide, _binPowSide, gotData, binCount, attackKeep, decayKeep, rmsKeep);
+    updateLayer(_bars, _binMag, _binPow, gotData, binCount, attackKeep, decayKeep, rmsKeep, release);
+    if (wantSide) updateLayer(_sideBars, _binMagSide, _binPowSide, gotData, binCount, attackKeep, decayKeep, rmsKeep, release);
 
     // Three timescales, each rising instantly to the bar and falling slower
     // than the layer beneath it: bar (fast) < shadow (medium) < peak (slowest).

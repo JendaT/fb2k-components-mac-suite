@@ -95,9 +95,10 @@ private:
     void bandLevels(const filterbank::FilterBank& bank, std::vector<float>& mag) const;
     // Windowed amplitude spectrum of `in` (fftSize samples) into `mag`.
     void computeSpectrum(const std::vector<float>& in, std::vector<float>& mag);
-    // Advance one bar layer (bars or side) from its bin magnitudes.
+    // Advance one bar layer (bars or side) from its bin magnitudes. `release`
+    // is how far Peak smoothing lets a level fall in this step.
     void updateLayer(std::vector<float>& layer, std::vector<float>& mag, std::vector<float>& pow,
-                     bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep);
+                     bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep, float release);
     void updatePeaks(double dtSec);
     void clearPeakHistory();
 
