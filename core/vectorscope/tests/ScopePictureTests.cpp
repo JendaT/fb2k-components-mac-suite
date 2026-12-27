@@ -67,7 +67,9 @@ void play(ScopeEngine& e, float right, int steps) { for (int i = 0; i < steps; +
 
 Recorder drawn(const ScopeEngine& e, std::optional<Rect> dirty = {}) {
     Recorder r;
-    ScopePicture(std::make_shared<FixedTextMeasurer>(5, 10)).draw(r, e, false, dirty ? *dirty : Rect{0, 0, e.size().w, e.size().h});
+    ScopePicture picture(std::make_shared<FixedTextMeasurer>(5, 10));
+    picture.draw(r, e, false, dirty ? *dirty : Rect{0, 0, e.size().w, e.size().h});
+    if (!dirty || intersects(*dirty, e.layout().meter)) picture.drawBars(r, e, false);
     return r;
 }
 ScopeEngine sized(const ScopeSettings& s, double w, double h) {
@@ -213,6 +215,30 @@ TEST(onlyTheDirtyPart) {
     CHECK_EQ(drawn(e, Rect{plot.x - 15, plot.y, 1, 1}).lines.size(), 1u);
 }
 
+// A frame draws the second part alone: nothing in it may stand still for long, and nothing in the first may move.
+TEST(theBarsAreDrawnApart) {
+    for (const int position : {scope_layout::MeterBottom, scope_layout::MeterRight}) {
+        ScopeSettings s = plain();
+        s.meterPosition = position;
+        ScopeEngine e = sized(s, 300, 260);
+        const auto still = [&] { Recorder r; ScopePicture(std::make_shared<FixedTextMeasurer>(5, 10)).draw(r, e, false, {0, 0, 300, 260}); return r; };
+        const auto bars = [&] { Recorder r; ScopePicture(std::make_shared<FixedTextMeasurer>(5, 10)).drawBars(r, e, false); return r; };
+        const Recorder before = still(), silent = bars();
+        CHECK_EQ(before.count("fill"), 1u + 3);                    // background, tracks
+        CHECK_EQ(before.count("text"), 5u + 3 + 3);                // M S S L R, Lo Mid Hi, -1 0 +1
+        CHECK_EQ(silent.count("fill"), 3u);                        // centre ticks
+        CHECK_EQ(silent.count("text"), 3u);
+        CHECK_EQ(silent.count("text --"), 3u);
+        play(e, 1, 100);
+        CHECK(still().lines == before.lines);
+        CHECK(bars().lines != silent.lines);
+        CHECK_EQ(bars().lines.size() + before.lines.size(), drawn(e).lines.size());
+        s.showCorrelation = false;
+        e.applySettings(s);
+        CHECK(bars().lines.empty());
+    }
+}
+
 TEST(theHostsAppearanceCountsUnderSystemOnly) {
     ScopeSettings s = plain();
     s.showCorrelation = s.showGrid = s.showLabels = false;
@@ -243,8 +269,10 @@ TEST(measuresEachTextOnce) {
     const ScopeEngine e = sized(plain(), 300, 260);
     Recorder first, second;
     picture.draw(first, e, false, {0, 0, 300, 260});
-    CHECK_EQ(text->asked.size(), 11u);                             // M S L R, Lo Mid Hi, --, -1 0 +1
+    picture.drawBars(first, e, false);
+    CHECK_EQ(text->asked.size(), 11u);                             // M S L R, Lo Mid Hi, -1 0 +1, --
     picture.draw(second, e, false, {0, 0, 300, 260});
+    picture.drawBars(second, e, false);
     CHECK_EQ(text->asked.size(), 11u);
     CHECK(first.lines == second.lines);
 }

@@ -71,6 +71,7 @@ foo_jl_vectorscope_mac/
 ├── src/
 │   ├── UI/
 │   │   ├── VectorscopeView.h/mm        # Draws a ScopePicture; trace layer, mouse
+│   │   ├── VectorscopeBarsView.h/mm    # The meter's moving part, redrawn each frame
 │   │   ├── VectorscopeController.h/mm  # Holds a ScopePanel; 60 fps timer, glass background
 │   │   └── VectorscopePreferences.h/mm # Preferences page: controls for the rows in core
 │   ├── Integration/

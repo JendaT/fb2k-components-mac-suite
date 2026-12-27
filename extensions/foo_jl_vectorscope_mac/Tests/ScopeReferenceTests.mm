@@ -18,7 +18,7 @@
 //  after a system update that is the last commit before the change in question.
 //  Then look at the pictures.
 //
-// TEST_DEPS: src/UI/VectorscopeView.mm src/UI/VectorscopeController.mm ../../core/fb2k/SdkServices.cpp
+// TEST_DEPS: src/UI/VectorscopeView.mm src/UI/VectorscopeBarsView.mm src/UI/VectorscopeController.mm ../../core/fb2k/SdkServices.cpp
 // TEST_DEPS: ../../core/vectorscope/fb2k/ScopePanel.cpp ../../core/vectorscope/fb2k/ScopeSource.cpp ../../core/vectorscope/fb2k/ScopeHost.cpp
 // TEST_DEPS: ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm ../../shared/mac/MacText.mm ../../shared/mac/MacClock.cpp
 //
@@ -27,6 +27,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #include "Reference.h"
+#import "../src/UI/VectorscopeBarsView.h"
 #import "../src/UI/VectorscopeController.h"
 #include "vectorscope/ScopeEngine.h"
 #include "vectorscope/ScopeThemes.h"
@@ -80,6 +81,12 @@ static NSString *rectText(NSRect r) { return [NSString stringWithFormat:@"%g,%g,
     // setNeedsDisplay:YES comes here too, once or more, with a rectangle without limits.
     const std::string what = rect.size.width > 1e6 ? "all" : rectText(rect).UTF8String;
     if (!NSIsEmptyRect(rect) && (g_redraws.empty() || g_redraws.back() != what)) g_redraws.push_back(what);
+    [super setNeedsDisplayInRect:rect];
+}
+@end
+@implementation VectorscopeBarsView (Test)
+- (void)setNeedsDisplayInRect:(NSRect)rect {
+    if (g_redraws.empty() || g_redraws.back() != "bars") g_redraws.push_back("bars");
     [super setNeedsDisplayInRect:rect];
 }
 @end
@@ -173,7 +180,19 @@ Bitmap drawn(VectorscopeView *view, CGFloat scale, NSRect dirty) {
     CGContextScaleCTM(ctx, scale, scale);
     [NSGraphicsContext saveGraphicsState];
     NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
-    [view.effectiveAppearance performAsCurrentDrawingAppearance:^{ [view drawRect:dirty]; }];
+    [view.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        [view drawRect:dirty];
+        // The bars' view, which lies over this one and draws in its coordinates.
+        for (NSView *above in view.subviews) {
+            const NSRect part = NSIntersectionRect(dirty, above.frame);
+            if (above.hidden || NSIsEmptyRect(part)) continue;
+            CHECK(NSEqualRects(above.bounds, above.frame), "the bars are drawn where they lie");
+            CGContextSaveGState(ctx);
+            CGContextClipToRect(ctx, above.frame);
+            [above drawRect:part];
+            CGContextRestoreGState(ctx);
+        }
+    }];
     [NSGraphicsContext restoreGraphicsState];
     CGContextRelease(ctx);
     for (size_t i = 3; i < b.rgbx.size(); i += 4) b.rgbx[i] = 0xFF;
