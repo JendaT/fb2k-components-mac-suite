@@ -125,6 +125,11 @@ TEST(theReleaseOfPeakSmoothing) {
     }
 }
 
+TEST(rangesOffered) {
+    for (const int range : {50, 60, 80, 90, 120}) CHECK_EQ(getRangeDb(*record::stored({{kKeyRangeDb, range}})), range);
+    for (const int range : {0, 40, 70, 121}) CHECK_EQ(getRangeDb(*record::stored({{kKeyRangeDb, range}})), kDefaultRangeDb);
+}
+
 TEST(unknownChannelsAreMono) {
     for (const std::int64_t mode : {-1LL, 0LL, 5LL, 4294967298LL}) CHECK_EQ(getStereoMode(*record::stored({{kKeyStereoMode, mode}})), StereoMono);
     for (const int mode : {StereoMidSide, StereoLeft, StereoRight, StereoLouder}) CHECK_EQ(getStereoMode(*record::stored({{kKeyStereoMode, mode}})), mode);

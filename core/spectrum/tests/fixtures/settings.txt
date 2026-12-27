@@ -8,7 +8,7 @@ row	6	choice	Bar style		0	0	0		Solid=0;Gradient=1;Spectrum=2
 row	7	slider	Bar gap		0	80	1		
 row	8	choice	Orientation		0	0	0		Horizontal=0;Vertical=1
 row	9	slider	Top	Level at the top of the display; lower it to fill the height with quiet music	-60	0	1		
-row	10	choice	Range	dB from the top of the display to the bottom	0	0	0		60 dB=60;80 dB=80;90 dB=90;120 dB=120
+row	10	choice	Range	dB from the top of the display to the bottom	0	0	0		50 dB=50;60 dB=60;80 dB=80;90 dB=90;120 dB=120
 row	11	toggle	Show peaks	Peak caps in Bars mode, a peak line in Curve mode; not drawn with color bars alone	0	0	0		
 row	12	toggle	Shadow fill	Dim, slow-falling fill behind the levels; not drawn with color bars	0	0	0		
 row	13	toggle	Show dB scale		0	0	0		
