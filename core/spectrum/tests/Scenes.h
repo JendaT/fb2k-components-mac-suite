@@ -103,6 +103,9 @@ inline std::vector<Scene> all() {
                  .count = 31, .mouse = jl::Point{599, 100}, .sampleRate = 22050, .picture = true});
     s.push_back({.name = "bars low, one lane", .size = {300, 70}, .settings = {{"color_mode", 1}, {"draw_mode", 0}, {"show_db_guides", 0}}, .count = 24});
     s.push_back({.name = "bars linear", .size = wide, .settings = {{"color_mode", 1}, {"draw_mode", 0}, {"freq_scale", 1}, {"gap_percent", -40}}, .count = 10});
+    s.push_back({.name = "bars of LED segments", .size = wide, .settings = {{"color_mode", 2}, {"draw_mode", 0}, {"bar_style", 0}, {"led_segments", 1}}, .count = 31, .picture = true});
+    s.push_back({.name = "bars of LED segments, upright, gradient", .size = {160, 200}, .settings = {{"color_mode", 1}, {"draw_mode", 0}, {"orientation", 1}, {"led_segments", 1}},
+                 .count = 12, .scale = 1, .picture = true});
     // Little room, nothing to show, the host's own looks
     s.push_back({.name = "too low for frequencies", .size = {200, 50}, .settings = {{"color_mode", 2}}, .count = 8});
     s.push_back({.name = "too narrow for levels", .size = {80, 200}, .settings = {{"color_mode", 2}, {"orientation", 1}}, .count = 8});

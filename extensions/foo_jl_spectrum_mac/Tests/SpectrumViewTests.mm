@@ -10,7 +10,7 @@
 //  JL_TIME=1 times the drawing.
 //
 // TEST_DEPS: src/UI/SpectrumView.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm ../../shared/mac/MacText.mm
-// TEST_LIBS: -framework Cocoa
+// TEST_LIBS: -framework Cocoa -framework QuartzCore
 
 #include <algorithm>
 #include <cstdlib>
@@ -75,7 +75,7 @@ TEST(picturesAsRecorded) {
         CHECK_EQ(differ, 0);
         if (differ) printf("  %s: %d bytes differ, by up to %d\n", scene.name.c_str(), differ, most);
     }
-    CHECK_EQ(pictures, 12);
+    CHECK_EQ(pictures, 14);
 }
 
 // How often a panel redraws, and nothing else, decides what it costs: the time of one drawing.
@@ -85,7 +85,11 @@ TEST(drawingTime) {
     struct Load { const char *name; std::vector<std::pair<std::string, std::int64_t>> settings; int count; };
     for (const Load &load : {Load{"curve as installed", {}, 1000}, Load{"curve filled, side", {{"curve_style", 0}, {"stereo_mode", 1}}, 1000},
                              Load{"bars gradient", {{"draw_mode", 0}}, 500}, Load{"bars solid", {{"draw_mode", 0}, {"bar_style", 0}}, 500},
-                             Load{"bars spectrum", {{"draw_mode", 0}, {"bar_style", 2}}, 500}}) @autoreleasepool {
+                             Load{"bars spectrum", {{"draw_mode", 0}, {"bar_style", 2}}, 500},
+                             Load{"bars solid, 31", {{"draw_mode", 0}, {"bar_style", 0}}, 31},
+                             Load{"LED bars solid, 31", {{"draw_mode", 0}, {"bar_style", 0}, {"led_segments", 1}}, 31},
+                             Load{"LED bars solid", {{"draw_mode", 0}, {"bar_style", 0}, {"led_segments", 1}}, 500},
+                             Load{"LED bars gradient", {{"draw_mode", 0}, {"led_segments", 1}}, 500}}) @autoreleasepool {
         scenes::Scene scene{.name = load.name, .size = {1000, 400}, .settings = load.settings, .count = load.count, .mouse = jl::Point{400, 200},
                             .side = load.settings.size() == 2 && load.settings[1].first == "stereo_mode"};
         SceneView *view = viewOf(scene);

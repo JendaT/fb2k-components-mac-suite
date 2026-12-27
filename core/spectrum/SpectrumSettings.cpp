@@ -88,6 +88,10 @@ int getAnalysis(SettingsStore& store) {
     return store.getInt(kKeyAnalysis, kDefaultAnalysis) == AnalysisFilterBank ? AnalysisFilterBank : AnalysisFft;
 }
 
+int getLedGlowMs(SettingsStore& store) {
+    return oneOf(kLedGlowMsChoices, store.getInt(kKeyLedGlowMs, kDefaultLedGlowMs), kDefaultLedGlowMs);
+}
+
 int getFilterBankFraction(SettingsStore& store) {
     return oneOf(kFilterBankFractions, store.getInt(kKeyFilterBankFraction, kDefaultFilterBankFraction), kDefaultFilterBankFraction);
 }
@@ -186,6 +190,8 @@ ViewSettings getViewSettings(SettingsStore& store) {
     v.gapPercent = getNumber(store, kKeyGapPercent, kDefaultGapPercent);
     v.peakHold = store.getBool(kKeyPeakHold, kDefaultPeakHold);
     v.shadowFill = store.getBool(kKeyShadowFill, kDefaultShadowFill);
+    v.ledSegments = store.getBool(kKeyLedSegments, kDefaultLedSegments);
+    v.ledGlowMs = getLedGlowMs(store);
     v.showDbGuides = store.getBool(kKeyShowDbGuides, kDefaultShowDbGuides);
     v.topDb = getTopDb(store);
     v.rangeDb = getRangeDb(store);

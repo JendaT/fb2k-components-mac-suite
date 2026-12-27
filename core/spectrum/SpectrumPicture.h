@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include "common/Drawing.h"
+#include "spectrum/LedSegments.h"
 #include "spectrum/SpectrumLayout.h"
 #include "spectrum/SpectrumSettings.h"
 
@@ -50,8 +51,12 @@ public:
         double scale = 1;                         // device pixels per point
         bool hostIsDark = false;
         std::optional<Point> mouse = {};          // while it is over the panel
+        double now = 0;                           // in seconds, for the afterglow of LED bars
     };
     void draw(Canvas& canvas, const Frame& frame);
+    // LED segments the levels have left still glow: draw again, new levels or
+    // not.
+    bool isGlowing() const { return _glowing; }
 
 private:
     struct Colours {
@@ -63,7 +68,8 @@ private:
     void drawFrequencyAxis(Canvas& canvas, const Plot& plot, const FrequencyAxis& axis, const Colours& c) const;
     void drawBarLabels(Canvas& canvas, const Plot& plot, const BarLabelLanes& lanes, const Colours& c) const;
     void drawDbGuides(Canvas& canvas, const Plot& plot, Size panel, const Colours& c) const;
-    void drawBars(Canvas& canvas, const Plot& plot, double scale, const Colours& c) const;
+    void drawBars(Canvas& canvas, const Plot& plot, double scale, double now, const Colours& c);
+    void drawUnlitSegments(Canvas& canvas, const Plot& plot, const std::vector<BarSpan>& spans, const LedGrid& leds, double now, const Colours& c);
     void drawCurve(Canvas& canvas, const Plot& plot, const Colours& c) const;
     void drawColourBars(Canvas& canvas, const Plot& plot, const Colours& c) const;
     void drawSideLine(Canvas& canvas, const Plot& plot, const Colours& c) const;
@@ -78,6 +84,8 @@ private:
     double _sampleRate = 0;                       // 0 until known
     bool _transparent = false, _followsHost = false;
     std::vector<float> _bars, _shadow, _peaks, _side;
+    LedGlow _glow;
+    bool _glowing = false;                        // in the last drawing
     std::optional<BarLabels> _barLabels;          // for as many bars as it has labels
 };
 

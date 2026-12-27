@@ -51,6 +51,8 @@ inline constexpr const char* kKeyShowDbGuides = "foo_jl_spectrum.show_db_guides"
 inline constexpr const char* kKeyShowFreqAxis = "foo_jl_spectrum.show_freq_axis";
 inline constexpr const char* kKeyShowLegend = "foo_jl_spectrum.show_legend";
 inline constexpr const char* kKeyShadowFill = "foo_jl_spectrum.shadow_fill";
+inline constexpr const char* kKeyLedSegments = "foo_jl_spectrum.led_segments";
+inline constexpr const char* kKeyLedGlowMs = "foo_jl_spectrum.led_glow_ms";
 inline constexpr const char* kKeyGridOpacity = "foo_jl_spectrum.grid_opacity";
 inline constexpr const char* kKeyGridColorLight = "foo_jl_spectrum.grid_color_light";
 inline constexpr const char* kKeyGridColorDark = "foo_jl_spectrum.grid_color_dark";
@@ -198,6 +200,9 @@ constexpr bool     kDefaultShowDbGuides = true;  // Show dB scale on the right e
 constexpr bool     kDefaultShowFreqAxis = true;  // Show frequency labels/gridlines
 constexpr bool     kDefaultShowLegend = false;   // Live / Peak hold legend in Curve mode
 constexpr bool     kDefaultShadowFill = true;    // Slow-decaying dim fill behind bars
+constexpr bool     kDefaultLedSegments = false;  // Bars mode: bars split into LED segments
+constexpr int      kDefaultLedGlowMs  = 500;     // LED bars: afterglow of a segment the level has left (ms)
+constexpr int      kLedGlowMsChoices[] = { 0, 250, 500, 1000 };   // 0 = no afterglow
 constexpr int      kDefaultGridOpacity = 60;     // Grid line opacity 0-100
 constexpr int      kDefaultTheme = 12;           // Color preset index (0 = Custom, 12 = P3 amber)
 constexpr bool     kDefaultGlassBackground = false;
@@ -258,6 +263,7 @@ int getColorMode(SettingsStore& store);
 std::optional<bool> pinnedDark(int colorMode, bool honoured);
 int getCurveOctaveFraction(SettingsStore& store);   // 0 = full detail
 int getAnalysis(SettingsStore& store);
+int getLedGlowMs(SettingsStore& store);             // 0 = no afterglow
 int getFilterBankFraction(SettingsStore& store);
 
 // What the panel draws, worked out from the stored settings. The analyzer
@@ -324,6 +330,8 @@ struct ViewSettings {
     int gapPercent = kDefaultGapPercent;
     bool peakHold = kDefaultPeakHold;
     bool shadowFill = kDefaultShadowFill;
+    bool ledSegments = kDefaultLedSegments;       // Bars mode; then the afterglow replaces the shadow
+    int ledGlowMs = kDefaultLedGlowMs;
     bool showDbGuides = kDefaultShowDbGuides;
     int topDb = kDefaultTopDb;
     int rangeDb = kDefaultRangeDb;

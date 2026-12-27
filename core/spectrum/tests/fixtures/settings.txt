@@ -6,47 +6,49 @@ row	4	slider	Color bar brightness	How strong the loudest color bar gets	10	100	1
 row	5	choice	Bars	Auto draws one bar per 2 points of panel width	0	0	0		Auto=0;16=16;24=24;32=32;48=48;64=64;96=96;128=128;192=192;256=256;384=384;512=512
 row	6	choice	Bar style		0	0	0		Solid=0;Gradient=1;Spectrum=2
 row	7	slider	Bar gap		0	80	1		
-row	8	choice	Orientation		0	0	0		Horizontal=0;Vertical=1
-row	9	slider	Top	Level at the top of the display; lower it to fill the height with quiet music	-60	0	1		
-row	10	choice	Range	dB from the top of the display to the bottom	0	0	0		50 dB=50;60 dB=60;80 dB=80;90 dB=90;120 dB=120
-row	11	toggle	Show peaks	Peak caps in Bars mode, a peak line in Curve mode; not drawn with color bars alone	0	0	0		
-row	12	toggle	Shadow fill	Dim, slow-falling fill behind the levels; not drawn with color bars	0	0	0		
-row	13	toggle	Show dB scale		0	0	0		
-row	14	toggle	Show frequency axis	Frequency gridlines and labels (in Bars mode, each bar's centre frequency)	0	0	0		
-row	15	toggle	Show legend	The Live / Peak hold key in the plot's top-left corner	0	0	0		
-row	16	heading	Analysis		0	0	0		
-row	17	choice	Analysis	Filter bank measures each band with its own band-pass filter, as hardware real-time analyzers do	0	0	0		FFT=0;Filter bank=1
-row	18	choice	Bands	Band width: over 20 Hz-20 kHz, 1 octave gives 10 bands and 1/12 octave 120	0	0	0		1 octave=1;1/3 octave=3;1/6 octave=6;1/12 octave=12
-row	19	note	More CPU on hi-res audio		0	0	0		
-row	20	choice	FFT size	Larger sizes resolve low frequencies better but react more slowly	0	0	0		1024=1024;2048=2048;4096=4096;8192=8192;16384=16384;32768=32768
-row	21	choice	Window	Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks	0	0	0		Hann=0;Blackman-Harris=1
-row	22	choice	Channels	Mid + side adds the stereo difference (L-R) as a second line. Louder of L / R shows, at each frequency, the louder channel: a sound panned hard to one side reads its full level, where Mono shows it 6 dB lower	0	0	0		Mono=0;Mid + side=1;Left=2;Right=3;Louder of L / R=4
-row	23	choice	Frequency scale		0	0	0		Logarithmic=0;Linear=1;Logarithmic (compact bass)=2
-row	24	integer	Lowest frequency		10	2000	0	Hz	
-row	25	integer	Highest frequency	Limited to half the sample rate	1000	24000	0	Hz	
-row	26	slider	Slope	Tilts the spectrum around 1 kHz so high frequencies read higher	0	60	1		
-row	27	heading	Motion		0	0	0		
-row	28	choice	Smoothing mode	RMS average averages signal power over time, so levels rise and fall evenly like a real-time analyzer. Peak rises at once and falls at a steady rate, like a hardware analyzer	0	0	0		Attack / decay=0;RMS average=1;Peak=2
-row	29	slider	Release	How fast the levels fall; 20 dB/s is a common hardware setting	3	60	1	 dB/s	
-row	30	slider	Smoothing		0	100	1		
-row	31	slider	Averaging time		0	500	5		
-row	32	slider	Shadow fall	How fast the shadow falls (higher = faster)	0	100	1		
-row	33	slider	Peak fall	How fast peaks fall after their hold	1	60	1		
-row	34	slider	Peak hold	How long a peak stays before it falls	0	2000	10		
-row	35	toggle	Hold peaks until clicked	The peaks stay at the highest level so far, e.g. over a whole song, until you click the panel or choose Reset Peaks	0	0	0		
-row	36	heading	Appearance		0	0	0		
-row	37	choice	Theme	A color preset for levels, background and grid	0	0	0		Custom=0;P31 green=11;P3 amber=12;P4 white=13;P7 blue=14;Default (Blue)=1;Classic (Green)=2;Nord=3;Dracula=4;Gruvbox=5;Solarized=6;Tokyo Night=7;Catppuccin=8;Monokai=9;Sunset=10
-row	38	slider	Grid opacity		0	100	1		
-row	39	colour	Levels		0	0	0	Light	
-row	40	colour			0	0	0	Dark	
-row	41	colour	Background		0	0	0	Light	
+row	8	toggle	LED segments	Bars split into segments like a hardware analyzer; unlit segments glow faintly	0	0	0		
+row	9	choice	Afterglow	A segment the level has left glows dimly and fades out over this time, like a phosphor. Shorter follows the music more closely	0	0	0		Off=0;0.25 s=250;0.5 s=500;1 s=1000
+row	10	choice	Orientation		0	0	0		Horizontal=0;Vertical=1
+row	11	slider	Top	Level at the top of the display; lower it to fill the height with quiet music	-60	0	1		
+row	12	choice	Range	dB from the top of the display to the bottom	0	0	0		50 dB=50;60 dB=60;80 dB=80;90 dB=90;120 dB=120
+row	13	toggle	Show peaks	Peak caps in Bars mode, a peak line in Curve mode; not drawn with color bars alone	0	0	0		
+row	14	toggle	Shadow fill	Dim, slow-falling fill behind the levels; not drawn with color bars, and LED bars have Afterglow instead	0	0	0		
+row	15	toggle	Show dB scale		0	0	0		
+row	16	toggle	Show frequency axis	Frequency gridlines and labels (in Bars mode, each bar's centre frequency)	0	0	0		
+row	17	toggle	Show legend	The Live / Peak hold key in the plot's top-left corner	0	0	0		
+row	18	heading	Analysis		0	0	0		
+row	19	choice	Analysis	Filter bank measures each band with its own band-pass filter, as hardware real-time analyzers do	0	0	0		FFT=0;Filter bank=1
+row	20	choice	Bands	Band width: over 20 Hz-20 kHz, 1 octave gives 10 bands and 1/12 octave 120	0	0	0		1 octave=1;1/3 octave=3;1/6 octave=6;1/12 octave=12
+row	21	note	More CPU on hi-res audio		0	0	0		
+row	22	choice	FFT size	Larger sizes resolve low frequencies better but react more slowly	0	0	0		1024=1024;2048=2048;4096=4096;8192=8192;16384=16384;32768=32768
+row	23	choice	Window	Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks	0	0	0		Hann=0;Blackman-Harris=1
+row	24	choice	Channels	Mid + side adds the stereo difference (L-R) as a second line. Louder of L / R shows, at each frequency, the louder channel: a sound panned hard to one side reads its full level, where Mono shows it 6 dB lower	0	0	0		Mono=0;Mid + side=1;Left=2;Right=3;Louder of L / R=4
+row	25	choice	Frequency scale		0	0	0		Logarithmic=0;Linear=1;Logarithmic (compact bass)=2
+row	26	integer	Lowest frequency		10	2000	0	Hz	
+row	27	integer	Highest frequency	Limited to half the sample rate	1000	24000	0	Hz	
+row	28	slider	Slope	Tilts the spectrum around 1 kHz so high frequencies read higher	0	60	1		
+row	29	heading	Motion		0	0	0		
+row	30	choice	Smoothing mode	RMS average averages signal power over time, so levels rise and fall evenly like a real-time analyzer. Peak rises at once and falls at a steady rate, like a hardware analyzer	0	0	0		Attack / decay=0;RMS average=1;Peak=2
+row	31	slider	Release	How fast the levels fall; 20 dB/s is a common hardware setting	3	60	1	 dB/s	
+row	32	slider	Smoothing		0	100	1		
+row	33	slider	Averaging time		0	500	5		
+row	34	slider	Shadow fall	How fast the shadow falls (higher = faster)	0	100	1		
+row	35	slider	Peak fall	How fast peaks fall after their hold	1	60	1		
+row	36	slider	Peak hold	How long a peak stays before it falls	0	2000	10		
+row	37	toggle	Hold peaks until clicked	The peaks stay at the highest level so far, e.g. over a whole song, until you click the panel or choose Reset Peaks	0	0	0		
+row	38	heading	Appearance		0	0	0		
+row	39	choice	Theme	A color preset for levels, background and grid	0	0	0		Custom=0;P31 green=11;P3 amber=12;P4 white=13;P7 blue=14;Default (Blue)=1;Classic (Green)=2;Nord=3;Dracula=4;Gruvbox=5;Solarized=6;Tokyo Night=7;Catppuccin=8;Monokai=9;Sunset=10
+row	40	slider	Grid opacity		0	100	1		
+row	41	colour	Levels		0	0	0	Light	
 row	42	colour			0	0	0	Dark	
-row	43	colour	Grid		0	0	0	Light	
+row	43	colour	Background		0	0	0	Light	
 row	44	colour			0	0	0	Dark	
-row	45	choice	Use	Which color pair is drawn; System follows foobar2000's light or dark appearance	0	0	0		System=0;Light mode=1;Dark mode=2
-row	46	toggle	Glass background	Translucent blur background instead of a solid color	0	0	0		
+row	45	colour	Grid		0	0	0	Light	
+row	46	colour			0	0	0	Dark	
+row	47	choice	Use	Which color pair is drawn; System follows foobar2000's light or dark appearance	0	0	0		System=0;Light mode=1;Dark mode=2
+row	48	toggle	Glass background	Translucent blur background instead of a solid color	0	0	0		
 preset row	Apply preset…	Replaces every setting (colors included) with the preset's; Default restores all defaults	Default=0;Classic bars=1;RTA, 1/3 octave=2;Filter bank, 1/3 octave=3;Fine detail=4;Mid + side=5
-default	fixedScale=0	displayMinHz=20	displayMaxHz=20000	displayBars=96	analysis=0	bandFraction=3	drawMode=1	barCount=777	fftSize=2048	window=1	minHz=20	maxHz=20000	smoothing=82	smoothingMode=1	rmsMs=255	stereoMode=0	octaveFraction=0	slope=1	freqScale=2	peakHold=1	topDb=0	rangeDb=90	shadowFall=0.0022708207834511995	peakFall=0.002222222276031971	peakHoldSec=0.92000001668930054	autoBars=1	barStyle=1	curveStyle=3	brightness=76	vertical=0	gap=2	axisMinHz=20	axisMaxHz=20000	nyquistCap=1	bands=	shadowFill=1	dbGuides=1	freqAxis=1	legend=0	gridOpacity=60	glass=0	colorMode=0	barLight=4290275840	bgLight=4294439914	gridLight=4286410325	barDark=4294946816	bgDark=4279439111	gridDark=4293448878	row0=on||	row1=on|1|	row2=on|3|	row3=on|0|	row4=on|76|76%	row5=hidden	row6=hidden	row7=hidden	row8=on|0|	row9=on|0|0 dB	row10=on|90|	row11=on|1|	row12=off|1|	row13=on|1|	row14=on|1|	row15=on|0|	row16=on||	row17=on|0|	row18=hidden	row19=hidden	row20=on|2048|	row21=on|1|	row22=on|0|	row23=on|2|	row24=on|20|	row25=on|20000|	row26=on|10|1.0 dB/oct	row27=on||	row28=on|1|	row29=hidden	row30=hidden	row31=on|255|255 ms	row32=off|76|Not drawn with color bars	row33=on|12|12 dB/s	row34=on|920|920 ms	row35=on|0|	row36=on||	row37=on|12|	row38=on|60|60%	row39=on|4290275840|	row40=on|4294946816|	row41=on|4294439914|	row42=on|4279439111|	row43=on|4286410325|	row44=on|4293448878|	row45=on|0|	row46=on|0|
+default	fixedScale=0	displayMinHz=20	displayMaxHz=20000	displayBars=96	analysis=0	bandFraction=3	drawMode=1	barCount=777	fftSize=2048	window=1	minHz=20	maxHz=20000	smoothing=82	smoothingMode=1	rmsMs=255	stereoMode=0	octaveFraction=0	slope=1	freqScale=2	peakHold=1	topDb=0	rangeDb=90	shadowFall=0.0022708207834511995	peakFall=0.002222222276031971	peakHoldSec=0.92000001668930054	autoBars=1	barStyle=1	curveStyle=3	brightness=76	vertical=0	gap=2	axisMinHz=20	axisMaxHz=20000	nyquistCap=1	bands=	shadowFill=1	dbGuides=1	freqAxis=1	legend=0	gridOpacity=60	glass=0	colorMode=0	barLight=4290275840	bgLight=4294439914	gridLight=4286410325	barDark=4294946816	bgDark=4279439111	gridDark=4293448878	row0=on||	row1=on|1|	row2=on|3|	row3=on|0|	row4=on|76|76%	row5=hidden	row6=hidden	row7=hidden	row8=hidden	row9=hidden	row10=on|0|	row11=on|0|0 dB	row12=on|90|	row13=on|1|	row14=off|1|	row15=on|1|	row16=on|1|	row17=on|0|	row18=on||	row19=on|0|	row20=hidden	row21=hidden	row22=on|2048|	row23=on|1|	row24=on|0|	row25=on|2|	row26=on|20|	row27=on|20000|	row28=on|10|1.0 dB/oct	row29=on||	row30=on|1|	row31=hidden	row32=hidden	row33=on|255|255 ms	row34=off|76|Not drawn with color bars	row35=on|12|12 dB/s	row36=on|920|920 ms	row37=on|0|	row38=on||	row39=on|12|	row40=on|60|60%	row41=on|4290275840|	row42=on|4294946816|	row43=on|4294439914|	row44=on|4279439111|	row45=on|4286410325|	row46=on|4293448878|	row47=on|0|	row48=on|0|
 given	bar_count=-1
 shows	displayBars=-1
 given	bar_count=0
@@ -58,13 +60,13 @@ shows	displayBars=50
 given	bar_count=5000
 shows	displayBars=5000
 given	fft_size=0
-shows	fftSize=0	row20=on|1024|
+shows	fftSize=0	row22=on|1024|
 given	fft_size=1024
-shows	fftSize=1024	row20=on|1024|
+shows	fftSize=1024	row22=on|1024|
 given	fft_size=3000
-shows	fftSize=3000	row20=on|1024|
+shows	fftSize=3000	row22=on|1024|
 given	fft_size=32768
-shows	fftSize=32768	row20=on|32768|
+shows	fftSize=32768	row22=on|32768|
 given	bar_style=-1
 shows	barStyle=-1
 given	bar_style=0
@@ -74,35 +76,35 @@ shows	barStyle=2
 given	bar_style=3
 shows	barStyle=3
 given	freq_scale=-1
-shows	freqScale=-1	row23=on|0|
+shows	freqScale=-1	row25=on|0|
 given	freq_scale=0
-shows	freqScale=0	row23=on|0|
+shows	freqScale=0	row25=on|0|
 given	freq_scale=1
-shows	freqScale=1	row23=on|1|
+shows	freqScale=1	row25=on|1|
 given	freq_scale=2
 shows
 given	freq_scale=3
-shows	freqScale=3	row23=on|0|
+shows	freqScale=3	row25=on|0|
 given	draw_mode=-1
-shows	drawMode=0	barCount=96	autoBars=0	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|1|	row7=on|2|2%	row12=on|1|	row15=hidden	row32=on|76|76
+shows	drawMode=0	barCount=96	autoBars=0	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|1|	row7=on|2|2%	row8=on|0|	row14=on|1|	row17=hidden	row34=on|76|76
 given	draw_mode=0
-shows	drawMode=0	barCount=96	autoBars=0	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|1|	row7=on|2|2%	row12=on|1|	row15=hidden	row32=on|76|76
+shows	drawMode=0	barCount=96	autoBars=0	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|1|	row7=on|2|2%	row8=on|0|	row14=on|1|	row17=hidden	row34=on|76|76
 given	draw_mode=1
 shows
 given	draw_mode=2
-shows	drawMode=0	barCount=96	autoBars=0	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|1|	row7=on|2|2%	row12=on|1|	row15=hidden	row32=on|76|76
+shows	drawMode=0	barCount=96	autoBars=0	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|1|	row7=on|2|2%	row8=on|0|	row14=on|1|	row17=hidden	row34=on|76|76
 given	curve_style=-1
-shows	curveStyle=-1	row2=on|0|	row4=off|76|Color bar styles only	row12=on|1|	row32=on|76|76
+shows	curveStyle=-1	row2=on|0|	row4=off|76|Color bar styles only	row14=on|1|	row34=on|76|76
 given	curve_style=0
-shows	curveStyle=0	row2=on|0|	row4=off|76|Color bar styles only	row12=on|1|	row32=on|76|76
+shows	curveStyle=0	row2=on|0|	row4=off|76|Color bar styles only	row14=on|1|	row34=on|76|76
 given	curve_style=1
-shows	curveStyle=1	row2=on|1|	row4=off|76|Color bar styles only	row12=on|1|	row32=on|76|76
+shows	curveStyle=1	row2=on|1|	row4=off|76|Color bar styles only	row14=on|1|	row34=on|76|76
 given	curve_style=2
-shows	curveStyle=2	row2=on|2|	row11=off|1|	row15=off|0|	row33=off|12|Not drawn with color bars	row34=off|920|Not drawn with color bars	row35=off|0|
+shows	curveStyle=2	row2=on|2|	row13=off|1|	row17=off|0|	row35=off|12|Not drawn with color bars	row36=off|920|Not drawn with color bars	row37=off|0|
 given	curve_style=3
 shows
 given	curve_style=4
-shows	curveStyle=4	row2=on|0|	row4=off|76|Color bar styles only	row12=on|1|	row32=on|76|76
+shows	curveStyle=4	row2=on|0|	row4=off|76|Color bar styles only	row14=on|1|	row34=on|76|76
 given	color_bar_brightness=0
 shows	brightness=0	row4=on|10|0%
 given	color_bar_brightness=10
@@ -114,23 +116,23 @@ shows	brightness=130	row4=on|100|130%
 given	orientation=0
 shows
 given	orientation=1
-shows	vertical=1	row8=on|1|
+shows	vertical=1	row10=on|1|
 given	orientation=2
 shows
 given	stereo_mode=0
 shows
 given	stereo_mode=1
-shows	stereoMode=1	row22=on|1|
+shows	stereoMode=1	row24=on|1|
 given	stereo_mode=2
-shows	stereoMode=2	row22=on|2|
+shows	stereoMode=2	row24=on|2|
 given	window=-1
-shows	window=0	row21=on|0|
+shows	window=0	row23=on|0|
 given	window=0
-shows	window=0	row21=on|0|
+shows	window=0	row23=on|0|
 given	window=1
 shows
 given	window=2
-shows	window=0	row21=on|0|
+shows	window=0	row23=on|0|
 given	curve_octave_fraction=0
 shows
 given	curve_octave_fraction=1
@@ -150,7 +152,7 @@ shows
 given	analysis=0
 shows
 given	analysis=1
-shows	analysis=1	row3=hidden	row17=on|1|	row18=on|3|	row20=hidden	row21=hidden
+shows	analysis=1	row3=hidden	row19=on|1|	row20=on|3|	row22=hidden	row23=hidden
 given	analysis=2
 shows
 given	filter_bank_fraction=0
@@ -168,31 +170,31 @@ shows	bandFraction=12
 given	filter_bank_fraction=24
 shows
 given	min_hz=-5
-shows	displayMinHz=10	minHz=10	axisMinHz=10	row24=on|-5|
+shows	displayMinHz=10	minHz=10	axisMinHz=10	row26=on|-5|
 given	min_hz=0
-shows	displayMinHz=10	minHz=10	axisMinHz=10	row24=on|0|
+shows	displayMinHz=10	minHz=10	axisMinHz=10	row26=on|0|
 given	min_hz=10
-shows	displayMinHz=10	minHz=10	axisMinHz=10	row24=on|10|
+shows	displayMinHz=10	minHz=10	axisMinHz=10	row26=on|10|
 given	min_hz=100
-shows	displayMinHz=100	minHz=100	axisMinHz=100	row24=on|100|
+shows	displayMinHz=100	minHz=100	axisMinHz=100	row26=on|100|
 given	min_hz=2000
-shows	displayMinHz=2000	minHz=2000	axisMinHz=2000	row24=on|2000|
+shows	displayMinHz=2000	minHz=2000	axisMinHz=2000	row26=on|2000|
 given	min_hz=19950
-shows	displayMinHz=19950	displayMaxHz=20050	minHz=19950	maxHz=20050	axisMinHz=19950	axisMaxHz=20050	row24=on|19950|
+shows	displayMinHz=19950	displayMaxHz=20050	minHz=19950	maxHz=20050	axisMinHz=19950	axisMaxHz=20050	row26=on|19950|
 given	min_hz=30000
-shows	displayMinHz=30000	displayMaxHz=30100	minHz=30000	maxHz=30100	axisMinHz=30000	axisMaxHz=30100	row24=on|30000|
+shows	displayMinHz=30000	displayMaxHz=30100	minHz=30000	maxHz=30100	axisMinHz=30000	axisMaxHz=30100	row26=on|30000|
 given	max_hz=0
-shows	displayMaxHz=120	maxHz=120	axisMaxHz=120	row25=on|0|
+shows	displayMaxHz=120	maxHz=120	axisMaxHz=120	row27=on|0|
 given	max_hz=50
-shows	displayMaxHz=120	maxHz=120	axisMaxHz=120	row25=on|50|
+shows	displayMaxHz=120	maxHz=120	axisMaxHz=120	row27=on|50|
 given	max_hz=120
-shows	displayMaxHz=120	maxHz=120	axisMaxHz=120	row25=on|120|
+shows	displayMaxHz=120	maxHz=120	axisMaxHz=120	row27=on|120|
 given	max_hz=1000
-shows	displayMaxHz=1000	maxHz=1000	axisMaxHz=1000	row25=on|1000|
+shows	displayMaxHz=1000	maxHz=1000	axisMaxHz=1000	row27=on|1000|
 given	max_hz=24000
-shows	displayMaxHz=24000	maxHz=24000	axisMaxHz=24000	row25=on|24000|
+shows	displayMaxHz=24000	maxHz=24000	axisMaxHz=24000	row27=on|24000|
 given	max_hz=96000
-shows	displayMaxHz=96000	maxHz=96000	axisMaxHz=96000	row25=on|96000|
+shows	displayMaxHz=96000	maxHz=96000	axisMaxHz=96000	row27=on|96000|
 given	gap_percent=-1
 shows	gap=-1
 given	gap_percent=0
@@ -212,85 +214,85 @@ shows	smoothing=100
 given	smoothing=120
 shows	smoothing=120
 given	smoothing_mode=-1
-shows	smoothingMode=0	shadowFall=0.021900000050663948	row28=on|0|	row30=on|82|82	row31=hidden
+shows	smoothingMode=0	shadowFall=0.021900000050663948	row30=on|0|	row32=on|82|82	row33=hidden
 given	smoothing_mode=0
-shows	smoothingMode=0	shadowFall=0.021900000050663948	row28=on|0|	row30=on|82|82	row31=hidden
+shows	smoothingMode=0	shadowFall=0.021900000050663948	row30=on|0|	row32=on|82|82	row33=hidden
 given	smoothing_mode=1
-shows	rmsMs=120	shadowFall=0.0048254942521452904	row31=on|120|120 ms
+shows	rmsMs=120	shadowFall=0.0048254942521452904	row33=on|120|120 ms
 given	smoothing_mode=2
-shows	smoothingMode=2	shadowFall=0.0026666666381061077	row28=on|2|	row29=on|20|20 dB/s	row31=hidden
+shows	smoothingMode=2	shadowFall=0.0026666666381061077	row30=on|2|	row31=on|20|20 dB/s	row33=hidden
 given	rms_ms=-1
 shows
 given	rms_ms=0
-shows	rmsMs=0	shadowFall=0.021900000050663948	row31=on|0|0 ms
+shows	rmsMs=0	shadowFall=0.021900000050663948	row33=on|0|0 ms
 given	rms_ms=5
-shows	rmsMs=5	shadowFall=0.11581186205148697	row31=on|5|5 ms
+shows	rmsMs=5	shadowFall=0.11581186205148697	row33=on|5|5 ms
 given	rms_ms=253
-shows	rmsMs=253	shadowFall=0.0022887720260769129	row31=on|253|253 ms
+shows	rmsMs=253	shadowFall=0.0022887720260769129	row33=on|253|253 ms
 given	rms_ms=500
-shows	rmsMs=500	shadowFall=0.0011581185972318053	row31=on|500|500 ms
+shows	rmsMs=500	shadowFall=0.0011581185972318053	row33=on|500|500 ms
 given	rms_ms=501
-shows	rmsMs=500	shadowFall=0.0011581185972318053	row31=on|500|500 ms
+shows	rmsMs=500	shadowFall=0.0011581185972318053	row33=on|500|500 ms
 given	slope_tenths=-10
-shows	slope=-1	row26=on|0|-1.0 dB/oct
+shows	slope=-1	row28=on|0|-1.0 dB/oct
 given	slope_tenths=0
-shows	slope=0	row26=on|0|0.0 dB/oct
+shows	slope=0	row28=on|0|0.0 dB/oct
 given	slope_tenths=45
-shows	slope=4.5	row26=on|45|4.5 dB/oct
+shows	slope=4.5	row28=on|45|4.5 dB/oct
 given	slope_tenths=60
-shows	slope=6	row26=on|60|6.0 dB/oct
+shows	slope=6	row28=on|60|6.0 dB/oct
 given	slope_tenths=90
-shows	slope=9	row26=on|60|9.0 dB/oct
+shows	slope=9	row28=on|60|9.0 dB/oct
 given	shadow_fall_speed=-1
-shows	shadowFall=0.00044943328248336911	row32=off|0|Not drawn with color bars
+shows	shadowFall=0.00044943328248336911	row34=off|0|Not drawn with color bars
 given	shadow_fall_speed=0
-shows	shadowFall=0.00047308768262155354	row32=off|0|Not drawn with color bars
+shows	shadowFall=0.00047308768262155354	row34=off|0|Not drawn with color bars
 given	shadow_fall_speed=100
-shows	shadowFall=0.0028385259211063385	row32=off|100|Not drawn with color bars
+shows	shadowFall=0.0028385259211063385	row34=off|100|Not drawn with color bars
 given	shadow_fall_speed=150
-shows	shadowFall=0.0040212450549006462	row32=off|100|Not drawn with color bars
+shows	shadowFall=0.0040212450549006462	row34=off|100|Not drawn with color bars
 given	peak_fall_speed=-1
 shows
 given	peak_fall_speed=0
-shows	peakFall=0.0031481480691581964	row33=on|17|17 dB/s
+shows	peakFall=0.0031481480691581964	row35=on|17|17 dB/s
 given	peak_fall_speed=30
-shows	peakFall=0.009444444440305233	row33=on|51|51 dB/s
+shows	peakFall=0.009444444440305233	row35=on|51|51 dB/s
 given	peak_fall_speed=100
-shows	peakFall=0.011111111380159855	row33=on|60|60 dB/s
+shows	peakFall=0.011111111380159855	row35=on|60|60 dB/s
 given	peak_fall_speed=1000
-shows	peakFall=0.011111111380159855	row33=on|60|60 dB/s
+shows	peakFall=0.011111111380159855	row35=on|60|60 dB/s
 given	peak_fall_db_s=-1
 shows
 given	peak_fall_db_s=0
-shows	peakFall=0.00018518518481869251	row33=on|1|1 dB/s
+shows	peakFall=0.00018518518481869251	row35=on|1|1 dB/s
 given	peak_fall_db_s=1
-shows	peakFall=0.00018518518481869251	row33=on|1|1 dB/s
+shows	peakFall=0.00018518518481869251	row35=on|1|1 dB/s
 given	peak_fall_db_s=60
-shows	peakFall=0.011111111380159855	row33=on|60|60 dB/s
+shows	peakFall=0.011111111380159855	row35=on|60|60 dB/s
 given	peak_fall_db_s=61
-shows	peakFall=0.011111111380159855	row33=on|60|60 dB/s
+shows	peakFall=0.011111111380159855	row35=on|60|60 dB/s
 given	peak_hold_ms=-1
-shows	peakHoldSec=0	row34=on|0|-1 ms
+shows	peakHoldSec=0	row36=on|0|-1 ms
 given	peak_hold_ms=0
-shows	peakHoldSec=0	row34=on|0|0 ms
+shows	peakHoldSec=0	row36=on|0|0 ms
 given	peak_hold_ms=925
-shows	peakHoldSec=0.92500001192092896	row34=on|925|925 ms
+shows	peakHoldSec=0.92500001192092896	row36=on|925|925 ms
 given	peak_hold_ms=2000
-shows	peakHoldSec=2	row34=on|2000|2000 ms
+shows	peakHoldSec=2	row36=on|2000|2000 ms
 given	peak_hold_ms=9000
-shows	peakHoldSec=2	row34=on|2000|9000 ms
+shows	peakHoldSec=2	row36=on|2000|9000 ms
 given	peak_hold=0
-shows	peakHold=0	row11=on|0|	row33=off|12|Show peaks is off	row34=off|920|Show peaks is off	row35=off|0|
+shows	peakHold=0	row13=on|0|	row35=off|12|Show peaks is off	row36=off|920|Show peaks is off	row37=off|0|
 given	peak_hold=1
 shows
 given	peak_hold=2
 shows
 given	top_db=-61
-shows	topDb=-60	row9=on|-60|-60 dB
+shows	topDb=-60	row11=on|-60|-60 dB
 given	top_db=-60
-shows	topDb=-60	row9=on|-60|-60 dB
+shows	topDb=-60	row11=on|-60|-60 dB
 given	top_db=-12
-shows	topDb=-12	row9=on|-12|-12 dB
+shows	topDb=-12	row11=on|-12|-12 dB
 given	top_db=0
 shows
 given	top_db=6
@@ -298,183 +300,183 @@ shows
 given	range_db=0
 shows
 given	range_db=60
-shows	rangeDb=60	shadowFall=0.0034062312915921211	peakFall=0.0033333334140479565	row10=on|60|
+shows	rangeDb=60	shadowFall=0.0034062312915921211	peakFall=0.0033333334140479565	row12=on|60|
 given	range_db=70
 shows
 given	range_db=80
-shows	rangeDb=80	shadowFall=0.0025546734686940908	peakFall=0.0024999999441206455	row10=on|80|
+shows	rangeDb=80	shadowFall=0.0025546734686940908	peakFall=0.0024999999441206455	row12=on|80|
 given	range_db=90
 shows
 given	range_db=120
-shows	rangeDb=120	shadowFall=0.0017031156457960606	peakFall=0.0016666667070239782	row10=on|120|
+shows	rangeDb=120	shadowFall=0.0017031156457960606	peakFall=0.0016666667070239782	row12=on|120|
 given	show_db_guides=0
-shows	dbGuides=0	row13=on|0|
+shows	dbGuides=0	row15=on|0|
 given	show_freq_axis=0
-shows	freqAxis=0	row14=on|0|
+shows	freqAxis=0	row16=on|0|
 given	show_legend=1
-shows	legend=1	row15=on|1|
+shows	legend=1	row17=on|1|
 given	shadow_fill=0
-shows	shadowFill=0	row12=off|0|
+shows	shadowFill=0	row14=off|0|
 given	grid_opacity=-1
-shows	gridOpacity=-1	row38=on|0|-1%
+shows	gridOpacity=-1	row40=on|0|-1%
 given	grid_opacity=0
-shows	gridOpacity=0	row38=on|0|0%
+shows	gridOpacity=0	row40=on|0|0%
 given	grid_opacity=100
-shows	gridOpacity=100	row38=on|100|100%
+shows	gridOpacity=100	row40=on|100|100%
 given	grid_opacity=140
-shows	gridOpacity=140	row38=on|100|140%
+shows	gridOpacity=140	row40=on|100|140%
 given	grid_color_light=0
-shows	gridLight=0	row43=on|0|
+shows	gridLight=0	row45=on|0|
 given	grid_color_light=2148540464
-shows	gridLight=2148540464	row43=on|2148540464|
+shows	gridLight=2148540464	row45=on|2148540464|
 given	grid_color_light=4294967295
-shows	gridLight=4294967295	row43=on|4294967295|
+shows	gridLight=4294967295	row45=on|4294967295|
 given	grid_color_dark=4278190081
-shows	gridDark=4278190081	row44=on|4278190081|
+shows	gridDark=4278190081	row46=on|4278190081|
 given	color_theme=-1
-shows	row37=on|0|
+shows	row39=on|0|
 given	color_theme=0
-shows	row37=on|0|
+shows	row39=on|0|
 given	color_theme=5
-shows	row37=on|5|
+shows	row39=on|5|
 given	color_theme=14
-shows	row37=on|14|
+shows	row39=on|14|
 given	color_theme=15
-shows	row37=on|0|
+shows	row39=on|0|
 given	glass_background=1
-shows	glass=1	row46=on|1|
+shows	glass=1	row48=on|1|
 given	color_mode=-1
 shows
 given	color_mode=0
 shows
 given	color_mode=1
-shows	colorMode=1	row45=on|1|
+shows	colorMode=1	row47=on|1|
 given	color_mode=2
-shows	colorMode=2	row45=on|2|
+shows	colorMode=2	row47=on|2|
 given	color_mode=3
 shows
 given	bar_color_light=4279312947
-shows	barLight=4279312947	row39=on|4279312947|
+shows	barLight=4279312947	row41=on|4279312947|
 given	bg_color_light=-1
-shows	bgLight=4294967295	row41=on|4294967295|
+shows	bgLight=4294967295	row43=on|4294967295|
 given	bar_color_dark=4289449455
-shows	barDark=4289449455	row40=on|4289449455|
+shows	barDark=4289449455	row42=on|4289449455|
 given	bg_color_dark=16777215
-shows	bgDark=16777215	row42=on|16777215|
+shows	bgDark=16777215	row44=on|16777215|
 given	smoothing_mode=1	smoothing=40
-shows	smoothing=40	rmsMs=80	shadowFall=0.0072382413782179356	row31=on|80|80 ms
+shows	smoothing=40	rmsMs=80	shadowFall=0.0072382413782179356	row33=on|80|80 ms
 given	smoothing_mode=1	smoothing=300
-shows	smoothing=300	rmsMs=500	shadowFall=0.0011581185972318053	row31=on|500|500 ms
+shows	smoothing=300	rmsMs=500	shadowFall=0.0011581185972318053	row33=on|500|500 ms
 given	smoothing_mode=0	smoothing=40
-shows	smoothing=40	smoothingMode=0	shadowFall=0.021900000050663948	row28=on|0|	row30=on|40|40	row31=hidden
+shows	smoothing=40	smoothingMode=0	shadowFall=0.021900000050663948	row30=on|0|	row32=on|40|40	row33=hidden
 given	smoothing_mode=1	smoothing=40	rms_ms=200
-shows	smoothing=40	rmsMs=200	shadowFall=0.0028952965512871742	row31=on|200|200 ms
+shows	smoothing=40	rmsMs=200	shadowFall=0.0028952965512871742	row33=on|200|200 ms
 given	peak_fall_speed=30	peak_fall_db_s=7
-shows	peakFall=0.0012962962500751019	row33=on|7|7 dB/s
+shows	peakFall=0.0012962962500751019	row35=on|7|7 dB/s
 given	analysis=1	draw_mode=0
-shows	fixedScale=1	displayBars=31	analysis=1	drawMode=0	barCount=31	freqScale=0	autoBars=0	axisMinHz=17.782794100389228	axisMaxHz=22387.211385683382	nyquistCap=0	bands=20,25,31.5,40,50,63,80,100,125,160,200,250,315,400,500,630,800,1k,1k25,1k6,2k,2k5,3k15,4k,5k,6k3,8k,10k,12k5,16k,20k	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row6=on|1|	row7=on|2|2%	row12=on|1|	row15=hidden	row17=on|1|	row18=on|3|	row20=hidden	row21=hidden	row23=hidden	row32=on|76|76
+shows	fixedScale=1	displayBars=31	analysis=1	drawMode=0	barCount=31	freqScale=0	autoBars=0	axisMinHz=17.782794100389228	axisMaxHz=22387.211385683382	nyquistCap=0	bands=20,25,31.5,40,50,63,80,100,125,160,200,250,315,400,500,630,800,1k,1k25,1k6,2k,2k5,3k15,4k,5k,6k3,8k,10k,12k5,16k,20k	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row6=on|1|	row7=on|2|2%	row8=on|0|	row14=on|1|	row17=hidden	row19=on|1|	row20=on|3|	row22=hidden	row23=hidden	row25=hidden	row34=on|76|76
 given	analysis=1	draw_mode=0	filter_bank_fraction=12	freq_scale=1
-shows	fixedScale=1	displayBars=120	analysis=1	bandFraction=12	drawMode=0	barCount=120	freqScale=0	autoBars=0	axisMinHz=19.952623149688801	axisMaxHz=19952.623149688796	nyquistCap=0	bands=20.5,21.8,23,24.4,25.9,27.4,29,30.7,32.5,34.5,36.5,38.7,41,43.4,46,48.7,51.6,54.6,57.9,61.3,64.9,68.8,72.9,77.2,81.8,86.6,91.7,97.2,103,109,115,122,130,137,145,154,163,173,183,194,205,218,230,244,259,274,290,307,325,345,365,387,410,434,460,487,516,546,579,613,649,688,729,772,818,866,917,972,1k03,1k09,1k15,1k22,1k3,1k37,1k45,1k54,1k63,1k73,1k83,1k94,2k05,2k18,2k3,2k44,2k59,2k74,2k9,3k07,3k25,3k45,3k65,3k87,4k1,4k34,4k6,4k87,5k16,5k46,5k79,6k13,6k49,6k88,7k29,7k72,8k18,8k66,9k17,9k72,10k3,10k9,11k5,12k2,13k,13k7,14k5,15k4,16k3,17k3,18k3,19k4	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row6=on|1|	row7=on|2|2%	row12=on|1|	row15=hidden	row17=on|1|	row18=on|12|	row19=on||	row20=hidden	row21=hidden	row23=hidden	row32=on|76|76
+shows	fixedScale=1	displayBars=120	analysis=1	bandFraction=12	drawMode=0	barCount=120	freqScale=0	autoBars=0	axisMinHz=19.952623149688801	axisMaxHz=19952.623149688796	nyquistCap=0	bands=20.5,21.8,23,24.4,25.9,27.4,29,30.7,32.5,34.5,36.5,38.7,41,43.4,46,48.7,51.6,54.6,57.9,61.3,64.9,68.8,72.9,77.2,81.8,86.6,91.7,97.2,103,109,115,122,130,137,145,154,163,173,183,194,205,218,230,244,259,274,290,307,325,345,365,387,410,434,460,487,516,546,579,613,649,688,729,772,818,866,917,972,1k03,1k09,1k15,1k22,1k3,1k37,1k45,1k54,1k63,1k73,1k83,1k94,2k05,2k18,2k3,2k44,2k59,2k74,2k9,3k07,3k25,3k45,3k65,3k87,4k1,4k34,4k6,4k87,5k16,5k46,5k79,6k13,6k49,6k88,7k29,7k72,8k18,8k66,9k17,9k72,10k3,10k9,11k5,12k2,13k,13k7,14k5,15k4,16k3,17k3,18k3,19k4	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row6=on|1|	row7=on|2|2%	row8=on|0|	row14=on|1|	row17=hidden	row19=on|1|	row20=on|12|	row21=on||	row22=hidden	row23=hidden	row25=hidden	row34=on|76|76
 given	analysis=1	draw_mode=0	min_hz=1100	max_hz=1150	filter_bank_fraction=1
-shows	fixedScale=1	displayMinHz=1100	displayMaxHz=1200	displayBars=1	analysis=1	bandFraction=1	drawMode=0	barCount=1	minHz=1100	maxHz=1200	freqScale=0	autoBars=0	axisMinHz=707.94578438413782	axisMaxHz=1412.5375446227545	nyquistCap=0	bands=1k	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row6=on|1|	row7=on|2|2%	row12=on|1|	row15=hidden	row17=on|1|	row18=on|1|	row20=hidden	row21=hidden	row23=hidden	row24=on|1100|	row25=on|1150|	row32=on|76|76
+shows	fixedScale=1	displayMinHz=1100	displayMaxHz=1200	displayBars=1	analysis=1	bandFraction=1	drawMode=0	barCount=1	minHz=1100	maxHz=1200	freqScale=0	autoBars=0	axisMinHz=707.94578438413782	axisMaxHz=1412.5375446227545	nyquistCap=0	bands=1k	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row6=on|1|	row7=on|2|2%	row8=on|0|	row14=on|1|	row17=hidden	row19=on|1|	row20=on|1|	row22=hidden	row23=hidden	row25=hidden	row26=on|1100|	row27=on|1150|	row34=on|76|76
 given	analysis=1	filter_bank_fraction=6
-shows	analysis=1	bandFraction=6	row3=hidden	row17=on|1|	row18=on|6|	row19=on||	row20=hidden	row21=hidden
+shows	analysis=1	bandFraction=6	row3=hidden	row19=on|1|	row20=on|6|	row21=on||	row22=hidden	row23=hidden
 given	draw_mode=0	bar_count=0
-shows	displayBars=0	drawMode=0	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row5=on|0|	row6=on|1|	row7=on|2|2%	row12=on|1|	row15=hidden	row32=on|76|76
+shows	displayBars=0	drawMode=0	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row5=on|0|	row6=on|1|	row7=on|2|2%	row8=on|0|	row14=on|1|	row17=hidden	row34=on|76|76
 given	draw_mode=0	curve_style=2
-shows	drawMode=0	barCount=96	autoBars=0	curveStyle=2	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|1|	row7=on|2|2%	row12=on|1|	row15=hidden	row32=on|76|76
+shows	drawMode=0	barCount=96	autoBars=0	curveStyle=2	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|1|	row7=on|2|2%	row8=on|0|	row14=on|1|	row17=hidden	row34=on|76|76
 given	draw_mode=0	curve_octave_fraction=6
-shows	drawMode=0	barCount=96	autoBars=0	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|1|	row7=on|2|2%	row12=on|1|	row15=hidden	row32=on|76|76
+shows	drawMode=0	barCount=96	autoBars=0	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|1|	row7=on|2|2%	row8=on|0|	row14=on|1|	row17=hidden	row34=on|76|76
 given	peak_hold=0	curve_style=2
-shows	peakHold=0	curveStyle=2	row2=on|2|	row11=off|0|	row15=off|0|	row33=off|12|Not drawn with color bars	row34=off|920|Not drawn with color bars	row35=off|0|
+shows	peakHold=0	curveStyle=2	row2=on|2|	row13=off|0|	row17=off|0|	row35=off|12|Not drawn with color bars	row36=off|920|Not drawn with color bars	row37=off|0|
 given	peak_hold=0	curve_style=1
-shows	peakHold=0	curveStyle=1	row2=on|1|	row4=off|76|Color bar styles only	row11=on|0|	row12=on|1|	row32=on|76|76	row33=off|12|Show peaks is off	row34=off|920|Show peaks is off	row35=off|0|
+shows	peakHold=0	curveStyle=1	row2=on|1|	row4=off|76|Color bar styles only	row13=on|0|	row14=on|1|	row34=on|76|76	row35=off|12|Show peaks is off	row36=off|920|Show peaks is off	row37=off|0|
 given	shadow_fill=0	curve_style=1
-shows	curveStyle=1	shadowFill=0	row2=on|1|	row4=off|76|Color bar styles only	row12=on|0|	row32=off|76|Shadow fill is off
+shows	curveStyle=1	shadowFill=0	row2=on|1|	row4=off|76|Color bar styles only	row14=on|0|	row34=off|76|Shadow fill is off
 given	smoothing_mode=1	rms_ms=0	shadow_fall_speed=50
-shows	rmsMs=0	shadowFall=0.014750000089406967	row31=on|0|0 ms	row32=off|50|Not drawn with color bars
+shows	rmsMs=0	shadowFall=0.014750000089406967	row33=on|0|0 ms	row34=off|50|Not drawn with color bars
 given	min_hz=500	max_hz=550
-shows	displayMinHz=500	displayMaxHz=600	minHz=500	maxHz=600	axisMinHz=500	axisMaxHz=600	row24=on|500|	row25=on|550|
+shows	displayMinHz=500	displayMaxHz=600	minHz=500	maxHz=600	axisMinHz=500	axisMaxHz=600	row26=on|500|	row27=on|550|
 given	bar_count=-1	color_bar_brightness=0	window=0	min_hz=19950	smoothing=120	peak_hold=2	range_db=60	show_legend=1	glass_background=1	bar_color_light=4279312947
-shows	displayMinHz=19950	displayMaxHz=20050	displayBars=-1	window=0	minHz=19950	maxHz=20050	smoothing=120	rangeDb=60	shadowFall=0.0034062312915921211	peakFall=0.0033333334140479565	brightness=0	axisMinHz=19950	axisMaxHz=20050	legend=1	glass=1	barLight=4279312947	row4=on|10|0%	row10=on|60|	row15=on|1|	row21=on|0|	row24=on|19950|	row39=on|4279312947|	row46=on|1|
+shows	displayMinHz=19950	displayMaxHz=20050	displayBars=-1	window=0	minHz=19950	maxHz=20050	smoothing=120	rangeDb=60	shadowFall=0.0034062312915921211	peakFall=0.0033333334140479565	brightness=0	axisMinHz=19950	axisMaxHz=20050	legend=1	glass=1	barLight=4279312947	row4=on|10|0%	row12=on|60|	row17=on|1|	row23=on|0|	row26=on|19950|	row41=on|4279312947|	row48=on|1|
 given	bar_style=2	freq_scale=1	window=2	curve_octave_fraction=1	analysis=0	min_hz=-5	max_hz=0	smoothing=0	rms_ms=500	slope_tenths=45	shadow_fall_speed=150	peak_fall_db_s=61	peak_hold_ms=9000	peak_hold=0	range_db=120	show_freq_axis=0	grid_opacity=0	grid_color_dark=4278190081	glass_background=1	bg_color_dark=16777215
-shows	displayMinHz=10	displayMaxHz=110	window=0	minHz=10	maxHz=110	smoothing=0	rmsMs=500	slope=4.5	freqScale=1	peakHold=0	rangeDb=120	shadowFall=0.0015381262637674809	peakFall=0.0083333337679505348	peakHoldSec=2	barStyle=2	axisMinHz=10	axisMaxHz=110	freqAxis=0	gridOpacity=0	glass=1	bgDark=16777215	gridDark=4278190081	row10=on|120|	row11=on|0|	row14=on|0|	row21=on|0|	row23=on|1|	row24=on|-5|	row25=on|0|	row26=on|45|4.5 dB/oct	row31=on|500|500 ms	row32=off|100|Not drawn with color bars	row33=off|60|Show peaks is off	row34=off|2000|Show peaks is off	row35=off|0|	row38=on|0|0%	row42=on|16777215|	row44=on|4278190081|	row46=on|1|
+shows	displayMinHz=10	displayMaxHz=110	window=0	minHz=10	maxHz=110	smoothing=0	rmsMs=500	slope=4.5	freqScale=1	peakHold=0	rangeDb=120	shadowFall=0.0015381262637674809	peakFall=0.0083333337679505348	peakHoldSec=2	barStyle=2	axisMinHz=10	axisMaxHz=110	freqAxis=0	gridOpacity=0	glass=1	bgDark=16777215	gridDark=4278190081	row12=on|120|	row13=on|0|	row16=on|0|	row23=on|0|	row25=on|1|	row26=on|-5|	row27=on|0|	row28=on|45|4.5 dB/oct	row33=on|500|500 ms	row34=off|100|Not drawn with color bars	row35=off|60|Show peaks is off	row36=off|2000|Show peaks is off	row37=off|0|	row40=on|0|0%	row44=on|16777215|	row46=on|4278190081|	row48=on|1|
 given	bar_count=5000	freq_scale=0	stereo_mode=2	filter_bank_fraction=1	gap_percent=80	slope_tenths=-10	peak_fall_speed=1000	peak_hold_ms=2000	range_db=0	grid_opacity=140	glass_background=1
-shows	displayBars=5000	bandFraction=1	stereoMode=2	slope=-1	freqScale=0	peakFall=0.011111111380159855	peakHoldSec=2	gap=80	gridOpacity=140	glass=1	row22=on|2|	row23=on|0|	row26=on|0|-1.0 dB/oct	row33=on|60|60 dB/s	row34=on|2000|2000 ms	row38=on|100|140%	row46=on|1|
+shows	displayBars=5000	bandFraction=1	stereoMode=2	slope=-1	freqScale=0	peakFall=0.011111111380159855	peakHoldSec=2	gap=80	gridOpacity=140	glass=1	row24=on|2|	row25=on|0|	row28=on|0|-1.0 dB/oct	row35=on|60|60 dB/s	row36=on|2000|2000 ms	row40=on|100|140%	row48=on|1|
 given	bar_style=2	draw_mode=-1	color_bar_brightness=130	stereo_mode=1	smoothing=120	rms_ms=-1	slope_tenths=90	shadow_fall_speed=-1	peak_hold=0	show_db_guides=0	bar_color_light=4279312947	bg_color_light=-1	bg_color_dark=16777215
-shows	drawMode=0	barCount=96	smoothing=120	stereoMode=1	slope=9	peakHold=0	shadowFall=0.00044943328248336911	autoBars=0	barStyle=2	brightness=130	dbGuides=0	barLight=4279312947	bgLight=4294967295	bgDark=16777215	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|2|	row7=on|2|2%	row11=on|0|	row12=on|1|	row13=on|0|	row15=hidden	row22=on|1|	row26=on|60|9.0 dB/oct	row32=on|0|-1	row33=off|12|Show peaks is off	row34=off|920|Show peaks is off	row35=off|0|	row39=on|4279312947|	row41=on|4294967295|	row42=on|16777215|
+shows	drawMode=0	barCount=96	smoothing=120	stereoMode=1	slope=9	peakHold=0	shadowFall=0.00044943328248336911	autoBars=0	barStyle=2	brightness=130	dbGuides=0	barLight=4279312947	bgLight=4294967295	bgDark=16777215	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|2|	row7=on|2|2%	row8=on|0|	row13=on|0|	row14=on|1|	row15=on|0|	row17=hidden	row24=on|1|	row28=on|60|9.0 dB/oct	row34=on|0|-1	row35=off|12|Show peaks is off	row36=off|920|Show peaks is off	row37=off|0|	row41=on|4279312947|	row43=on|4294967295|	row44=on|16777215|
 given	bar_count=0	freq_scale=0	window=1	smoothing=0	rms_ms=-1	slope_tenths=90	peak_fall_speed=100	top_db=-60	range_db=70	shadow_fill=0	grid_color_light=2148540464	grid_color_dark=4278190081	color_theme=14	color_mode=1	bg_color_light=-1	bar_color_dark=4289449455
-shows	displayBars=0	smoothing=0	slope=9	freqScale=0	topDb=-60	peakFall=0.011111111380159855	shadowFill=0	colorMode=1	bgLight=4294967295	gridLight=2148540464	barDark=4289449455	gridDark=4278190081	row9=on|-60|-60 dB	row12=off|0|	row23=on|0|	row26=on|60|9.0 dB/oct	row33=on|60|60 dB/s	row37=on|14|	row40=on|4289449455|	row41=on|4294967295|	row43=on|2148540464|	row44=on|4278190081|	row45=on|1|
+shows	displayBars=0	smoothing=0	slope=9	freqScale=0	topDb=-60	peakFall=0.011111111380159855	shadowFill=0	colorMode=1	bgLight=4294967295	gridLight=2148540464	barDark=4289449455	gridDark=4278190081	row11=on|-60|-60 dB	row14=off|0|	row25=on|0|	row28=on|60|9.0 dB/oct	row35=on|60|60 dB/s	row39=on|14|	row42=on|4289449455|	row43=on|4294967295|	row45=on|2148540464|	row46=on|4278190081|	row47=on|1|
 given	color_bar_brightness=0	stereo_mode=2	curve_octave_fraction=24	smoothing=120	rms_ms=500	slope_tenths=-10	shadow_fall_speed=-1	peak_fall_speed=30	top_db=0	range_db=60	show_freq_axis=0	glass_background=1	bar_color_dark=4289449455
-shows	smoothing=120	rmsMs=500	stereoMode=2	octaveFraction=24	slope=-1	rangeDb=60	shadowFall=0.00034381647128611803	peakFall=0.014166667126119137	brightness=0	freqAxis=0	glass=1	barDark=4289449455	row3=on|24|	row4=on|10|0%	row10=on|60|	row14=on|0|	row22=on|2|	row26=on|0|-1.0 dB/oct	row31=on|500|500 ms	row32=off|0|Not drawn with color bars	row33=on|51|51 dB/s	row40=on|4289449455|	row46=on|1|
+shows	smoothing=120	rmsMs=500	stereoMode=2	octaveFraction=24	slope=-1	rangeDb=60	shadowFall=0.00034381647128611803	peakFall=0.014166667126119137	brightness=0	freqAxis=0	glass=1	barDark=4289449455	row3=on|24|	row4=on|10|0%	row12=on|60|	row16=on|0|	row24=on|2|	row28=on|0|-1.0 dB/oct	row33=on|500|500 ms	row34=off|0|Not drawn with color bars	row35=on|51|51 dB/s	row42=on|4289449455|	row48=on|1|
 given	bar_count=5000	window=1	curve_octave_fraction=0	filter_bank_fraction=12	smoothing_mode=2	rms_ms=501	shadow_fall_speed=0	peak_fall_speed=1000	peak_fall_db_s=60	peak_hold_ms=-1	bar_color_light=4279312947	bg_color_light=-1	bg_color_dark=16777215
-shows	displayBars=5000	bandFraction=12	smoothingMode=2	rmsMs=500	shadowFall=0.00055555556900799274	peakFall=0.011111111380159855	peakHoldSec=0	barLight=4279312947	bgLight=4294967295	bgDark=16777215	row28=on|2|	row29=on|20|20 dB/s	row31=hidden	row32=off|0|Not drawn with color bars	row33=on|60|60 dB/s	row34=on|0|-1 ms	row39=on|4279312947|	row41=on|4294967295|	row42=on|16777215|
+shows	displayBars=5000	bandFraction=12	smoothingMode=2	rmsMs=500	shadowFall=0.00055555556900799274	peakFall=0.011111111380159855	peakHoldSec=0	barLight=4279312947	bgLight=4294967295	bgDark=16777215	row30=on|2|	row31=on|20|20 dB/s	row33=hidden	row34=off|0|Not drawn with color bars	row35=on|60|60 dB/s	row36=on|0|-1 ms	row41=on|4279312947|	row43=on|4294967295|	row44=on|16777215|
 given	bar_count=0	curve_style=0	color_bar_brightness=0	window=1	min_hz=100	peak_fall_speed=-1	show_freq_axis=0	color_theme=-1	bg_color_dark=16777215
-shows	displayMinHz=100	displayBars=0	minHz=100	curveStyle=0	brightness=0	axisMinHz=100	freqAxis=0	bgDark=16777215	row2=on|0|	row4=off|10|Color bar styles only	row12=on|1|	row14=on|0|	row24=on|100|	row32=on|76|76	row37=on|0|	row42=on|16777215|
+shows	displayMinHz=100	displayBars=0	minHz=100	curveStyle=0	brightness=0	axisMinHz=100	freqAxis=0	bgDark=16777215	row2=on|0|	row4=off|10|Color bar styles only	row14=on|1|	row16=on|0|	row26=on|100|	row34=on|76|76	row39=on|0|	row44=on|16777215|
 given	bar_style=0	curve_style=-1	stereo_mode=2	curve_octave_fraction=6	min_hz=-5	smoothing=120	smoothing_mode=1	rms_ms=253	peak_hold=0	show_db_guides=0	shadow_fill=0	grid_opacity=0	glass_background=1	bg_color_light=-1	bg_color_dark=16777215
-shows	displayMinHz=10	minHz=10	smoothing=120	rmsMs=253	stereoMode=2	octaveFraction=6	peakHold=0	shadowFall=0.0022887720260769129	barStyle=0	curveStyle=-1	axisMinHz=10	shadowFill=0	dbGuides=0	gridOpacity=0	glass=1	bgLight=4294967295	bgDark=16777215	row2=on|0|	row3=on|6|	row4=off|76|Color bar styles only	row11=on|0|	row12=on|0|	row13=on|0|	row22=on|2|	row24=on|-5|	row31=on|253|253 ms	row32=off|76|Shadow fill is off	row33=off|12|Show peaks is off	row34=off|920|Show peaks is off	row35=off|0|	row38=on|0|0%	row41=on|4294967295|	row42=on|16777215|	row46=on|1|
+shows	displayMinHz=10	minHz=10	smoothing=120	rmsMs=253	stereoMode=2	octaveFraction=6	peakHold=0	shadowFall=0.0022887720260769129	barStyle=0	curveStyle=-1	axisMinHz=10	shadowFill=0	dbGuides=0	gridOpacity=0	glass=1	bgLight=4294967295	bgDark=16777215	row2=on|0|	row3=on|6|	row4=off|76|Color bar styles only	row13=on|0|	row14=on|0|	row15=on|0|	row24=on|2|	row26=on|-5|	row33=on|253|253 ms	row34=off|76|Shadow fill is off	row35=off|12|Show peaks is off	row36=off|920|Show peaks is off	row37=off|0|	row40=on|0|0%	row43=on|4294967295|	row44=on|16777215|	row48=on|1|
 given	fft_size=32768	curve_style=3	color_bar_brightness=10	orientation=1	stereo_mode=0	window=1	curve_octave_fraction=25	max_hz=96000	gap_percent=0	rms_ms=0	range_db=120	show_freq_axis=0	grid_color_dark=4278190081	glass_background=1	bar_color_light=4279312947	bg_color_dark=16777215
-shows	displayMaxHz=96000	fftSize=32768	maxHz=96000	rmsMs=0	rangeDb=120	shadowFall=0.021900000050663948	peakFall=0.0016666667070239782	brightness=10	vertical=1	gap=0	axisMaxHz=96000	freqAxis=0	glass=1	barLight=4279312947	bgDark=16777215	gridDark=4278190081	row4=on|10|10%	row8=on|1|	row10=on|120|	row14=on|0|	row20=on|32768|	row25=on|96000|	row31=on|0|0 ms	row39=on|4279312947|	row42=on|16777215|	row44=on|4278190081|	row46=on|1|
+shows	displayMaxHz=96000	fftSize=32768	maxHz=96000	rmsMs=0	rangeDb=120	shadowFall=0.021900000050663948	peakFall=0.0016666667070239782	brightness=10	vertical=1	gap=0	axisMaxHz=96000	freqAxis=0	glass=1	barLight=4279312947	bgDark=16777215	gridDark=4278190081	row4=on|10|10%	row10=on|1|	row12=on|120|	row16=on|0|	row22=on|32768|	row27=on|96000|	row33=on|0|0 ms	row41=on|4279312947|	row44=on|16777215|	row46=on|4278190081|	row48=on|1|
 given	bar_count=48	fft_size=32768	curve_style=-1	filter_bank_fraction=1	max_hz=1000	smoothing=0	peak_fall_speed=0	show_freq_axis=0	show_legend=1	shadow_fill=0	bar_color_light=4279312947	bar_color_dark=4289449455	bg_color_dark=16777215
-shows	displayMaxHz=1000	displayBars=48	bandFraction=1	fftSize=32768	maxHz=1000	smoothing=0	peakFall=0.0031481480691581964	curveStyle=-1	axisMaxHz=1000	shadowFill=0	freqAxis=0	legend=1	barLight=4279312947	barDark=4289449455	bgDark=16777215	row2=on|0|	row4=off|76|Color bar styles only	row12=on|0|	row14=on|0|	row15=on|1|	row20=on|32768|	row25=on|1000|	row32=off|76|Shadow fill is off	row33=on|17|17 dB/s	row39=on|4279312947|	row40=on|4289449455|	row42=on|16777215|
+shows	displayMaxHz=1000	displayBars=48	bandFraction=1	fftSize=32768	maxHz=1000	smoothing=0	peakFall=0.0031481480691581964	curveStyle=-1	axisMaxHz=1000	shadowFill=0	freqAxis=0	legend=1	barLight=4279312947	barDark=4289449455	bgDark=16777215	row2=on|0|	row4=off|76|Color bar styles only	row14=on|0|	row16=on|0|	row17=on|1|	row22=on|32768|	row27=on|1000|	row34=off|76|Shadow fill is off	row35=on|17|17 dB/s	row41=on|4279312947|	row42=on|4289449455|	row44=on|16777215|
 given	fft_size=32768	bar_style=2	analysis=0	min_hz=10	gap_percent=-1	smoothing=120	smoothing_mode=1	peak_fall_speed=1000	peak_hold_ms=9000	peak_hold=1	bg_color_dark=16777215
-shows	displayMinHz=10	fftSize=32768	minHz=10	smoothing=120	rmsMs=240	shadowFall=0.0024127471260726452	peakFall=0.011111111380159855	peakHoldSec=2	barStyle=2	gap=-1	axisMinHz=10	bgDark=16777215	row20=on|32768|	row24=on|10|	row31=on|240|240 ms	row33=on|60|60 dB/s	row34=on|2000|9000 ms	row42=on|16777215|
+shows	displayMinHz=10	fftSize=32768	minHz=10	smoothing=120	rmsMs=240	shadowFall=0.0024127471260726452	peakFall=0.011111111380159855	peakHoldSec=2	barStyle=2	gap=-1	axisMinHz=10	bgDark=16777215	row22=on|32768|	row26=on|10|	row33=on|240|240 ms	row35=on|60|60 dB/s	row36=on|2000|9000 ms	row44=on|16777215|
 given	fft_size=1024	color_bar_brightness=10	orientation=1	window=0	analysis=-1	max_hz=1000	smoothing=60	peak_hold=2	grid_opacity=0	grid_color_dark=4278190081	color_mode=0	bg_color_light=-1	bar_color_dark=4289449455	bg_color_dark=16777215
-shows	displayMaxHz=1000	fftSize=1024	window=0	maxHz=1000	smoothing=60	brightness=10	vertical=1	axisMaxHz=1000	gridOpacity=0	bgLight=4294967295	barDark=4289449455	bgDark=16777215	gridDark=4278190081	row4=on|10|10%	row8=on|1|	row20=on|1024|	row21=on|0|	row25=on|1000|	row38=on|0|0%	row40=on|4289449455|	row41=on|4294967295|	row42=on|16777215|	row44=on|4278190081|
+shows	displayMaxHz=1000	fftSize=1024	window=0	maxHz=1000	smoothing=60	brightness=10	vertical=1	axisMaxHz=1000	gridOpacity=0	bgLight=4294967295	barDark=4289449455	bgDark=16777215	gridDark=4278190081	row4=on|10|10%	row10=on|1|	row22=on|1024|	row23=on|0|	row27=on|1000|	row40=on|0|0%	row42=on|4289449455|	row43=on|4294967295|	row44=on|16777215|	row46=on|4278190081|
 given	bar_count=5000	fft_size=1024	draw_mode=2	curve_style=1	stereo_mode=1	curve_octave_fraction=12	filter_bank_fraction=2	min_hz=-5	gap_percent=100	smoothing_mode=1	peak_fall_speed=100	peak_fall_db_s=1	top_db=-60	show_freq_axis=0	shadow_fill=0	glass_background=1
-shows	displayMinHz=10	displayBars=5000	drawMode=0	barCount=5000	fftSize=1024	minHz=10	rmsMs=120	stereoMode=1	topDb=-60	shadowFall=0.0048254942521452904	peakFall=0.00018518518481869251	autoBars=0	curveStyle=1	gap=100	axisMinHz=10	shadowFill=0	freqAxis=0	glass=1	row2=hidden	row3=hidden	row4=hidden	row5=on|0|	row6=on|1|	row7=on|80|100%	row9=on|-60|-60 dB	row12=on|0|	row14=on|0|	row15=hidden	row20=on|1024|	row22=on|1|	row24=on|-5|	row31=on|120|120 ms	row32=off|76|Shadow fill is off	row33=on|1|1 dB/s	row46=on|1|
+shows	displayMinHz=10	displayBars=5000	drawMode=0	barCount=5000	fftSize=1024	minHz=10	rmsMs=120	stereoMode=1	topDb=-60	shadowFall=0.0048254942521452904	peakFall=0.00018518518481869251	autoBars=0	curveStyle=1	gap=100	axisMinHz=10	shadowFill=0	freqAxis=0	glass=1	row2=hidden	row3=hidden	row4=hidden	row5=on|0|	row6=on|1|	row7=on|80|100%	row8=on|0|	row11=on|-60|-60 dB	row14=on|0|	row16=on|0|	row17=hidden	row22=on|1024|	row24=on|1|	row26=on|-5|	row33=on|120|120 ms	row34=off|76|Shadow fill is off	row35=on|1|1 dB/s	row48=on|1|
 given	bar_count=48	orientation=0	min_hz=100	smoothing_mode=1	slope_tenths=60	shadow_fall_speed=150	peak_hold=1	top_db=-61	show_legend=1	grid_opacity=100	grid_color_light=4294967295	grid_color_dark=4278190081	glass_background=1
-shows	displayMinHz=100	displayBars=48	minHz=100	rmsMs=120	slope=6	topDb=-60	shadowFall=0.0085451463237404823	axisMinHz=100	legend=1	gridOpacity=100	glass=1	gridLight=4294967295	gridDark=4278190081	row9=on|-60|-60 dB	row15=on|1|	row24=on|100|	row26=on|60|6.0 dB/oct	row31=on|120|120 ms	row32=off|100|Not drawn with color bars	row38=on|100|100%	row43=on|4294967295|	row44=on|4278190081|	row46=on|1|
+shows	displayMinHz=100	displayBars=48	minHz=100	rmsMs=120	slope=6	topDb=-60	shadowFall=0.0085451463237404823	axisMinHz=100	legend=1	gridOpacity=100	glass=1	gridLight=4294967295	gridDark=4278190081	row11=on|-60|-60 dB	row17=on|1|	row26=on|100|	row28=on|60|6.0 dB/oct	row33=on|120|120 ms	row34=off|100|Not drawn with color bars	row40=on|100|100%	row45=on|4294967295|	row46=on|4278190081|	row48=on|1|
 given	color_bar_brightness=130	orientation=2	stereo_mode=0	window=1	curve_octave_fraction=6	smoothing=120	smoothing_mode=2	rms_ms=500	shadow_fall_speed=-1	peak_fall_db_s=61	show_legend=1	shadow_fill=0	glass_background=1
-shows	smoothing=120	smoothingMode=2	rmsMs=500	octaveFraction=6	shadowFall=0.00052777776727452874	peakFall=0.011111111380159855	brightness=130	shadowFill=0	legend=1	glass=1	row3=on|6|	row4=on|100|130%	row12=off|0|	row15=on|1|	row28=on|2|	row29=on|20|20 dB/s	row31=hidden	row32=off|0|Not drawn with color bars	row33=on|60|60 dB/s	row46=on|1|
+shows	smoothing=120	smoothingMode=2	rmsMs=500	octaveFraction=6	shadowFall=0.00052777776727452874	peakFall=0.011111111380159855	brightness=130	shadowFill=0	legend=1	glass=1	row3=on|6|	row4=on|100|130%	row14=off|0|	row17=on|1|	row30=on|2|	row31=on|20|20 dB/s	row33=hidden	row34=off|0|Not drawn with color bars	row35=on|60|60 dB/s	row48=on|1|
 given	fft_size=1024	bar_style=3	freq_scale=2	color_bar_brightness=0	orientation=1	window=2	curve_octave_fraction=1	analysis=2	filter_bank_fraction=1	min_hz=0	smoothing=-1	rms_ms=5	shadow_fall_speed=100	peak_fall_db_s=-1	peak_hold_ms=2000	peak_hold=0	range_db=80	grid_opacity=-1	color_theme=5	color_mode=0	bar_color_light=4279312947	bg_color_dark=16777215
-shows	displayMinHz=10	bandFraction=1	fftSize=1024	window=0	minHz=10	smoothing=-1	rmsMs=5	peakHold=0	rangeDb=80	shadowFall=0.16286042332649231	peakFall=0.0024999999441206455	peakHoldSec=2	barStyle=3	brightness=0	vertical=1	axisMinHz=10	gridOpacity=-1	barLight=4279312947	bgDark=16777215	row4=on|10|0%	row8=on|1|	row10=on|80|	row11=on|0|	row20=on|1024|	row21=on|0|	row24=on|0|	row31=on|5|5 ms	row32=off|100|Not drawn with color bars	row33=off|12|Show peaks is off	row34=off|2000|Show peaks is off	row35=off|0|	row37=on|5|	row38=on|0|-1%	row39=on|4279312947|	row42=on|16777215|
+shows	displayMinHz=10	bandFraction=1	fftSize=1024	window=0	minHz=10	smoothing=-1	rmsMs=5	peakHold=0	rangeDb=80	shadowFall=0.16286042332649231	peakFall=0.0024999999441206455	peakHoldSec=2	barStyle=3	brightness=0	vertical=1	axisMinHz=10	gridOpacity=-1	barLight=4279312947	bgDark=16777215	row4=on|10|0%	row10=on|1|	row12=on|80|	row13=on|0|	row22=on|1024|	row23=on|0|	row26=on|0|	row33=on|5|5 ms	row34=off|100|Not drawn with color bars	row35=off|12|Show peaks is off	row36=off|2000|Show peaks is off	row37=off|0|	row39=on|5|	row40=on|0|-1%	row41=on|4279312947|	row44=on|16777215|
 given	bar_style=2	freq_scale=3	draw_mode=-1	shadow_fall_speed=-1	peak_fall_db_s=60	top_db=-12	show_db_guides=0	grid_color_light=4294967295	color_mode=1	bg_color_dark=16777215
-shows	drawMode=0	barCount=96	freqScale=3	topDb=-12	shadowFall=0.00044943328248336911	peakFall=0.011111111380159855	autoBars=0	barStyle=2	dbGuides=0	colorMode=1	gridLight=4294967295	bgDark=16777215	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|2|	row7=on|2|2%	row9=on|-12|-12 dB	row12=on|1|	row13=on|0|	row15=hidden	row23=on|0|	row32=on|0|-1	row33=on|60|60 dB/s	row42=on|16777215|	row43=on|4294967295|	row45=on|1|
+shows	drawMode=0	barCount=96	freqScale=3	topDb=-12	shadowFall=0.00044943328248336911	peakFall=0.011111111380159855	autoBars=0	barStyle=2	dbGuides=0	colorMode=1	gridLight=4294967295	bgDark=16777215	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|2|	row7=on|2|2%	row8=on|0|	row11=on|-12|-12 dB	row14=on|1|	row15=on|0|	row17=hidden	row25=on|0|	row34=on|0|-1	row35=on|60|60 dB/s	row44=on|16777215|	row45=on|4294967295|	row47=on|1|
 given	draw_mode=1	color_bar_brightness=130	analysis=0	min_hz=-5	smoothing=100	rms_ms=500	peak_fall_speed=-1	peak_fall_db_s=61	range_db=90	show_db_guides=0	show_freq_axis=0	show_legend=1	grid_color_dark=4278190081	glass_background=1	color_mode=0
-shows	displayMinHz=10	minHz=10	smoothing=100	rmsMs=500	shadowFall=0.0011581185972318053	peakFall=0.011111111380159855	brightness=130	axisMinHz=10	dbGuides=0	freqAxis=0	legend=1	glass=1	gridDark=4278190081	row4=on|100|130%	row13=on|0|	row14=on|0|	row15=on|1|	row24=on|-5|	row31=on|500|500 ms	row33=on|60|60 dB/s	row44=on|4278190081|	row46=on|1|
+shows	displayMinHz=10	minHz=10	smoothing=100	rmsMs=500	shadowFall=0.0011581185972318053	peakFall=0.011111111380159855	brightness=130	axisMinHz=10	dbGuides=0	freqAxis=0	legend=1	glass=1	gridDark=4278190081	row4=on|100|130%	row15=on|0|	row16=on|0|	row17=on|1|	row26=on|-5|	row33=on|500|500 ms	row35=on|60|60 dB/s	row46=on|4278190081|	row48=on|1|
 given	orientation=1	analysis=0	filter_bank_fraction=24	rms_ms=5	peak_fall_speed=30	peak_hold_ms=925	peak_hold=1	range_db=60	show_db_guides=0	glass_background=1	bar_color_light=4279312947	bg_color_dark=16777215
-shows	rmsMs=5	rangeDb=60	shadowFall=0.17371779680252075	peakFall=0.014166667126119137	peakHoldSec=0.92500001192092896	vertical=1	dbGuides=0	glass=1	barLight=4279312947	bgDark=16777215	row8=on|1|	row10=on|60|	row13=on|0|	row31=on|5|5 ms	row33=on|51|51 dB/s	row34=on|925|925 ms	row39=on|4279312947|	row42=on|16777215|	row46=on|1|
+shows	rmsMs=5	rangeDb=60	shadowFall=0.17371779680252075	peakFall=0.014166667126119137	peakHoldSec=0.92500001192092896	vertical=1	dbGuides=0	glass=1	barLight=4279312947	bgDark=16777215	row10=on|1|	row12=on|60|	row15=on|0|	row33=on|5|5 ms	row35=on|51|51 dB/s	row36=on|925|925 ms	row41=on|4279312947|	row44=on|16777215|	row48=on|1|
 given	bar_count=-1	curve_style=1	max_hz=120	smoothing=-1	smoothing_mode=-1	peak_fall_db_s=1	peak_hold=2	show_db_guides=0	show_legend=1	grid_color_dark=4278190081	bar_color_light=4279312947	bg_color_dark=16777215
-shows	displayMaxHz=120	displayBars=-1	maxHz=120	smoothing=-1	smoothingMode=0	shadowFall=0.021900000050663948	peakFall=0.00018518518481869251	curveStyle=1	axisMaxHz=120	dbGuides=0	legend=1	barLight=4279312947	bgDark=16777215	gridDark=4278190081	row2=on|1|	row4=off|76|Color bar styles only	row12=on|1|	row13=on|0|	row15=on|1|	row25=on|120|	row28=on|0|	row30=on|0|-1	row31=hidden	row32=on|76|76	row33=on|1|1 dB/s	row39=on|4279312947|	row42=on|16777215|	row44=on|4278190081|
+shows	displayMaxHz=120	displayBars=-1	maxHz=120	smoothing=-1	smoothingMode=0	shadowFall=0.021900000050663948	peakFall=0.00018518518481869251	curveStyle=1	axisMaxHz=120	dbGuides=0	legend=1	barLight=4279312947	bgDark=16777215	gridDark=4278190081	row2=on|1|	row4=off|76|Color bar styles only	row14=on|1|	row15=on|0|	row17=on|1|	row27=on|120|	row30=on|0|	row32=on|0|-1	row33=hidden	row34=on|76|76	row35=on|1|1 dB/s	row41=on|4279312947|	row44=on|16777215|	row46=on|4278190081|
 given	color_bar_brightness=130	orientation=1	stereo_mode=0	window=1	filter_bank_fraction=24	smoothing=60	shadow_fall_speed=0	peak_fall_speed=1000	peak_fall_db_s=-1	peak_hold=0	top_db=0	show_db_guides=0	show_freq_axis=0	show_legend=1	shadow_fill=0	bg_color_light=-1
-shows	smoothing=60	peakHold=0	shadowFall=0.00047308768262155354	peakFall=0.011111111380159855	brightness=130	vertical=1	shadowFill=0	dbGuides=0	freqAxis=0	legend=1	bgLight=4294967295	row4=on|100|130%	row8=on|1|	row11=on|0|	row12=off|0|	row13=on|0|	row14=on|0|	row15=on|1|	row32=off|0|Not drawn with color bars	row33=off|60|Show peaks is off	row34=off|920|Show peaks is off	row35=off|0|	row41=on|4294967295|
+shows	smoothing=60	peakHold=0	shadowFall=0.00047308768262155354	peakFall=0.011111111380159855	brightness=130	vertical=1	shadowFill=0	dbGuides=0	freqAxis=0	legend=1	bgLight=4294967295	row4=on|100|130%	row10=on|1|	row13=on|0|	row14=off|0|	row15=on|0|	row16=on|0|	row17=on|1|	row34=off|0|Not drawn with color bars	row35=off|60|Show peaks is off	row36=off|920|Show peaks is off	row37=off|0|	row43=on|4294967295|
 given	bar_style=3	freq_scale=0	draw_mode=2	stereo_mode=1	filter_bank_fraction=0	smoothing=100	slope_tenths=0	peak_fall_db_s=1	show_freq_axis=0	grid_opacity=0	bar_color_dark=4289449455
-shows	drawMode=0	barCount=96	smoothing=100	stereoMode=1	slope=0	freqScale=0	peakFall=0.00018518518481869251	autoBars=0	barStyle=3	freqAxis=0	gridOpacity=0	barDark=4289449455	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|0|	row7=on|2|2%	row12=on|1|	row14=on|0|	row15=hidden	row22=on|1|	row23=on|0|	row26=on|0|0.0 dB/oct	row32=on|76|76	row33=on|1|1 dB/s	row38=on|0|0%	row40=on|4289449455|
+shows	drawMode=0	barCount=96	smoothing=100	stereoMode=1	slope=0	freqScale=0	peakFall=0.00018518518481869251	autoBars=0	barStyle=3	freqAxis=0	gridOpacity=0	barDark=4289449455	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|0|	row7=on|2|2%	row8=on|0|	row14=on|1|	row16=on|0|	row17=hidden	row24=on|1|	row25=on|0|	row28=on|0|0.0 dB/oct	row34=on|76|76	row35=on|1|1 dB/s	row40=on|0|0%	row42=on|4289449455|
 given	freq_scale=1	color_bar_brightness=130	orientation=0	stereo_mode=2	slope_tenths=0	top_db=0	range_db=60	show_freq_axis=0	shadow_fill=0	grid_color_light=0	color_theme=0	bg_color_dark=16777215
-shows	stereoMode=2	slope=0	freqScale=1	rangeDb=60	shadowFall=0.0034062312915921211	peakFall=0.0033333334140479565	brightness=130	shadowFill=0	freqAxis=0	gridLight=0	bgDark=16777215	row4=on|100|130%	row10=on|60|	row12=off|0|	row14=on|0|	row22=on|2|	row23=on|1|	row26=on|0|0.0 dB/oct	row37=on|0|	row42=on|16777215|	row43=on|0|
+shows	stereoMode=2	slope=0	freqScale=1	rangeDb=60	shadowFall=0.0034062312915921211	peakFall=0.0033333334140479565	brightness=130	shadowFill=0	freqAxis=0	gridLight=0	bgDark=16777215	row4=on|100|130%	row12=on|60|	row14=off|0|	row16=on|0|	row24=on|2|	row25=on|1|	row28=on|0|0.0 dB/oct	row39=on|0|	row44=on|16777215|	row45=on|0|
 given	freq_scale=1	orientation=2	max_hz=120	gap_percent=100	peak_hold_ms=0	range_db=120	show_freq_axis=0	grid_opacity=0	bg_color_light=-1	bar_color_dark=4289449455
-shows	displayMaxHz=120	maxHz=120	freqScale=1	rangeDb=120	shadowFall=0.0017031156457960606	peakFall=0.0016666667070239782	peakHoldSec=0	gap=100	axisMaxHz=120	freqAxis=0	gridOpacity=0	bgLight=4294967295	barDark=4289449455	row10=on|120|	row14=on|0|	row23=on|1|	row25=on|120|	row34=on|0|0 ms	row38=on|0|0%	row40=on|4289449455|	row41=on|4294967295|
+shows	displayMaxHz=120	maxHz=120	freqScale=1	rangeDb=120	shadowFall=0.0017031156457960606	peakFall=0.0016666667070239782	peakHoldSec=0	gap=100	axisMaxHz=120	freqAxis=0	gridOpacity=0	bgLight=4294967295	barDark=4289449455	row12=on|120|	row16=on|0|	row25=on|1|	row27=on|120|	row36=on|0|0 ms	row40=on|0|0%	row42=on|4289449455|	row43=on|4294967295|
 given	fft_size=3000	bar_style=0	color_bar_brightness=10	orientation=2	stereo_mode=1	filter_bank_fraction=0	max_hz=96000	gap_percent=100	slope_tenths=60	shadow_fall_speed=-1	peak_hold=2	top_db=-61	range_db=0	show_db_guides=0	show_legend=1	shadow_fill=0	color_theme=-1	glass_background=1	bar_color_light=4279312947	bg_color_light=-1	bar_color_dark=4289449455
-shows	displayMaxHz=96000	fftSize=3000	maxHz=96000	stereoMode=1	slope=6	topDb=-60	shadowFall=0.00044943328248336911	barStyle=0	brightness=10	gap=100	axisMaxHz=96000	shadowFill=0	dbGuides=0	legend=1	glass=1	barLight=4279312947	bgLight=4294967295	barDark=4289449455	row4=on|10|10%	row9=on|-60|-60 dB	row12=off|0|	row13=on|0|	row15=on|1|	row20=on|1024|	row22=on|1|	row25=on|96000|	row26=on|60|6.0 dB/oct	row32=off|0|Not drawn with color bars	row37=on|0|	row39=on|4279312947|	row40=on|4289449455|	row41=on|4294967295|	row46=on|1|
+shows	displayMaxHz=96000	fftSize=3000	maxHz=96000	stereoMode=1	slope=6	topDb=-60	shadowFall=0.00044943328248336911	barStyle=0	brightness=10	gap=100	axisMaxHz=96000	shadowFill=0	dbGuides=0	legend=1	glass=1	barLight=4279312947	bgLight=4294967295	barDark=4289449455	row4=on|10|10%	row11=on|-60|-60 dB	row14=off|0|	row15=on|0|	row17=on|1|	row22=on|1024|	row24=on|1|	row27=on|96000|	row28=on|60|6.0 dB/oct	row34=off|0|Not drawn with color bars	row39=on|0|	row41=on|4279312947|	row42=on|4289449455|	row43=on|4294967295|	row48=on|1|
 given	fft_size=1024	bar_style=0	curve_style=1	curve_octave_fraction=24	analysis=-1	smoothing=-1	smoothing_mode=1	slope_tenths=0	peak_fall_speed=0	peak_hold_ms=925	show_db_guides=0	grid_color_light=4294967295	grid_color_dark=4278190081	color_mode=0	bar_color_light=4279312947	bg_color_dark=16777215
-shows	fftSize=1024	smoothing=-1	rmsMs=0	octaveFraction=24	slope=0	shadowFall=0.021900000050663948	peakFall=0.0031481480691581964	peakHoldSec=0.92500001192092896	barStyle=0	curveStyle=1	dbGuides=0	barLight=4279312947	gridLight=4294967295	bgDark=16777215	gridDark=4278190081	row2=on|1|	row3=on|24|	row4=off|76|Color bar styles only	row12=on|1|	row13=on|0|	row20=on|1024|	row26=on|0|0.0 dB/oct	row31=on|0|0 ms	row32=on|76|76	row33=on|17|17 dB/s	row34=on|925|925 ms	row39=on|4279312947|	row42=on|16777215|	row43=on|4294967295|	row44=on|4278190081|
+shows	fftSize=1024	smoothing=-1	rmsMs=0	octaveFraction=24	slope=0	shadowFall=0.021900000050663948	peakFall=0.0031481480691581964	peakHoldSec=0.92500001192092896	barStyle=0	curveStyle=1	dbGuides=0	barLight=4279312947	gridLight=4294967295	bgDark=16777215	gridDark=4278190081	row2=on|1|	row3=on|24|	row4=off|76|Color bar styles only	row14=on|1|	row15=on|0|	row22=on|1024|	row28=on|0|0.0 dB/oct	row33=on|0|0 ms	row34=on|76|76	row35=on|17|17 dB/s	row36=on|925|925 ms	row41=on|4279312947|	row44=on|16777215|	row45=on|4294967295|	row46=on|4278190081|
 given	curve_style=1	orientation=1	window=1	max_hz=50	rms_ms=0	peak_hold_ms=2000	peak_hold=0	top_db=6	show_db_guides=0	show_freq_axis=0	show_legend=1	shadow_fill=0	grid_color_dark=4278190081	bar_color_light=4279312947	bg_color_light=-1
-shows	displayMaxHz=120	maxHz=120	rmsMs=0	peakHold=0	shadowFall=0.021900000050663948	peakHoldSec=2	curveStyle=1	vertical=1	axisMaxHz=120	shadowFill=0	dbGuides=0	freqAxis=0	legend=1	barLight=4279312947	bgLight=4294967295	gridDark=4278190081	row2=on|1|	row4=off|76|Color bar styles only	row8=on|1|	row11=on|0|	row12=on|0|	row13=on|0|	row14=on|0|	row15=on|1|	row25=on|50|	row31=on|0|0 ms	row32=off|76|Shadow fill is off	row33=off|12|Show peaks is off	row34=off|2000|Show peaks is off	row35=off|0|	row39=on|4279312947|	row41=on|4294967295|	row44=on|4278190081|
+shows	displayMaxHz=120	maxHz=120	rmsMs=0	peakHold=0	shadowFall=0.021900000050663948	peakHoldSec=2	curveStyle=1	vertical=1	axisMaxHz=120	shadowFill=0	dbGuides=0	freqAxis=0	legend=1	barLight=4279312947	bgLight=4294967295	gridDark=4278190081	row2=on|1|	row4=off|76|Color bar styles only	row10=on|1|	row13=on|0|	row14=on|0|	row15=on|0|	row16=on|0|	row17=on|1|	row27=on|50|	row33=on|0|0 ms	row34=off|76|Shadow fill is off	row35=off|12|Show peaks is off	row36=off|2000|Show peaks is off	row37=off|0|	row41=on|4279312947|	row43=on|4294967295|	row46=on|4278190081|
 given	curve_style=4	orientation=2	stereo_mode=1	smoothing_mode=0	rms_ms=253	slope_tenths=45	peak_hold_ms=-1	peak_hold=0	show_legend=1	grid_color_dark=4278190081	color_theme=0	bg_color_light=-1
-shows	smoothingMode=0	rmsMs=253	stereoMode=1	slope=4.5	peakHold=0	shadowFall=0.021900000050663948	peakHoldSec=0	curveStyle=4	legend=1	bgLight=4294967295	gridDark=4278190081	row2=on|0|	row4=off|76|Color bar styles only	row11=on|0|	row12=on|1|	row15=on|1|	row22=on|1|	row26=on|45|4.5 dB/oct	row28=on|0|	row30=on|82|82	row31=hidden	row32=on|76|76	row33=off|12|Show peaks is off	row34=off|0|Show peaks is off	row35=off|0|	row37=on|0|	row41=on|4294967295|	row44=on|4278190081|
+shows	smoothingMode=0	rmsMs=253	stereoMode=1	slope=4.5	peakHold=0	shadowFall=0.021900000050663948	peakHoldSec=0	curveStyle=4	legend=1	bgLight=4294967295	gridDark=4278190081	row2=on|0|	row4=off|76|Color bar styles only	row13=on|0|	row14=on|1|	row17=on|1|	row24=on|1|	row28=on|45|4.5 dB/oct	row30=on|0|	row32=on|82|82	row33=hidden	row34=on|76|76	row35=off|12|Show peaks is off	row36=off|0|Show peaks is off	row37=off|0|	row39=on|0|	row43=on|4294967295|	row46=on|4278190081|
 given	bar_count=48	fft_size=1024	curve_octave_fraction=24	filter_bank_fraction=0	min_hz=19950	max_hz=24000	gap_percent=-1	smoothing=0	shadow_fall_speed=150	range_db=80	show_db_guides=0	shadow_fill=0	bar_color_light=4279312947	bg_color_light=-1	bg_color_dark=16777215
-shows	displayMinHz=19950	displayMaxHz=24000	displayBars=48	fftSize=1024	minHz=19950	maxHz=24000	smoothing=0	octaveFraction=24	rangeDb=80	shadowFall=0.0045239008031785488	peakFall=0.0024999999441206455	gap=-1	axisMinHz=19950	axisMaxHz=24000	shadowFill=0	dbGuides=0	barLight=4279312947	bgLight=4294967295	bgDark=16777215	row3=on|24|	row10=on|80|	row12=off|0|	row13=on|0|	row20=on|1024|	row24=on|19950|	row25=on|24000|	row32=off|100|Not drawn with color bars	row39=on|4279312947|	row41=on|4294967295|	row42=on|16777215|
+shows	displayMinHz=19950	displayMaxHz=24000	displayBars=48	fftSize=1024	minHz=19950	maxHz=24000	smoothing=0	octaveFraction=24	rangeDb=80	shadowFall=0.0045239008031785488	peakFall=0.0024999999441206455	gap=-1	axisMinHz=19950	axisMaxHz=24000	shadowFill=0	dbGuides=0	barLight=4279312947	bgLight=4294967295	bgDark=16777215	row3=on|24|	row12=on|80|	row14=off|0|	row15=on|0|	row22=on|1024|	row26=on|19950|	row27=on|24000|	row34=off|100|Not drawn with color bars	row41=on|4279312947|	row43=on|4294967295|	row44=on|16777215|
 given	bar_style=-1	curve_style=1	color_bar_brightness=10	filter_bank_fraction=0	min_hz=10	rms_ms=500	slope_tenths=0	peak_fall_speed=30	peak_fall_db_s=1	top_db=0	range_db=90	glass_background=1	bar_color_light=4279312947	bar_color_dark=4289449455
-shows	displayMinHz=10	minHz=10	rmsMs=500	slope=0	shadowFall=0.0011581185972318053	peakFall=0.00018518518481869251	barStyle=-1	curveStyle=1	brightness=10	axisMinHz=10	glass=1	barLight=4279312947	barDark=4289449455	row2=on|1|	row4=off|10|Color bar styles only	row12=on|1|	row24=on|10|	row26=on|0|0.0 dB/oct	row31=on|500|500 ms	row32=on|76|76	row33=on|1|1 dB/s	row39=on|4279312947|	row40=on|4289449455|	row46=on|1|
+shows	displayMinHz=10	minHz=10	rmsMs=500	slope=0	shadowFall=0.0011581185972318053	peakFall=0.00018518518481869251	barStyle=-1	curveStyle=1	brightness=10	axisMinHz=10	glass=1	barLight=4279312947	barDark=4289449455	row2=on|1|	row4=off|10|Color bar styles only	row14=on|1|	row26=on|10|	row28=on|0|0.0 dB/oct	row33=on|500|500 ms	row34=on|76|76	row35=on|1|1 dB/s	row41=on|4279312947|	row42=on|4289449455|	row48=on|1|
 given	bar_count=48	bar_style=3	window=1	curve_octave_fraction=0	analysis=2	max_hz=1000	shadow_fall_speed=-1	grid_opacity=-1	bg_color_light=-1	bg_color_dark=16777215
-shows	displayMaxHz=1000	displayBars=48	maxHz=1000	shadowFall=0.00044943328248336911	barStyle=3	axisMaxHz=1000	gridOpacity=-1	bgLight=4294967295	bgDark=16777215	row25=on|1000|	row32=off|0|Not drawn with color bars	row38=on|0|-1%	row41=on|4294967295|	row42=on|16777215|
+shows	displayMaxHz=1000	displayBars=48	maxHz=1000	shadowFall=0.00044943328248336911	barStyle=3	axisMaxHz=1000	gridOpacity=-1	bgLight=4294967295	bgDark=16777215	row27=on|1000|	row34=off|0|Not drawn with color bars	row40=on|0|-1%	row43=on|4294967295|	row44=on|16777215|
 given	draw_mode=1	color_bar_brightness=100	analysis=1	min_hz=0	gap_percent=0	smoothing_mode=-1	rms_ms=5	show_db_guides=0	show_freq_axis=0	grid_opacity=100	grid_color_light=0	grid_color_dark=4278190081	glass_background=1	color_mode=3	bg_color_light=-1	bar_color_dark=4289449455
-shows	displayMinHz=10	analysis=1	minHz=10	smoothingMode=0	rmsMs=5	shadowFall=0.021900000050663948	brightness=100	gap=0	axisMinHz=10	dbGuides=0	freqAxis=0	gridOpacity=100	glass=1	bgLight=4294967295	gridLight=0	barDark=4289449455	gridDark=4278190081	row3=hidden	row4=on|100|100%	row13=on|0|	row14=on|0|	row17=on|1|	row18=on|3|	row20=hidden	row21=hidden	row24=on|0|	row28=on|0|	row30=on|82|82	row31=hidden	row38=on|100|100%	row40=on|4289449455|	row41=on|4294967295|	row43=on|0|	row44=on|4278190081|	row46=on|1|
+shows	displayMinHz=10	analysis=1	minHz=10	smoothingMode=0	rmsMs=5	shadowFall=0.021900000050663948	brightness=100	gap=0	axisMinHz=10	dbGuides=0	freqAxis=0	gridOpacity=100	glass=1	bgLight=4294967295	gridLight=0	barDark=4289449455	gridDark=4278190081	row3=hidden	row4=on|100|100%	row15=on|0|	row16=on|0|	row19=on|1|	row20=on|3|	row22=hidden	row23=hidden	row26=on|0|	row30=on|0|	row32=on|82|82	row33=hidden	row40=on|100|100%	row42=on|4289449455|	row43=on|4294967295|	row45=on|0|	row46=on|4278190081|	row48=on|1|
 given	fft_size=0	curve_style=-1	color_bar_brightness=0	window=-1	max_hz=50	smoothing_mode=1	rms_ms=0	slope_tenths=60	shadow_fall_speed=-1	range_db=60	shadow_fill=0	grid_color_light=0	glass_background=1	bar_color_light=4279312947
-shows	displayMaxHz=120	fftSize=0	window=0	maxHz=120	rmsMs=0	slope=6	rangeDb=60	shadowFall=0.00072499999077990651	peakFall=0.0033333334140479565	curveStyle=-1	brightness=0	axisMaxHz=120	shadowFill=0	glass=1	barLight=4279312947	gridLight=0	row2=on|0|	row4=off|10|Color bar styles only	row10=on|60|	row12=on|0|	row20=on|1024|	row21=on|0|	row25=on|50|	row26=on|60|6.0 dB/oct	row31=on|0|0 ms	row32=off|0|Shadow fill is off	row39=on|4279312947|	row43=on|0|	row46=on|1|
+shows	displayMaxHz=120	fftSize=0	window=0	maxHz=120	rmsMs=0	slope=6	rangeDb=60	shadowFall=0.00072499999077990651	peakFall=0.0033333334140479565	curveStyle=-1	brightness=0	axisMaxHz=120	shadowFill=0	glass=1	barLight=4279312947	gridLight=0	row2=on|0|	row4=off|10|Color bar styles only	row12=on|60|	row14=on|0|	row22=on|1024|	row23=on|0|	row27=on|50|	row28=on|60|6.0 dB/oct	row33=on|0|0 ms	row34=off|0|Shadow fill is off	row41=on|4279312947|	row45=on|0|	row48=on|1|
 given	fft_size=1024	bar_style=3	freq_scale=3	draw_mode=0	orientation=2	curve_octave_fraction=24	analysis=2	min_hz=0	gap_percent=100	slope_tenths=45	peak_fall_db_s=-1	peak_hold_ms=2000	range_db=120	grid_opacity=140	glass_background=1	bar_color_light=4279312947	bg_color_dark=16777215
-shows	displayMinHz=10	drawMode=0	barCount=96	fftSize=1024	minHz=10	slope=4.5	freqScale=3	rangeDb=120	shadowFall=0.0017031156457960606	peakFall=0.0016666667070239782	peakHoldSec=2	autoBars=0	barStyle=3	gap=100	axisMinHz=10	gridOpacity=140	glass=1	barLight=4279312947	bgDark=16777215	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|0|	row7=on|80|100%	row10=on|120|	row12=on|1|	row15=hidden	row20=on|1024|	row23=on|0|	row24=on|0|	row26=on|45|4.5 dB/oct	row32=on|76|76	row34=on|2000|2000 ms	row38=on|100|140%	row39=on|4279312947|	row42=on|16777215|	row46=on|1|
+shows	displayMinHz=10	drawMode=0	barCount=96	fftSize=1024	minHz=10	slope=4.5	freqScale=3	rangeDb=120	shadowFall=0.0017031156457960606	peakFall=0.0016666667070239782	peakHoldSec=2	autoBars=0	barStyle=3	gap=100	axisMinHz=10	gridOpacity=140	glass=1	barLight=4279312947	bgDark=16777215	row1=on|0|	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|0|	row7=on|80|100%	row8=on|0|	row12=on|120|	row14=on|1|	row17=hidden	row22=on|1024|	row25=on|0|	row26=on|0|	row28=on|45|4.5 dB/oct	row34=on|76|76	row36=on|2000|2000 ms	row40=on|100|140%	row41=on|4279312947|	row44=on|16777215|	row48=on|1|
 given	smoothing=120	smoothing_mode=0	range_db=90	show_db_guides=0	show_legend=1	grid_opacity=100
-shows	smoothing=120	smoothingMode=0	shadowFall=0.021900000050663948	dbGuides=0	legend=1	gridOpacity=100	row13=on|0|	row15=on|1|	row28=on|0|	row30=on|100|120	row31=hidden	row38=on|100|100%
+shows	smoothing=120	smoothingMode=0	shadowFall=0.021900000050663948	dbGuides=0	legend=1	gridOpacity=100	row15=on|0|	row17=on|1|	row30=on|0|	row32=on|100|120	row33=hidden	row40=on|100|100%
 given	bar_count=5000	bar_style=-1	freq_scale=-1	color_bar_brightness=100	stereo_mode=1	min_hz=100	max_hz=24000	rms_ms=5	slope_tenths=60	peak_fall_speed=30	peak_hold=1	range_db=120	show_db_guides=0	grid_opacity=100	grid_color_dark=4278190081
-shows	displayMinHz=100	displayMaxHz=24000	displayBars=5000	minHz=100	maxHz=24000	rmsMs=5	stereoMode=1	slope=6	freqScale=-1	rangeDb=120	shadowFall=0.086858898401260376	peakFall=0.0070833335630595684	barStyle=-1	brightness=100	axisMinHz=100	axisMaxHz=24000	dbGuides=0	gridOpacity=100	gridDark=4278190081	row4=on|100|100%	row10=on|120|	row13=on|0|	row22=on|1|	row23=on|0|	row24=on|100|	row25=on|24000|	row26=on|60|6.0 dB/oct	row31=on|5|5 ms	row33=on|51|51 dB/s	row38=on|100|100%	row44=on|4278190081|
+shows	displayMinHz=100	displayMaxHz=24000	displayBars=5000	minHz=100	maxHz=24000	rmsMs=5	stereoMode=1	slope=6	freqScale=-1	rangeDb=120	shadowFall=0.086858898401260376	peakFall=0.0070833335630595684	barStyle=-1	brightness=100	axisMinHz=100	axisMaxHz=24000	dbGuides=0	gridOpacity=100	gridDark=4278190081	row4=on|100|100%	row12=on|120|	row15=on|0|	row24=on|1|	row25=on|0|	row26=on|100|	row27=on|24000|	row28=on|60|6.0 dB/oct	row33=on|5|5 ms	row35=on|51|51 dB/s	row40=on|100|100%	row46=on|4278190081|
 given	fft_size=3000	draw_mode=2	window=1	analysis=-1	peak_fall_db_s=61	top_db=0	glass_background=1	color_mode=-1	bg_color_light=-1	bar_color_dark=4289449455	bg_color_dark=16777215
-shows	drawMode=0	barCount=96	fftSize=3000	peakFall=0.011111111380159855	autoBars=0	glass=1	bgLight=4294967295	barDark=4289449455	bgDark=16777215	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|1|	row7=on|2|2%	row12=on|1|	row15=hidden	row20=on|1024|	row32=on|76|76	row33=on|60|60 dB/s	row40=on|4289449455|	row41=on|4294967295|	row42=on|16777215|	row46=on|1|
+shows	drawMode=0	barCount=96	fftSize=3000	peakFall=0.011111111380159855	autoBars=0	glass=1	bgLight=4294967295	barDark=4289449455	bgDark=16777215	row2=hidden	row3=hidden	row4=hidden	row5=on|96|	row6=on|1|	row7=on|2|2%	row8=on|0|	row14=on|1|	row17=hidden	row22=on|1024|	row34=on|76|76	row35=on|60|60 dB/s	row42=on|4289449455|	row43=on|4294967295|	row44=on|16777215|	row48=on|1|
 given	fft_size=3000	bar_style=0	curve_style=2	stereo_mode=2	analysis=-1	gap_percent=80	shadow_fall_speed=0	peak_fall_db_s=-1	top_db=6	range_db=120	show_db_guides=0	glass_background=1	bar_color_dark=4289449455	bg_color_dark=16777215
-shows	fftSize=3000	stereoMode=2	rangeDb=120	shadowFall=0.00035481574013829231	peakFall=0.0016666667070239782	barStyle=0	curveStyle=2	gap=80	dbGuides=0	glass=1	barDark=4289449455	bgDark=16777215	row2=on|2|	row10=on|120|	row11=off|1|	row13=on|0|	row15=off|0|	row20=on|1024|	row22=on|2|	row32=off|0|Not drawn with color bars	row33=off|12|Not drawn with color bars	row34=off|920|Not drawn with color bars	row35=off|0|	row40=on|4289449455|	row42=on|16777215|	row46=on|1|
+shows	fftSize=3000	stereoMode=2	rangeDb=120	shadowFall=0.00035481574013829231	peakFall=0.0016666667070239782	barStyle=0	curveStyle=2	gap=80	dbGuides=0	glass=1	barDark=4289449455	bgDark=16777215	row2=on|2|	row12=on|120|	row13=off|1|	row15=on|0|	row17=off|0|	row22=on|1024|	row24=on|2|	row34=off|0|Not drawn with color bars	row35=off|12|Not drawn with color bars	row36=off|920|Not drawn with color bars	row37=off|0|	row42=on|4289449455|	row44=on|16777215|	row48=on|1|
 given	window=1	gap_percent=-1	smoothing_mode=-1	slope_tenths=45	shadow_fall_speed=100	peak_fall_speed=30	peak_fall_db_s=61	peak_hold=0	top_db=-60	range_db=60	show_freq_axis=0	grid_color_light=0
-shows	smoothingMode=0	slope=4.5	peakHold=0	topDb=-60	rangeDb=60	shadowFall=0.028500000014901161	peakFall=0.01666666753590107	gap=-1	freqAxis=0	gridLight=0	row9=on|-60|-60 dB	row10=on|60|	row11=on|0|	row14=on|0|	row26=on|45|4.5 dB/oct	row28=on|0|	row30=on|82|82	row31=hidden	row32=off|100|Not drawn with color bars	row33=off|60|Show peaks is off	row34=off|920|Show peaks is off	row35=off|0|	row43=on|0|
+shows	smoothingMode=0	slope=4.5	peakHold=0	topDb=-60	rangeDb=60	shadowFall=0.028500000014901161	peakFall=0.01666666753590107	gap=-1	freqAxis=0	gridLight=0	row11=on|-60|-60 dB	row12=on|60|	row13=on|0|	row16=on|0|	row28=on|45|4.5 dB/oct	row30=on|0|	row32=on|82|82	row33=hidden	row34=off|100|Not drawn with color bars	row35=off|60|Show peaks is off	row36=off|920|Show peaks is off	row37=off|0|	row45=on|0|
 given
 change	1	1
 writes	draw_mode=1
@@ -578,350 +580,350 @@ given
 change	7	80
 writes	gap_percent=80
 given
-change	8	0
+change	10	0
 writes	orientation=0
 given
-change	8	1
+change	10	1
 writes	orientation=1
 given
-change	9	-60
+change	11	-60
 writes	top_db=-60
 given
-change	9	-32.597999999999999
+change	11	-32.597999999999999
 writes	top_db=-33
 given
-change	9	-57.5
+change	11	-57.5
 writes	top_db=-58
 given
-change	9	0
+change	11	0
 writes	top_db=0
 given
-change	10	60
+change	12	60
 writes	range_db=60
 given
-change	10	80
+change	12	80
 writes	range_db=80
 given
-change	10	90
+change	12	90
 writes	range_db=90
 given
-change	10	120
+change	12	120
 writes	range_db=120
 given
-change	11	0
+change	13	0
 writes	peak_hold=0
 given
-change	11	1
+change	13	1
 writes	peak_hold=1
 given
-change	12	0
+change	14	0
 writes	shadow_fill=0
 given
-change	12	1
+change	14	1
 writes	shadow_fill=1
 given
-change	13	0
+change	15	0
 writes	show_db_guides=0
 given
-change	13	1
+change	15	1
 writes	show_db_guides=1
 given
-change	14	0
+change	16	0
 writes	show_freq_axis=0
 given
-change	14	1
+change	16	1
 writes	show_freq_axis=1
 given
-change	15	0
+change	17	0
 writes	show_legend=0
 given
-change	15	1
+change	17	1
 writes	show_legend=1
 given
-change	17	0
+change	19	0
 writes	analysis=0
 given
-change	17	1
+change	19	1
 writes	analysis=1
 given
-change	18	1
+change	20	1
 writes	filter_bank_fraction=1
 given
-change	18	3
+change	20	3
 writes	filter_bank_fraction=3
 given
-change	18	6
+change	20	6
 writes	filter_bank_fraction=6
 given
-change	18	12
+change	20	12
 writes	filter_bank_fraction=12
 given
-change	20	1024
+change	22	1024
 writes	fft_size=1024
 given
-change	20	2048
+change	22	2048
 writes	fft_size=2048
 given
-change	20	4096
+change	22	4096
 writes	fft_size=4096
 given
-change	20	8192
+change	22	8192
 writes	fft_size=8192
 given
-change	20	16384
+change	22	16384
 writes	fft_size=16384
 given
-change	20	32768
+change	22	32768
 writes	fft_size=32768
 given
-change	21	0
+change	23	0
 writes	window=0
 given
-change	21	1
+change	23	1
 writes	window=1
 given
-change	22	0
+change	24	0
 writes	stereo_mode=0
 given
-change	22	1
+change	24	1
 writes	stereo_mode=1
 given
-change	23	0
+change	25	0
 writes	freq_scale=0
 given
-change	23	1
+change	25	1
 writes	freq_scale=1
 given
-change	23	2
+change	25	2
 writes	freq_scale=2
 given
-change	24	10
+change	26	10
 writes	min_hz=10
 given
-change	24	1234
+change	26	1234
 writes	min_hz=1234
 given
-change	24	2000
+change	26	2000
 writes	min_hz=2000
 given
-change	25	1000
+change	27	1000
 writes	max_hz=1000
 given
-change	25	1234
+change	27	1234
 writes	max_hz=1234
 given
-change	25	24000
+change	27	24000
 writes	max_hz=24000
 given
-change	26	0
+change	28	0
 writes	slope_tenths=0
 given
-change	26	27.402000000000001
+change	28	27.402000000000001
 writes	slope_tenths=27
 given
-change	26	2.5
+change	28	2.5
 writes	slope_tenths=3
 given
-change	26	60
+change	28	60
 writes	slope_tenths=60
 given
-change	28	0
+change	30	0
 writes	smoothing_mode=0
 given
-change	28	1
+change	30	1
 writes	smoothing_mode=1
 given
-change	30	0
+change	32	0
 writes	smoothing=0
 given
-change	30	45.670000000000002
+change	32	45.670000000000002
 writes	smoothing=46
 given
-change	30	2.5
+change	32	2.5
 writes	smoothing=3
 given
-change	30	100
+change	32	100
 writes	smoothing=100
 given
-change	31	0
+change	33	0
 writes	rms_ms=0
 given
-change	31	228.34999999999999
+change	33	228.34999999999999
 writes	rms_ms=230
 given
-change	31	12.5
+change	33	12.5
 writes	rms_ms=15
 given
-change	31	500
+change	33	500
 writes	rms_ms=500
 given
-change	32	0
+change	34	0
 writes	shadow_fall_speed=0
 given
-change	32	45.670000000000002
+change	34	45.670000000000002
 writes	shadow_fall_speed=46
 given
-change	32	2.5
+change	34	2.5
 writes	shadow_fall_speed=3
 given
-change	32	100
+change	34	100
 writes	shadow_fall_speed=100
 given
-change	33	1
+change	35	1
 writes	peak_fall_db_s=1
 given
-change	33	27.9453
+change	35	27.9453
 writes	peak_fall_db_s=28
 given
-change	33	3.5
+change	35	3.5
 writes	peak_fall_db_s=4
 given
-change	33	60
+change	35	60
 writes	peak_fall_db_s=60
 given
-change	34	0
+change	36	0
 writes	peak_hold_ms=0
 given
-change	34	913.39999999999998
+change	36	913.39999999999998
 writes	peak_hold_ms=910
 given
-change	34	25
+change	36	25
 writes	peak_hold_ms=30
 given
-change	34	2000
+change	36	2000
 writes	peak_hold_ms=2000
 given
-change	37	0
+change	39	0
 writes	color_theme=0
 given
-change	37	11
+change	39	11
 writes	color_theme=11	bar_color_light=4279994938	bg_color_light=4294047218	grid_color_light=4284447334	bar_color_dark=4283236220	bg_color_dark=4278981134	grid_color_dark=4290307780
 given
-change	37	12
+change	39	12
 writes	color_theme=12	bar_color_light=4290275840	bg_color_light=4294439914	grid_color_light=4286410325	bar_color_dark=4294946816	bg_color_dark=4279439111	grid_color_dark=4293448878
 given
-change	37	13
+change	39	13
 writes	color_theme=13	bar_color_light=4282139467	bg_color_light=4294243830	grid_color_light=4285429374	bar_color_dark=4293324274	bg_color_dark=4279177491	grid_color_dark=4292205794
 given
-change	37	14
+change	39	14
 writes	color_theme=14	bar_color_light=4281167040	bg_color_light=4293981433	grid_color_light=4284773514	bar_color_dark=4285511679	bg_color_dark=4278849045	grid_color_dark=4291090156
 given
-change	37	1
+change	39	1
 writes	color_theme=1	bar_color_light=4281236945	bg_color_light=4294111986	grid_color_light=4286611584	bar_color_dark=4283278320	bg_color_dark=4279637526	grid_color_dark=4287664272
 given
-change	37	2
+change	39	2
 writes	color_theme=2	bar_color_light=4279994938	bg_color_light=4294243572	grid_color_light=4288323744	bar_color_dark=4281597798	bg_color_dark=4278848010	grid_color_dark=4283256141
 given
-change	37	3
+change	39	3
 writes	color_theme=3	bar_color_light=4284383660	bg_color_light=4293718004	grid_color_light=4289771200	bar_color_dark=4287152336	bg_color_dark=4281218112	grid_color_dark=4283192938
 given
-change	37	4
+change	39	4
 writes	color_theme=4	bar_color_light=4287323382	bg_color_light=4294506738	grid_color_light=4291809238	bar_color_dark=4290614265	bg_color_dark=4280822326	grid_color_dark=4282664794
 given
-change	37	5
+change	39	5
 writes	color_theme=5	bar_color_light=4292238606	bg_color_light=4294701511	grid_color_light=4290622624	bar_color_dark=4294869017	bg_color_dark=4280821800	grid_color_dark=4283451717
 given
-change	37	6
+change	39	6
 writes	color_theme=6	bar_color_light=4280716242	bg_color_light=4294833891	grid_color_light=4287865249	bar_color_dark=4280716242	bg_color_dark=4278201142	grid_color_dark=4283985525
 given
-change	37	7
+change	39	7
 writes	color_theme=7	bar_color_light=4282210721	bg_color_light=4292204251	grid_color_light=4289244875	bar_color_dark=4286227191	bg_color_dark=4279900966	grid_color_dark=4282468456
 given
-change	37	8
+change	39	8
 writes	color_theme=8	bar_color_light=4287117807	bg_color_light=4293915125	grid_color_light=4290560204	bar_color_dark=4291536631	bg_color_dark=4280163886	grid_color_dark=4282730330
 given
-change	37	9
+change	39	9
 writes	color_theme=9	bar_color_light=4283341318	bg_color_light=4294506738	grid_color_light=4291348664	bar_color_dark=4289126958	bg_color_dark=4280756258	grid_color_dark=4282992702
 given
-change	37	10
+change	39	10
 writes	color_theme=10	bar_color_light=4293416218	bg_color_light=4294964204	grid_color_light=4292393120	bar_color_dark=4294929205	bg_color_dark=4279897866	grid_color_dark=4283249446
 given
-change	38	0
+change	40	0
 writes	grid_opacity=0
 given
-change	38	45.670000000000002
+change	40	45.670000000000002
 writes	grid_opacity=46
 given
-change	38	2.5
+change	40	2.5
 writes	grid_opacity=3
 given
-change	38	100
+change	40	100
 writes	grid_opacity=100
 given
-change	39	4279246896
+change	41	4279246896
 writes	bar_color_light=4279246896	color_theme=0
 given
-change	39	2164260863
+change	41	2164260863
 writes	bar_color_light=2164260863	color_theme=0
 given
-change	40	4282404960
+change	42	4282404960
 writes	bar_color_dark=4282404960	color_theme=0
 given
-change	41	4279246896
+change	43	4279246896
 writes	bg_color_light=4279246896	color_theme=0
 given
-change	41	2164260863
+change	43	2164260863
 writes	bg_color_light=2164260863	color_theme=0
 given
-change	42	4282404960
+change	44	4282404960
 writes	bg_color_dark=4282404960	color_theme=0
 given
-change	43	4279246896
+change	45	4279246896
 writes	grid_color_light=4279246896	color_theme=0
 given
-change	43	2164260863
+change	45	2164260863
 writes	grid_color_light=2164260863	color_theme=0
 given
-change	44	4282404960
+change	46	4282404960
 writes	grid_color_dark=4282404960	color_theme=0
 given
-change	45	0
+change	47	0
 writes	color_mode=0
 given
-change	45	1
+change	47	1
 writes	color_mode=1
 given
-change	45	2
+change	47	2
 writes	color_mode=2
 given
-change	46	0
+change	48	0
 writes	glass_background=0
 given
-change	46	1
+change	48	1
 writes	glass_background=1
 given	max_hz=1000
-change	24	950
+change	26	950
 writes	min_hz=950	max_hz=1050
 given	max_hz=1000
-change	24	900
+change	26	900
 writes	min_hz=900
 given	min_hz=1500
-change	25	1000
+change	27	1000
 writes	max_hz=1600
 given	min_hz=1500
-change	25	1601
+change	27	1601
 writes	max_hz=1601
 given
-change	24	0
+change	26	0
 writes	min_hz=0
 given
-change	25	0
+change	27	0
 writes	max_hz=120
 given
 change	preset	0
-writes	analysis=0	filter_bank_fraction=3	draw_mode=1	curve_style=3	curve_octave_fraction=0	color_bar_brightness=76	bar_count=96	bar_style=1	gap_percent=2	orientation=0	top_db=0	range_db=90	peak_hold=1	shadow_fill=1	show_db_guides=1	show_freq_axis=1	show_legend=0	fft_size=2048	window=1	stereo_mode=0	freq_scale=2	min_hz=20	max_hz=20000	slope_tenths=10	smoothing_mode=1	smoothing=82	rms_ms=255	shadow_fall_speed=76	peak_fall_db_s=12	peak_hold_ms=920	grid_opacity=60	color_theme=12	bar_color_light=4290275840	bg_color_light=4294439914	grid_color_light=4286410325	bar_color_dark=4294946816	bg_color_dark=4279439111	grid_color_dark=4293448878	release_db_s=20	peak_hold_forever=0
+writes	analysis=0	filter_bank_fraction=3	draw_mode=1	curve_style=3	curve_octave_fraction=0	color_bar_brightness=76	bar_count=96	bar_style=1	gap_percent=2	orientation=0	top_db=0	range_db=90	peak_hold=1	shadow_fill=1	show_db_guides=1	show_freq_axis=1	show_legend=0	fft_size=2048	window=1	stereo_mode=0	freq_scale=2	min_hz=20	max_hz=20000	slope_tenths=10	smoothing_mode=1	smoothing=82	rms_ms=255	shadow_fall_speed=76	peak_fall_db_s=12	peak_hold_ms=920	grid_opacity=60	color_theme=12	bar_color_light=4290275840	bg_color_light=4294439914	grid_color_light=4286410325	bar_color_dark=4294946816	bg_color_dark=4279439111	grid_color_dark=4293448878	release_db_s=20	peak_hold_forever=0	led_glow_ms=500	led_segments=0
 given
 change	preset	1
-writes	analysis=0	filter_bank_fraction=3	draw_mode=1	curve_style=3	curve_octave_fraction=0	color_bar_brightness=76	bar_count=96	bar_style=1	gap_percent=2	orientation=0	top_db=0	range_db=90	peak_hold=1	shadow_fill=1	show_db_guides=1	show_freq_axis=1	show_legend=0	fft_size=2048	window=1	stereo_mode=0	freq_scale=2	min_hz=20	max_hz=20000	slope_tenths=10	smoothing_mode=1	smoothing=82	rms_ms=255	shadow_fall_speed=76	peak_fall_db_s=12	peak_hold_ms=920	grid_opacity=60	color_theme=12	bar_color_light=4290275840	bg_color_light=4294439914	grid_color_light=4286410325	bar_color_dark=4294946816	bg_color_dark=4279439111	grid_color_dark=4293448878	draw_mode=0	bar_count=48	smoothing_mode=0	smoothing=60	freq_scale=0	release_db_s=20	peak_hold_forever=0
+writes	analysis=0	filter_bank_fraction=3	draw_mode=1	curve_style=3	curve_octave_fraction=0	color_bar_brightness=76	bar_count=96	bar_style=1	gap_percent=2	orientation=0	top_db=0	range_db=90	peak_hold=1	shadow_fill=1	show_db_guides=1	show_freq_axis=1	show_legend=0	fft_size=2048	window=1	stereo_mode=0	freq_scale=2	min_hz=20	max_hz=20000	slope_tenths=10	smoothing_mode=1	smoothing=82	rms_ms=255	shadow_fall_speed=76	peak_fall_db_s=12	peak_hold_ms=920	grid_opacity=60	color_theme=12	bar_color_light=4290275840	bg_color_light=4294439914	grid_color_light=4286410325	bar_color_dark=4294946816	bg_color_dark=4279439111	grid_color_dark=4293448878	draw_mode=0	bar_count=48	smoothing_mode=0	smoothing=60	freq_scale=0	release_db_s=20	peak_hold_forever=0	led_glow_ms=500	led_segments=0
 given
 change	preset	2
-writes	analysis=0	filter_bank_fraction=3	draw_mode=1	curve_style=3	curve_octave_fraction=0	color_bar_brightness=76	bar_count=96	bar_style=1	gap_percent=2	orientation=0	top_db=0	range_db=90	peak_hold=1	shadow_fill=1	show_db_guides=1	show_freq_axis=1	show_legend=0	fft_size=2048	window=1	stereo_mode=0	freq_scale=2	min_hz=20	max_hz=20000	slope_tenths=10	smoothing_mode=1	smoothing=82	rms_ms=255	shadow_fall_speed=76	peak_fall_db_s=12	peak_hold_ms=920	grid_opacity=60	color_theme=12	bar_color_light=4290275840	bg_color_light=4294439914	grid_color_light=4286410325	bar_color_dark=4294946816	bg_color_dark=4279439111	grid_color_dark=4293448878	curve_style=0	curve_octave_fraction=3	freq_scale=0	fft_size=8192	rms_ms=500	release_db_s=20	peak_hold_forever=0
+writes	analysis=0	filter_bank_fraction=3	draw_mode=1	curve_style=3	curve_octave_fraction=0	color_bar_brightness=76	bar_count=96	bar_style=1	gap_percent=2	orientation=0	top_db=0	range_db=90	peak_hold=1	shadow_fill=1	show_db_guides=1	show_freq_axis=1	show_legend=0	fft_size=2048	window=1	stereo_mode=0	freq_scale=2	min_hz=20	max_hz=20000	slope_tenths=10	smoothing_mode=1	smoothing=82	rms_ms=255	shadow_fall_speed=76	peak_fall_db_s=12	peak_hold_ms=920	grid_opacity=60	color_theme=12	bar_color_light=4290275840	bg_color_light=4294439914	grid_color_light=4286410325	bar_color_dark=4294946816	bg_color_dark=4279439111	grid_color_dark=4293448878	curve_style=0	curve_octave_fraction=3	freq_scale=0	fft_size=8192	rms_ms=500	release_db_s=20	peak_hold_forever=0	led_glow_ms=500	led_segments=0
 given
 change	preset	3
-writes	analysis=0	filter_bank_fraction=3	draw_mode=1	curve_style=3	curve_octave_fraction=0	color_bar_brightness=76	bar_count=96	bar_style=1	gap_percent=2	orientation=0	top_db=0	range_db=90	peak_hold=1	shadow_fill=1	show_db_guides=1	show_freq_axis=1	show_legend=0	fft_size=2048	window=1	stereo_mode=0	freq_scale=2	min_hz=20	max_hz=20000	slope_tenths=10	smoothing_mode=1	smoothing=82	rms_ms=255	shadow_fall_speed=76	peak_fall_db_s=12	peak_hold_ms=920	grid_opacity=60	color_theme=12	bar_color_light=4290275840	bg_color_light=4294439914	grid_color_light=4286410325	bar_color_dark=4294946816	bg_color_dark=4279439111	grid_color_dark=4293448878	analysis=1	filter_bank_fraction=3	draw_mode=0	smoothing_mode=1	rms_ms=250	slope_tenths=0	peak_hold=1	release_db_s=20	peak_hold_forever=0
+writes	analysis=0	filter_bank_fraction=3	draw_mode=1	curve_style=3	curve_octave_fraction=0	color_bar_brightness=76	bar_count=96	bar_style=1	gap_percent=2	orientation=0	top_db=0	range_db=90	peak_hold=1	shadow_fill=1	show_db_guides=1	show_freq_axis=1	show_legend=0	fft_size=2048	window=1	stereo_mode=0	freq_scale=2	min_hz=20	max_hz=20000	slope_tenths=10	smoothing_mode=1	smoothing=82	rms_ms=255	shadow_fall_speed=76	peak_fall_db_s=12	peak_hold_ms=920	grid_opacity=60	color_theme=12	bar_color_light=4290275840	bg_color_light=4294439914	grid_color_light=4286410325	bar_color_dark=4294946816	bg_color_dark=4279439111	grid_color_dark=4293448878	analysis=1	filter_bank_fraction=3	draw_mode=0	smoothing_mode=1	rms_ms=250	slope_tenths=0	peak_hold=1	release_db_s=20	peak_hold_forever=0	led_glow_ms=500	led_segments=0
 given
 change	preset	4
-writes	analysis=0	filter_bank_fraction=3	draw_mode=1	curve_style=3	curve_octave_fraction=0	color_bar_brightness=76	bar_count=96	bar_style=1	gap_percent=2	orientation=0	top_db=0	range_db=90	peak_hold=1	shadow_fill=1	show_db_guides=1	show_freq_axis=1	show_legend=0	fft_size=2048	window=1	stereo_mode=0	freq_scale=2	min_hz=20	max_hz=20000	slope_tenths=10	smoothing_mode=1	smoothing=82	rms_ms=255	shadow_fall_speed=76	peak_fall_db_s=12	peak_hold_ms=920	grid_opacity=60	color_theme=12	bar_color_light=4290275840	bg_color_light=4294439914	grid_color_light=4286410325	bar_color_dark=4294946816	bg_color_dark=4279439111	grid_color_dark=4293448878	curve_style=1	curve_octave_fraction=0	fft_size=16384	window=1	freq_scale=0	range_db=120	release_db_s=20	peak_hold_forever=0
+writes	analysis=0	filter_bank_fraction=3	draw_mode=1	curve_style=3	curve_octave_fraction=0	color_bar_brightness=76	bar_count=96	bar_style=1	gap_percent=2	orientation=0	top_db=0	range_db=90	peak_hold=1	shadow_fill=1	show_db_guides=1	show_freq_axis=1	show_legend=0	fft_size=2048	window=1	stereo_mode=0	freq_scale=2	min_hz=20	max_hz=20000	slope_tenths=10	smoothing_mode=1	smoothing=82	rms_ms=255	shadow_fall_speed=76	peak_fall_db_s=12	peak_hold_ms=920	grid_opacity=60	color_theme=12	bar_color_light=4290275840	bg_color_light=4294439914	grid_color_light=4286410325	bar_color_dark=4294946816	bg_color_dark=4279439111	grid_color_dark=4293448878	curve_style=1	curve_octave_fraction=0	fft_size=16384	window=1	freq_scale=0	range_db=120	release_db_s=20	peak_hold_forever=0	led_glow_ms=500	led_segments=0
 given
 change	preset	5
-writes	analysis=0	filter_bank_fraction=3	draw_mode=1	curve_style=3	curve_octave_fraction=0	color_bar_brightness=76	bar_count=96	bar_style=1	gap_percent=2	orientation=0	top_db=0	range_db=90	peak_hold=1	shadow_fill=1	show_db_guides=1	show_freq_axis=1	show_legend=0	fft_size=2048	window=1	stereo_mode=0	freq_scale=2	min_hz=20	max_hz=20000	slope_tenths=10	smoothing_mode=1	smoothing=82	rms_ms=255	shadow_fall_speed=76	peak_fall_db_s=12	peak_hold_ms=920	grid_opacity=60	color_theme=12	bar_color_light=4290275840	bg_color_light=4294439914	grid_color_light=4286410325	bar_color_dark=4294946816	bg_color_dark=4279439111	grid_color_dark=4293448878	stereo_mode=1	curve_style=1	curve_octave_fraction=12	release_db_s=20	peak_hold_forever=0
+writes	analysis=0	filter_bank_fraction=3	draw_mode=1	curve_style=3	curve_octave_fraction=0	color_bar_brightness=76	bar_count=96	bar_style=1	gap_percent=2	orientation=0	top_db=0	range_db=90	peak_hold=1	shadow_fill=1	show_db_guides=1	show_freq_axis=1	show_legend=0	fft_size=2048	window=1	stereo_mode=0	freq_scale=2	min_hz=20	max_hz=20000	slope_tenths=10	smoothing_mode=1	smoothing=82	rms_ms=255	shadow_fall_speed=76	peak_fall_db_s=12	peak_hold_ms=920	grid_opacity=60	color_theme=12	bar_color_light=4290275840	bg_color_light=4294439914	grid_color_light=4286410325	bar_color_dark=4294946816	bg_color_dark=4279439111	grid_color_dark=4293448878	stereo_mode=1	curve_style=1	curve_octave_fraction=12	release_db_s=20	peak_hold_forever=0	led_glow_ms=500	led_segments=0

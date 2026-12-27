@@ -27,6 +27,8 @@ static CFTimeInterval screenTime() { return g_now; }
 namespace {
 session::Playback *g_playback = nullptr;
 bool g_inWindow = false, g_covered = false;
+bool g_glowing = false;              // LED segments
+int g_redraws = 0;                   // asked for without new levels
 NSInteger g_width = 40;
 NSMenu *g_menu = nil;
 std::shared_ptr<jl::ManualClock> g_clock = std::make_shared<jl::ManualClock>();
@@ -112,6 +114,8 @@ static FakeLink *g_link = nil;
 }
 - (void)reloadSettings {}
 - (NSInteger)autoBarCount { return g_width; }
+- (BOOL)isGlowing { return g_glowing; }
+- (void)setNeedsDisplay:(BOOL)needs { g_redraws++; }
 - (void)setSampleRate:(double)rate { g_playback->rate(rate); }
 - (void)clearBars { g_playback->clear(); }
 - (void)setBarsData:(const float *)bars shadow:(const float *)shadow peaks:(const float *)peaks side:(const float *)side count:(NSInteger)count {
@@ -133,7 +137,7 @@ void prepare(session::Playback &playback) {
     stub::makeStream = [] { return std::shared_ptr<visualisation_stream_v2>(std::make_shared<Stream>()); };
     stub::log.clear();
     spectrumServices().settings = jl::makeMemorySettings();
-    g_inWindow = g_covered = false;
+    g_inWindow = g_covered = g_glowing = false;
     g_link = nil;
     g_width = 40;
 }
@@ -200,6 +204,32 @@ TEST(theMenu) {
         CHECK_EQ(menuText(), "Full Screen,Reset Peaks,|Preferences...,");
         choose(@"Preferences...");
         CHECK_EQ(stub::log, "preferences 2F9A7C41");
+    }
+    g_playback = nullptr;
+}
+
+// In silence nothing is drawn, but for LED segments that still glow.
+TEST(anAfterglowGetsFrames) {
+    session::Playback playback;
+    playback.stream.playing = false;
+    @autoreleasepool {
+        prepare(playback);
+        Panel p{panel()};
+        p.enter();
+        p.show();
+        double now = 1;
+        const auto redraws = [&] { g_redraws = 0; p.frame(now += 1 / 60.0); return g_redraws; };
+        redraws();
+        CHECK_EQ(redraws(), 0);
+        g_glowing = true;
+        CHECK_EQ(redraws(), 1);
+        CHECK_EQ(redraws(), 1);
+        p.cover(true);
+        CHECK_EQ(redraws(), 0);
+        p.cover(false);
+        g_glowing = false;
+        CHECK_EQ(redraws(), 0);
+        p.leave();
     }
     g_playback = nullptr;
 }

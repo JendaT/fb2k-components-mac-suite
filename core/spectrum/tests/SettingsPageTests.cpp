@@ -151,3 +151,17 @@ TEST(heldPeaksNeitherHoldNorFall) {
     }
     CHECK(!rowOf(rows, kKeyPeakHoldForever).enabled(*record::stored({{kKeyPeakHold, 0}})));
 }
+
+TEST(ledBarsHaveAnAfterglowForAShadow) {
+    const auto rows = settingsRows();
+    const auto leds = record::stored({{kKeyDrawMode, DrawModeBars}, {kKeyLedSegments, 1}, {kKeyLedGlowMs, 300}});
+    CHECK(rowOf(rows, kKeyLedGlowMs).visible(*leds));
+    CHECK_EQ(settingValue(rowOf(rows, kKeyLedGlowMs), *leds), 500.0);
+    CHECK(!rowOf(rows, kKeyShadowFill).enabled(*leds));
+    CHECK_EQ(storedSettingText(rowOf(rows, kKeyShadowFallSpeed), *leds), "LED bars use Afterglow");
+    leds->setInt(kKeyDrawMode, DrawModeCurve);                     // the option stays, for Bars
+    CHECK(!rowOf(rows, kKeyLedSegments).visible(*leds));
+    CHECK(!rowOf(rows, kKeyLedGlowMs).visible(*leds));
+    leds->setInt(kKeyCurveStyle, CurveStyleLine);
+    CHECK(rowOf(rows, kKeyShadowFill).enabled(*leds));
+}

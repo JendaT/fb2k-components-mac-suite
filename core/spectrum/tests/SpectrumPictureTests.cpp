@@ -34,12 +34,13 @@ struct Panel {
     std::string drawing() {
         std::string out;
         drawn::TextCanvas canvas(out);
-        picture.draw(canvas, {scene.size, scene.scale, scene.hostIsDark, scene.mouse});
+        picture.draw(canvas, {.panel = scene.size, .scale = scene.scale, .hostIsDark = scene.hostIsDark, .mouse = scene.mouse, .now = now});
         return out;
     }
 
     scenes::Scene scene;
     std::unique_ptr<jl::SettingsStore> store;
+    double now = 0;
     SpectrumPicture picture{std::make_shared<drawn::SizedText>()};
 };
 
@@ -189,4 +190,64 @@ TEST(legendNeedsRoom) {
     CHECK(shown(280, 120));
     CHECK(!shown(279, 120));
     CHECK(!shown(280, 119));
+}
+
+namespace {
+struct Leds : Panel {
+    explicit Leds(std::vector<std::pair<std::string, std::int64_t>> more = {}) : Panel(sceneWith(std::move(more))) {}
+    static scenes::Scene sceneWith(std::vector<std::pair<std::string, std::int64_t>> more) {
+        more.insert(more.end(), {{"draw_mode", DrawModeBars}, {"led_segments", 1}, {"show_db_guides", 0}, {"show_freq_axis", 0}, {"color_mode", 2}, {"bar_color_dark", 0xFFFFFFFF}});
+        return {.name = "", .size = {100, 80}, .settings = std::move(more)};
+    }
+    std::string with(float level, float peak = 0, float shadow = 0) {
+        const std::vector<float> bars = {level}, peaks = {peak}, shadows = {shadow};
+        picture.setLevels(bars, shadows, peaks, {});
+        return drawing();
+    }
+};
+}
+
+TEST(ledBarsEndOnASegment) {
+    Leds p({{"bar_style", BarStyleSolid}, {"led_glow_ms", 0}});
+    const std::string half = p.with(0.5f, 0.5f);
+    CHECK(has(half, "fill 1 1 1 1 path M 1 0 L 99 0 L 99 40 L 1 40 Z"));
+    CHECK_EQ(p.with(0.48f, 0.47f), half);
+    CHECK(p.with(0.52f, 0.5f) != half);
+    CHECK_EQ(p.with(0.5f, 0.5f, 0.9f), half);                      // no shadow
+    CHECK(has(half, "fill 1 1 1 0.08 path M 1 0 L 99 0 L 99 80 L 1 80 Z"));
+    p.set("led_segments", 0);
+    CHECK(!has(p.with(0.5f), "0.08"));
+}
+
+TEST(ledBarsGlowAfterwards) {
+    Leds p({{"led_glow_ms", 500}});
+    const std::string lit = " path M 1 20 L 99 20 L 99 40 L 1 40 Z";
+    p.with(0.5f);
+    CHECK(!p.picture.isGlowing());
+    p.now = 0.01;
+    CHECK(has(p.with(0.25f), "fill 1 1 1 0.393" + lit));
+    CHECK(p.picture.isGlowing());
+    p.now = 0.4;
+    CHECK(has(p.drawing(), "fill 1 1 1 0.158" + lit));             // the same levels, later
+    CHECK(p.picture.isGlowing());
+    p.now = 0.6;
+    CHECK(!has(p.drawing(), lit));
+    CHECK(!p.picture.isGlowing());
+
+    p.with(0.5f);
+    p.set("led_glow_ms", 0);
+    p.with(0);
+    CHECK(!p.picture.isGlowing());
+    p.set("led_glow_ms", 1000);
+    p.with(0.5f);
+    p.with(0);
+    CHECK(p.picture.isGlowing());
+    p.set("draw_mode", DrawModeCurve);                             // nothing would end it there
+    p.drawing();
+    CHECK(!p.picture.isGlowing());
+    p.set("draw_mode", DrawModeBars);
+    p.with(0.5f);
+    p.picture.clearLevels();
+    p.drawing();
+    CHECK(!p.picture.isGlowing());
 }

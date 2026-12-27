@@ -4,6 +4,7 @@
 //
 
 #import "SpectrumView.h"
+#import <QuartzCore/QuartzCore.h>
 #include "../Integration/SpectrumServices.h"
 #include "../../../../shared/UIStyles.h"
 #include "Bridge.h"
@@ -160,6 +161,8 @@ private:
     [self setNeedsDisplay:YES];
 }
 
+- (BOOL)isGlowing { return _picture->isGlowing(); }
+
 - (NSInteger)autoBarCount {
     return _picture->barsFor(jl::size(self.bounds.size));
 }
@@ -181,6 +184,7 @@ private:
     @try {
         jl::spectrum::SpectrumPicture::Frame frame{jl::size(self.bounds.size), self.window.backingScaleFactor, (bool)fb2k_ui::isDarkMode()};
         if (_hovering) frame.mouse = jl::point(_mouse);
+        frame.now = CACurrentMediaTime();
         ViewCanvas canvas(NSGraphicsContext.currentContext.CGContext);
         _picture->draw(canvas, frame);
     } @catch (NSException *e) {

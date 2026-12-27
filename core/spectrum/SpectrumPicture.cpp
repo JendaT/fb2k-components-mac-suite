@@ -1,5 +1,6 @@
 #include "spectrum/SpectrumPicture.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include "common/Numbers.h"
 
@@ -17,6 +18,8 @@ constexpr double kDecadeGridAlpha = 0.7, kMinorGridAlpha = 0.45;
 // colour.
 constexpr double kLiveLineWidth = 1.75, kPeakLineWidth = 1.0, kPeakLineAlpha = 0.45;
 constexpr double kSideLineWidth = 1.5;
+// LED segments: the unlit ones, and one the level has just left on top of that.
+constexpr double kLedUnlitAlpha = 0.08, kLedGlowStart = 0.34;
 
 Paint paint(Rgba c) { return {Colour{c, ColourSpace::DisplayP3}, 1}; }
 Rgba withAlpha(Rgba c, double alpha) { return {c.r, c.g, c.b, alpha}; }
@@ -89,6 +92,7 @@ void SpectrumPicture::setLevels(std::span<const float> bars, std::span<const flo
 
 void SpectrumPicture::clearLevels() {
     for (std::vector<float>* levels : {&_bars, &_shadow, &_peaks, &_side}) std::ranges::fill(*levels, 0.0f);
+    _glow.clear();
 }
 
 std::optional<int> SpectrumPicture::fittingBars(Size panel) const {
@@ -115,6 +119,7 @@ SpectrumPicture::Colours SpectrumPicture::coloursFor(bool hostIsDark) const {
 }
 
 void SpectrumPicture::draw(Canvas& canvas, const Frame& frame) {
+    _glowing = false;
     const Size panel = frame.panel;
     const Colours c = coloursFor(frame.hostIsDark);
     if (!_settings.glass && !_transparent) canvas.fill(Shape::of(Rect{0, 0, panel.w, panel.h}), paint(c.background));
@@ -146,7 +151,7 @@ void SpectrumPicture::draw(Canvas& canvas, const Frame& frame) {
     if (room.db) drawDbGuides(canvas, plot, panel, c);
 
     if (curve) drawCurve(canvas, plot, c);
-    else drawBars(canvas, plot, frame.scale, c);
+    else drawBars(canvas, plot, frame.scale, frame.now, c);
 
     if (!frame.mouse) return;
     if (const auto reading = readingAt(plot, *frame.mouse)) drawReadout(canvas, plot, axis, *reading, frame, room.frequency && curve, c);
@@ -161,15 +166,28 @@ void SpectrumPicture::drawPlaceholder(Canvas& canvas, Size panel) const {
 
 // --- Bars ---
 
-void SpectrumPicture::drawBars(Canvas& canvas, const Plot& plot, double scale, const Colours& c) const {
+void SpectrumPicture::drawBars(Canvas& canvas, const Plot& plot, double scale, double now, const Colours& c) {
     const std::size_t n = _bars.size();
     const std::vector<BarSpan> spans = barSpans(n, plot.length, _settings.gapPercent, scale);
+    // With LED segments every level ends on one, and the bars are drawn as
+    // ever, through stripes across them.
+    const LedGrid leds = _settings.ledSegments ? ledGrid(plot.height, scale) : LedGrid{};
+    const auto limited = [&leds](float v) { const double level = spectrum::limited(v); return leds ? leds.levelOf(level) : level; };
     const auto shows = [&](double level) { return level * plot.height >= 1.0; };
 
     // Each layer is drawn for all bars before the next (bars never overlap),
     // and what has one colour goes out as one path. With as many bars as fit
     // there can be about 1000 of them in a frame.
-    if (_settings.shadowFill) {
+    if (leds) {
+        Path stripes;
+        for (int i = 0; i < leds.count; ++i) {
+            const double from = i * leds.pitch, high = std::min(leds.lit, plot.height - from);
+            addRect(stripes, plot.upright ? Rect{plot.origin.x + from, plot.origin.y, high, plot.length}
+                                          : Rect{plot.origin.x, plot.origin.y + from, plot.length, high});
+        }
+        canvas.pushClip(Shape::of(std::move(stripes)));
+        drawUnlitSegments(canvas, plot, spans, leds, now, c);
+    } else if (_settings.shadowFill) {
         Path path;
         for (std::size_t i = 0; i < n; ++i) {
             const double level = limited(_shadow[i]);
@@ -203,6 +221,7 @@ void SpectrumPicture::drawBars(Canvas& canvas, const Plot& plot, double scale, c
         }
         canvas.fill(Shape::of(std::move(path)), paint(c.base));
     }
+    if (leds) canvas.pop();
 
     drawSideLine(canvas, plot, c);
 
@@ -213,6 +232,32 @@ void SpectrumPicture::drawBars(Canvas& canvas, const Plot& plot, double scale, c
             if (level > 0.001) addRect(path, peakRect(plot, spans[i], level));
         }
         canvas.fill(Shape::of(std::move(path)), paint(c.peak));
+    }
+}
+
+// Faint up to the top, as on a hardware analyzer, and brighter for a while
+// where the level just was.
+void SpectrumPicture::drawUnlitSegments(Canvas& canvas, const Plot& plot, const std::vector<BarSpan>& spans, const LedGrid& leds, double now, const Colours& c) {
+    Path all;
+    for (const BarSpan& span : spans) addRect(all, barRect(plot, span, 1.0));
+    canvas.fill(Shape::of(std::move(all)), paint(withAlpha(c.base, kLedUnlitAlpha)));
+
+    if (_settings.ledGlowMs <= 0) return;
+    std::vector<int> lit;
+    lit.reserve(_bars.size());
+    for (const float level : _bars) lit.push_back(leds.segments(limited(level)));
+    std::array<Path, LedGlow::kSteps> steps;
+    for (const LedGlow::Run& run : _glow.glow(lit, leds.count, now, _settings.ledGlowMs / 1000.0)) {
+        const double from = run.from * leds.pitch / plot.height, to = std::min(1.0, run.to * leds.pitch / plot.height);
+        const Point a = plot.at(0, from), b = plot.at(0, to);
+        const BarSpan& span = spans[run.bar];
+        addRect(steps[static_cast<std::size_t>(run.step)], plot.upright ? Rect{a.x, a.y + span.offset, b.x - a.x, span.thickness}
+                                                                        : Rect{a.x + span.offset, a.y, span.thickness, b.y - a.y});
+        _glowing = true;
+    }
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        const double glow = kLedGlowStart * static_cast<double>(i + 1) / LedGlow::kSteps;
+        if (!steps[i].empty()) canvas.fill(Shape::of(std::move(steps[i])), paint(withAlpha(c.base, kLedUnlitAlpha + (1 - kLedUnlitAlpha) * glow)));
     }
 }
 
