@@ -904,6 +904,13 @@ void testPreferences() {
 void testCoverLists() {
     TEST_CONTEXT("the page's lists");
     reset("the page's lists");
+    @autoreleasepool {
+        AlbumArtPreferences *early = [[AlbumArtPreferences alloc] init];
+        jl::album_art::coverLog()->changed().notify();
+        jl::album_art::artSettingsChanged().notify();
+        CHECK_FALSE(early.viewLoaded, "a change before it is opened doesn't open it");
+        CHECK_TRUE(says(early, @"Nothing is saved automatically"), "and it still opens");
+    }
     AlbumArtPreferences *page = newPage();
     CHECK_TRUE(says(page, @"Nothing is saved automatically"), "nothing is automatic");
     CHECK_TRUE([control(page, @"Smallest size:") isEnabled], "it holds for selected albums too");

@@ -359,6 +359,7 @@ struct ListColumn { NSString *name, *title; CGFloat width; };
 #pragma mark - Values
 
 - (void)showValues {
+    if (!_coverTable) return;                                      // told of a change before the page is there
     [self showLists];
     for (const ShownRow &shown : _rows) {
         if (!shown.control) continue;
