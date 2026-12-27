@@ -67,6 +67,8 @@ TEST(finds) {
     b.log->add(b.cover("mac-volume://ID/Bjo\xCC\x88rk/1.flac", RemoteType::Back));
     b.log->add(b.cover("mac-volume://ID/A/2.flac", RemoteType::Back, SavedBy::Hand));
     CHECK(b.log->latestIn("mac-volume://ID/A")->type == RemoteType::Back);
+    CHECK(b.log->latestIn("mac-volume://ID/A", RemoteType::Front)->location == "mac-volume://ID/A/1.flac");
+    CHECK(!b.log->latestIn("mac-volume://ID/Bj\xC3\xB6rk", RemoteType::Front));
     CHECK(b.log->latestIn("mac-volume://ID/Bj\xC3\xB6rk").has_value());
     CHECK(!b.log->latestIn("mac-volume://ID"));
     CHECK(b.log->find(b.log->saved().at(2).id)->location == "mac-volume://ID/A/1.flac");

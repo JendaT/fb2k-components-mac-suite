@@ -179,7 +179,7 @@ void AutoCovers::start(TrackInfo track, bool selected) {
 
 void AutoCovers::end(End how, const std::string& why, bool keep) {
     ++step_;
-    if (keep) lines_[job_->folder] = why;
+    if (keep) lines_[job_->folder] = {why, p_.clock->wall()};
     else lines_.erase(job_->folder);
     // What was cut off isn't counted, but a cover that was saved is.
     if (job_->selected && (how == End::Saved || selected_->report.ended.empty())) {
@@ -381,11 +381,14 @@ void AutoCovers::forgetShown() {
 // What the user sees
 
 std::string AutoCovers::line(const std::string& hostFolder) const {
-    if (const auto saved = p_.covers->latestIn(hostFolder)) return savedLine(*saved);
+    // A saved one may have been deleted since: what was found out later counts.
+    const auto saved = p_.covers->latestIn(hostFolder, RemoteType::Front);
+    const auto isLater = [&](WallTime when) { return !saved || when > saved->when; };
     const auto found = lines_.find(hostFolder);
-    if (found != lines_.end()) return found->second;
+    if (found != lines_.end() && isLater(found->second.when)) return found->second.why;
     const auto shown = on() ? p_.shown->latestIn(hostFolder) : std::nullopt;
-    return shown && !isLeftAlone(*shown, *p_.covers) ? shownLine(*shown) : "";
+    if (shown && isLater(shown->when) && !isLeftAlone(*shown, *p_.covers)) return shownLine(*shown);
+    return saved ? savedLine(*saved) : "";
 }
 
 std::string AutoCovers::selected() const {

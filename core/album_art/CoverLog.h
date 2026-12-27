@@ -66,7 +66,7 @@ public:
     bool usable() const;                                           // false once reading it or writing the last change has failed
     std::vector<SavedCover> saved() const;                         // the latest first
     std::optional<SavedCover> find(const std::string& id) const;
-    std::optional<SavedCover> latestIn(const std::string& folder) const;
+    std::optional<SavedCover> latestIn(const std::string& folder, std::optional<RemoteType> type = std::nullopt) const;   // nothing: of any type
     bool isLeftAlone(const std::string& key) const;
     // Whether a search now has no better chance: it was at most kTriedFor ago, with all these sources and no larger pictures wanted.
     bool wasTried(const std::string& key, const std::set<std::string>& sources, int smallest, WallTime now) const;

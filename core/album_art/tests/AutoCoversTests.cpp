@@ -498,6 +498,36 @@ TEST(stillShownForTheOthers) {
     CHECK(b.source->asked == "Album;" && b.shown->all().size() == 1);
 }
 
+TEST(whatIsSaidOfTheCover) {
+    Bench b;
+    const auto byHand = [&](RemoteType type) {
+        RemoteArtwork a;
+        a.type = type;
+        a.sourceName = "Deezer";
+        Picture p;
+        p.bytes = shared("x");
+        p.pixels = {900, 900};
+        b.log->add(savedCoverOf(Bench::track(), a, p, {.path = kMount + "/Music/Album/x.jpg"}, SavedBy::Hand, b.executor->clock().wall(), kStyle));
+    };
+    b.source->list = tracks(9);
+    b.play();
+    byHand(RemoteType::Back);
+    CHECK_EQ(b.said(), "No certain match. Try Find Cover...");
+    byHand(RemoteType::Front);
+    CHECK_EQ(b.said(), "Cover saved from Deezer, 900 x 900");
+    b.play();                                                      // it was deleted
+    CHECK_EQ(b.said(), "No certain match. Try Find Cover...");
+
+    Bench deleted;                                                 // and then another one is only shown
+    deleted.play();
+    deleted.files->remove(kMount + "/Music/Album/cover.jpg");
+    deleted.settings->setInt("foo_jl_album_art.auto.mode", 1);
+    deleted.play();
+    CHECK(deleted.fallback() == "C" && deleted.said() == "Cover from Cover Art Archive, 1400 x 1400, not saved");
+    deleted.settings->setInt("foo_jl_album_art.auto.mode", 0);
+    CHECK_EQ(deleted.said(), "Cover saved from Cover Art Archive, 1400 x 1400");
+}
+
 TEST(anUndoneCoverIsntShown) {
     Bench b;
     b.settings->setInt("foo_jl_album_art.auto.mode", 1);

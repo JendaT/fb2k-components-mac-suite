@@ -236,10 +236,10 @@ std::optional<SavedCover> CoverLog::find(const std::string& id) const {
     return found == saved_.end() ? std::nullopt : std::optional(*found);
 }
 
-std::optional<SavedCover> CoverLog::latestIn(const std::string& folder) const {
+std::optional<SavedCover> CoverLog::latestIn(const std::string& folder, std::optional<RemoteType> type) const {
     const std::string wanted = text::normalize(folder, text::Form::Composed);
     std::lock_guard lock(mutex_);
-    for (const SavedCover& c : std::views::reverse(saved_)) if (text::normalize(c.folder(), text::Form::Composed) == wanted) return c;
+    for (const SavedCover& c : std::views::reverse(saved_)) if ((!type || c.type == *type) && text::normalize(c.folder(), text::Form::Composed) == wanted) return c;
     return std::nullopt;
 }
 

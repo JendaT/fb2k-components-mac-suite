@@ -81,7 +81,7 @@ public:
     void stopSelected();                                           // a cover that is being written is finished
     std::string selected() const;                                  // "12 of 34, 7 saved", or empty: none are at work
 
-    std::string line(const std::string& hostFolder) const;         // what there is to say about the album in this folder, or empty
+    std::string line(const std::string& hostFolder) const;         // what there is to say about the front cover of the album in this folder, or empty
     std::string state() const;                                     // of all, for the preferences
 
 private:
@@ -128,7 +128,8 @@ private:
     bool writing_ = false;
     CancelToken writes_;                                           // ends a write that hasn't begun
     std::string resting_;                                          // what went wrong; until foobar2000 starts again
-    std::map<std::string, std::string> lines_;                     // by the host's folder
+    struct Line { std::string why; WallTime when{}; };
+    std::map<std::string, Line> lines_;                            // by the host's folder
     std::map<std::string, MonoTime> unanswered_;                   // when, by albumKey
     std::map<std::uint64_t, int> errors_;                          // by FileInfo::volume
 };
