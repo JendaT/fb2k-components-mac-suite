@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <vector>
 
 using namespace jl::vectorscope::stereo;
@@ -475,6 +476,59 @@ TEST(analyzer) {
     // A sample-rate change mid-stream is absorbed.
     an.process(lr.data(), block, 96000.0, xy.data());
     CHECK(std::isfinite(an.correlation()), "sample-rate change keeps readings finite");
+}
+
+// One damaged sample in a file must leave nothing behind: the band filters
+// and the auto gain would keep it.
+TEST(brokenSample) {
+    StereoAnalyzer::Settings s;
+    s.multiband = s.bandTrace = true;
+    const size_t block = 800;
+    const auto lr = sinePair(440, 5.0, 0.8f);
+    // Whether every point of the trace stayed finite.
+    const auto run = [&](float bad, StereoAnalyzer& a) {
+        a.configure(s);
+        std::vector<float> xy(block * 2);
+        bool finite = true;
+        for (size_t off = 0; (off + block) * 2 <= lr.size(); off += block) {
+            std::vector<float> in(lr.data() + off * 2, lr.data() + (off + block) * 2);
+            if (off == 0) in[100] = bad;
+            a.process(in.data(), block, kSR, xy.data());
+            for (float v : xy) finite = finite && std::isfinite(v);
+        }
+        return finite;
+    };
+    StereoAnalyzer clean;
+    run(0.0f, clean);
+
+    const float inf = std::numeric_limits<float>::infinity();
+    const struct { const char* name; float value; } broken[] = {
+        {"NaN", std::numeric_limits<float>::quiet_NaN()},
+        {"+inf", inf},
+        {"-inf", -inf},
+        {"1e20", 1e20f},
+    };
+    for (const auto& bad : broken) {
+        const auto after = [&](const char* what) { return std::string(bad.name) + ": " + what; };
+        StereoAnalyzer a;
+        CHECK(run(bad.value, a), after("the trace stays finite"));
+        CHECK_FLOAT_EQ(a.gain(), clean.gain(), after("auto gain as without it").c_str());
+        CHECK_FLOAT_EQ(a.correlation(), clean.correlation(), after("correlation as without it").c_str());
+        for (int b = 0; b < StereoAnalyzer::BandCount; ++b) {
+            CHECK(a.bandSilent(b) == clean.bandSilent(b), after("band meter as without it"));
+            CHECK_FLOAT_EQ(a.bandCorrelation(b), clean.bandCorrelation(b), after("band correlation as without it").c_str());
+            CHECK(std::equal(a.bandPoints(b), a.bandPoints(b) + block * 2, clean.bandPoints(b)),
+                  after("band trace as without it"));
+        }
+    }
+
+    // Loud but possible: float files can go over full scale.
+    StereoAnalyzer loud;
+    loud.configure(s);
+    std::vector<float> in(lr.data(), lr.data() + block * 2), xy(block * 2);
+    in[100] = 4.0f;
+    loud.process(in.data(), block, kSR, xy.data());
+    CHECK(loud.gain() < clean.gain(), "a sample over full scale still counts");
 }
 
 } // namespace
