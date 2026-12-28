@@ -214,3 +214,13 @@ TEST(loadIsForAllAndSaveForOnePlaylist) {
     p.model->choose(MenuSave, "b");
     CHECK(p.done() == (Done{"load", "save b"}));
 }
+
+TEST(aMiddleClickDeletesLikeTheMenu) {
+    Panel p;
+    p.model->middleClick("l");
+    p.model->middleClick("a");
+    p.playlists->tracks = 2;
+    p.model->middleClick("b");
+    CHECK(p.done() == Done{"remove a"});
+    CHECK_EQ(p.prompts->asked.size(), 1u);
+}

@@ -55,6 +55,12 @@ using namespace jl::playlist_tabs;
     if (_bar.onClick) _bar.onClick(_playlist, (int)event.clickCount);
 }
 
+// On release over the tab, so a press can still be taken back.
+- (void)otherMouseUp:(NSEvent *)event {
+    const BOOL inside = NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], self.bounds);
+    if (event.buttonNumber == 2 && inside && _bar.onMiddleClick) _bar.onMiddleClick(_playlist);
+}
+
 - (NSMenu *)menuForEvent:(NSEvent *)event {
     return _bar.menuFor ? _bar.menuFor(_playlist) : nil;
 }

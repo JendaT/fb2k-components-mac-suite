@@ -64,6 +64,7 @@ public:
     void playlistsChanged();
 
     void click(const std::string& id, int clicks);                 // one switches, two rename
+    void middleClick(const std::string& id) { remove(id); }
     std::vector<MenuItem> menu(const std::string& id);             // empty id: beside the tabs
     void choose(int command, const std::string& id);
 

@@ -532,6 +532,7 @@ First version, 0.1.0.
 - **Duplicate**: The right-click menu copies a playlist next to it; the copy of an autoplaylist has its tracks of now.
 - **Autoplaylists**: New Autoplaylist takes a query and a sort pattern, and says what is wrong with one; Autoplaylist Properties opens an existing one.
 - **Load and Save**: foobar2000's own dialogs from the right-click menu; Save switches to the playlist first.
+- **Middle click**: Deletes a playlist, with the same question as in the menu if it has tracks.
 
 ---
 
