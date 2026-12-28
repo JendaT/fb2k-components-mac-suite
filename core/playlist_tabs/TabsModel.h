@@ -13,6 +13,7 @@ struct Tab {
 struct TabList {
     std::vector<Tab> tabs;
     std::string active;         // an id; empty: none
+    std::string playing;        // the same: the playlist that plays
     bool operator==(const TabList&) const = default;
 };
 
@@ -24,6 +25,8 @@ struct DeletedPlaylist {
 struct AutoplaylistSpec {
     std::string name, query, sort;             // sort: a title format, empty for none
 };
+
+std::string tabText(const Tab& tab, const TabList& list);          // the name, with a sign if it plays
 
 // foobar2000's playlists. A call with the id of a playlist that is gone does nothing.
 struct Playlists {

@@ -9,6 +9,7 @@
 A row of tabs, one per playlist, like the playlist tabs of foobar2000 for Windows. The tabs only choose the active playlist: the playlist view under them shows it.
 
 - Click a tab to switch to its playlist, double-click it to rename it, middle-click it to delete it
+- "▶" marks the playlist that plays, also when another one is active
 - Right-click for New Playlist, Rename, Duplicate, Delete and Restore Playlist, which brings back a deleted one
 - New Autoplaylist, Autoplaylist Properties, Load Playlist and Save Playlist are in the same menu
 - "+" makes a playlist; the row scrolls sideways when the tabs don't fit

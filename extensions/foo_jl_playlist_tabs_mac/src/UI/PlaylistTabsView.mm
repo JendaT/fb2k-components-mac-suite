@@ -13,20 +13,22 @@ using namespace jl::playlist_tabs;
 
 @interface PlaylistTabButton : NSView
 @property (nonatomic, weak) PlaylistTabsView *bar;
-- (void)setTab:(const Tab &)tab active:(BOOL)active;
+- (void)setTab:(const Tab &)tab in:(const TabList &)list;
 - (CGFloat)textWidth;
 @end
 
 @implementation PlaylistTabButton {
     std::string _playlist;
-    NSString *_name;
-    BOOL _active;
+    NSString *_name, *_text;
+    BOOL _active, _playing;
 }
 
-- (void)setTab:(const Tab &)tab active:(BOOL)active {
+- (void)setTab:(const Tab &)tab in:(const TabList &)list {
     _playlist = tab.id;
     _name = jl::ns(tab.name);
-    _active = active;
+    _text = jl::ns(tabText(tab, list));
+    _active = tab.id == list.active;
+    _playing = tab.id == list.playing;
     self.toolTip = _name;
     self.needsDisplay = YES;
 }
@@ -40,14 +42,14 @@ using namespace jl::playlist_tabs;
              NSParagraphStyleAttributeName : style};
 }
 
-- (CGFloat)textWidth { return [_name sizeWithAttributes:self.textAttributes].width; }
+- (CGFloat)textWidth { return [_text sizeWithAttributes:self.textAttributes].width; }
 
 - (void)drawRect:(NSRect)dirtyRect {
     [(_active ? NSColor.controlAccentColor : NSColor.quaternaryLabelColor) setFill];
     [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:5 yRadius:5] fill];
     NSDictionary *attributes = self.textAttributes;
-    const CGFloat height = ceil([_name sizeWithAttributes:attributes].height);
-    [_name drawInRect:NSMakeRect(kTabPadding, floor((NSHeight(self.bounds) - height) / 2), NSWidth(self.bounds) - 2 * kTabPadding, height)
+    const CGFloat height = ceil([_text sizeWithAttributes:attributes].height);
+    [_text drawInRect:NSMakeRect(kTabPadding, floor((NSHeight(self.bounds) - height) / 2), NSWidth(self.bounds) - 2 * kTabPadding, height)
         withAttributes:attributes];
 }
 
@@ -69,6 +71,7 @@ using namespace jl::playlist_tabs;
 - (NSAccessibilityRole)accessibilityRole { return NSAccessibilityRadioButtonRole; }
 - (NSString *)accessibilityLabel { return _name; }
 - (id)accessibilityValue { return @(_active); }
+- (NSString *)accessibilityHelp { return _playing ? @"Playing" : nil; }
 
 - (BOOL)accessibilityPerformPress {
     if (_bar.onClick) _bar.onClick(_playlist, 1);
@@ -180,9 +183,8 @@ using namespace jl::playlist_tabs;
     _buttons = buttons;
     PlaylistTabButton *active = nil;
     for (size_t i = 0; i < list.tabs.size(); i++) {
-        const BOOL isActive = list.tabs[i].id == list.active;
-        [buttons[i] setTab:list.tabs[i] active:isActive];
-        if (isActive) active = buttons[i];
+        [buttons[i] setTab:list.tabs[i] in:list];
+        if (list.tabs[i].id == list.active) active = buttons[i];
     }
     [self layoutBar];
     if (_active != list.active) [active scrollRectToVisible:active.bounds];

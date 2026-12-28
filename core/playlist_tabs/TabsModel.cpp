@@ -3,6 +3,8 @@
 #include <algorithm>
 JL_COMPONENT_BEGIN(playlist_tabs)
 
+std::string tabText(const Tab& tab, const TabList& list) { return tab.id == list.playing ? "▶ " + tab.name : tab.name; }
+
 void TabsModel::refresh() {
     if (auto list = playlists_->list()) {
         shown_ = std::move(*list);

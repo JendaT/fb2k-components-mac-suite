@@ -1,3 +1,4 @@
 componentversion_myimpl
 playlist_tabs_callback
+playlist_tabs_play_callback
 playlist_tabs_ui_element

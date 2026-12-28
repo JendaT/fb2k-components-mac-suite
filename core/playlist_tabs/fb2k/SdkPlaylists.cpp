@@ -24,6 +24,8 @@ public:
                                 !(locked & playlist_lock::filter_rename), !(locked & playlist_lock::filter_remove_playlist), client(i).is_valid()});
         }
         if (active < count) out.active = out.tabs[active].id;
+        const size_t playing = playback_control::get()->is_playing() ? playlists->get_playing_playlist() : pfc_infinite;
+        if (playing < count) out.playing = out.tabs[playing].id;
         return out;
     }
 
@@ -153,6 +155,24 @@ public:
     void on_playback_order_changed(t_size) override {}
 };
 FB2K_SERVICE_FACTORY(playlist_tabs_callback);
+
+class playlist_tabs_play_callback : public play_callback_static {
+public:
+    unsigned get_flags() override { return flag_on_playback_new_track | flag_on_playback_stop; }
+
+    void on_playback_new_track(metadb_handle_ptr) override { playlistChanges().notify(); }
+    void on_playback_stop(play_control::t_stop_reason) override { playlistChanges().notify(); }
+
+    void on_playback_starting(play_control::t_track_command, bool) override {}
+    void on_playback_seek(double) override {}
+    void on_playback_pause(bool) override {}
+    void on_playback_edited(metadb_handle_ptr) override {}
+    void on_playback_dynamic_info(const file_info&) override {}
+    void on_playback_dynamic_info_track(const file_info&) override {}
+    void on_playback_time(double) override {}
+    void on_volume_change(float) override {}
+};
+FB2K_SERVICE_FACTORY(playlist_tabs_play_callback);
 
 }  // namespace
 

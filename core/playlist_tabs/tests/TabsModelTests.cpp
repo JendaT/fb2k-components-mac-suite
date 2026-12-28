@@ -224,3 +224,11 @@ TEST(aMiddleClickDeletesLikeTheMenu) {
     CHECK(p.done() == Done{"remove a"});
     CHECK_EQ(p.prompts->asked.size(), 1u);
 }
+
+TEST(thePlaylistThatPlaysHasASign) {
+    TabList list{{{"a", "Rock"}, {"b", "Jazz"}}, "a", "b"};
+    CHECK_EQ(tabText(list.tabs[0], list), "Rock");
+    CHECK_EQ(tabText(list.tabs[1], list), "▶ Jazz");
+    list.playing.clear();
+    CHECK_EQ(tabText(list.tabs[1], list), "Jazz");
+}

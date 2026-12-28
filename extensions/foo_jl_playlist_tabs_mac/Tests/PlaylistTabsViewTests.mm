@@ -57,6 +57,15 @@ int main() {
         CHECK(menuOf.empty());
         CHECK(![drawn(bar, NSAppearanceNameAqua) isEqualToData:drawn(bar, NSAppearanceNameDarkAqua)]);
 
+        const CGFloat before = NSWidth(tabs(bar)[0].frame);
+        TabList named{{{"a", "A longer name"}, {"b", "Jazz"}}, "b"};
+        [bar showList:named];
+        const CGFloat silent = NSWidth(tabs(bar)[0].frame);
+        named.playing = "a";
+        [bar showList:named];
+        CHECK(silent > before && NSWidth(tabs(bar)[0].frame) > silent);   // room for the sign
+        CHECK([[tabs(bar)[0] accessibilityLabel] isEqualToString:@"A longer name"]);
+
         TabList many;
         for (int i = 0; i < 200; i++) many.tabs.push_back({std::to_string(i), "Playlist " + std::to_string(i)});
         many.active = "199";
