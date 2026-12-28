@@ -1,11 +1,13 @@
 #pragma once
+#include "common/Log.h"
 #include "common/Observers.h"
 #include "playlist_tabs/TabsModel.h"
 JL_COMPONENT_BEGIN(playlist_tabs)
 
-std::shared_ptr<Playlists> makeSdkPlaylists();
+std::shared_ptr<Playlists> makeSdkPlaylists(std::shared_ptr<Log> log);
 
-// Told of every playlist that is made, removed, moved, renamed, locked, activated or starts or stops playing, inside foobar2000's callback.
+// Notified when the list of playlists, the active one or the playing one changes. This runs inside foobar2000's callback,
+// where playlists must not be changed.
 ObserverList<>& playlistChanges();
 
 JL_COMPONENT_END

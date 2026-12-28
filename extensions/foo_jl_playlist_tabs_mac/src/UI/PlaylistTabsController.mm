@@ -8,6 +8,7 @@
 #import "PlaylistTabsView.h"
 #include "Bridge.h"
 #include "Services.h"
+#include "fb2k/SdkServices.h"
 #include "playlist_tabs/fb2k/SdkPlaylists.h"
 
 using namespace jl::playlist_tabs;
@@ -71,7 +72,7 @@ public:
         sort.nextKeyView = name;
         [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
             if (response == NSAlertFirstButtonReturn) {
-                made({jl::str(name.stringValue), jl::str(query.stringValue), jl::str(sort.stringValue)});
+                made({.name = jl::str(name.stringValue), .query = jl::str(query.stringValue), .sort = jl::str(sort.stringValue)});
             }
         }];
     }
@@ -81,53 +82,30 @@ public:
 
 @implementation PlaylistTabsController {
     PanelDisplay _display;
-    std::unique_ptr<TabsModel> _model;  // after _display, which it uses
+    std::unique_ptr<TabsModel> _model;  // declared after _display, which it uses, so that it is destroyed first
     jl::ObserverList<>::Token _changes;
 }
 
 - (void)loadView {
-    PlaylistTabsView *view = [[PlaylistTabsView alloc] initWithFrame:NSMakeRect(0, 0, 400, 26)];
+    __weak PlaylistTabsController *weakSelf = self;
+    jl::PromptOptions prompts;
+    prompts.place = jl::PromptOptions::Place::Sheet;
+    prompts.window = [weakSelf] { return (__bridge void *)weakSelf.view.window; };
+    _model = std::make_unique<TabsModel>(makeSdkPlaylists(jl::fb2kx::makeConsoleLog("[Playlist Tabs]")), jl::makeExecutor(),
+                                         jl::makePrompts(prompts), _display);
+
+    PlaylistTabsView *view = [[PlaylistTabsView alloc] initWithModel:*_model];
     _display.view = view;
     self.view = view;
 
-    __weak PlaylistTabsView *weakView = view;
-    jl::PromptOptions prompts;
-    prompts.place = jl::PromptOptions::Place::Sheet;
-    prompts.window = [weakView] { return (__bridge void *)weakView.window; };
-    _model = std::make_unique<TabsModel>(makeSdkPlaylists(), jl::makeExecutor(), jl::makePrompts(prompts), _display);
-
-    __weak PlaylistTabsController *weakSelf = self;
-    view.onClick = ^(const std::string &playlist, int clicks) {
-        if (PlaylistTabsController *controller = weakSelf) controller->_model->click(playlist, clicks);
-    };
-    view.onMiddleClick = ^(const std::string &playlist) {
-        if (PlaylistTabsController *controller = weakSelf) controller->_model->middleClick(playlist);
-    };
-    view.onMove = ^(const std::string &playlist, size_t before) {
-        if (PlaylistTabsController *controller = weakSelf) controller->_model->move(playlist, before);
-    };
-    view.canDrop = ^BOOL(const std::string &playlist) {
-        PlaylistTabsController *controller = weakSelf;
-        return controller && controller->_model->canDrop(playlist);
-    };
-    view.onDrop = ^BOOL(const std::string &playlist, const Drop &what) {
-        PlaylistTabsController *controller = weakSelf;
-        return controller && controller->_model->drop(playlist, what);
-    };
-    view.onNew = ^{
-        if (PlaylistTabsController *controller = weakSelf) controller->_model->choose(MenuNew, {});
-    };
-    view.menuFor = ^NSMenu *(const std::string &playlist) {
-        PlaylistTabsController *controller = weakSelf;
-        if (!controller) return nil;
-        return jl::menu(controller->_model->menu(playlist), [weakSelf, playlist](int command) {
-            if (PlaylistTabsController *chosen = weakSelf) chosen->_model->choose(command, playlist);
-        });
-    };
     _changes = playlistChanges().add([weakSelf] {
         if (PlaylistTabsController *controller = weakSelf) controller->_model->playlistsChanged();
     });
     _model->refresh();
+}
+
+- (void)dealloc {
+    [_display.view clearModel];
 }
 
 @end

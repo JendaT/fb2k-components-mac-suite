@@ -13,10 +13,10 @@ First version, 0.1.0.
 - **Scrolling**: The row scrolls sideways, also with a mouse wheel, and brings the active tab into view.
 - **New playlist button**: "+" after the last tab.
 - **Restore Playlist**: The right-click menu lists the deleted playlists that foobar2000 still has and brings one back.
-- **Duplicate**: The right-click menu copies a playlist next to it; the copy of an autoplaylist has its tracks of now.
+- **Duplicate**: The right-click menu copies a playlist next to it; the copy of an autoplaylist is a normal playlist with its current tracks.
 - **Autoplaylists**: New Autoplaylist takes a query and a sort pattern, and says what is wrong with one; Autoplaylist Properties opens an existing one.
 - **Load and Save**: foobar2000's own dialogs from the right-click menu; Save switches to the playlist first.
 - **Middle click**: Deletes a playlist, with the same question as in the menu if it has tracks.
-- **Playing mark**: "▶" before the name of the playlist that plays.
+- **Playing mark**: "▶" before the name of the playlist that is playing.
 - **Reorder**: Drag a tab to move its playlist; a line shows where it goes, and the row scrolls at its ends.
 - **Drop on a tab**: Tracks from SimPlaylist, Album List, ReFacets or another component of the suite, and files and folders from Finder, are added to the end of the playlist; autoplaylists take none.

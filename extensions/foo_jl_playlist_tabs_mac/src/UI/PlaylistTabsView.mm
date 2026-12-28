@@ -19,19 +19,21 @@ using namespace jl::playlist_tabs;
 @end
 
 @interface PlaylistTabsView ()
-- (void)dragTab:(const std::string &)playlist event:(NSEvent *)event;
-- (void)dropTab:(const std::string &)playlist event:(NSEvent *)event;
+@property (nonatomic, readonly, nullable) TabsModel *model;  // null after clearModel
+- (NSMenu *)menuFor:(const std::string &)playlist;
+- (void)showMarkerFor:(NSEvent *)event;
+- (void)moveTab:(const std::string &)playlist event:(NSEvent *)event;
 @end
 
 @implementation PlaylistTabButton {
     std::string _playlist;
     NSString *_name, *_text;
     BOOL _active, _playing;
-    // Of the press: the view may stand for another playlist before the button is released.
+    // What was pressed, and where. _playlist can change before the mouse button is released, since tab views are reused.
     std::string _pressed;
     NSPoint _pressedAt;
     BOOL _pressing, _dragging;
-    BOOL _underDrop;
+    BOOL _dropTarget;  // tracks or files are being dragged over this tab
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -64,7 +66,7 @@ using namespace jl::playlist_tabs;
 - (void)drawRect:(NSRect)dirtyRect {
     [(_active ? NSColor.controlAccentColor : NSColor.quaternaryLabelColor) setFill];
     [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:5 yRadius:5] fill];
-    if (_underDrop) {
+    if (_dropTarget) {
         NSBezierPath *ring = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 1, 1) xRadius:4 yRadius:4];
         ring.lineWidth = 2;
         [(_active ? NSColor.alternateSelectedControlTextColor : NSColor.controlAccentColor) setStroke];
@@ -81,51 +83,52 @@ using namespace jl::playlist_tabs;
     _pressedAt = event.locationInWindow;
     _pressing = YES;
     _dragging = NO;
-    if (_bar.onClick) _bar.onClick(_playlist, (int)event.clickCount);
+    if (TabsModel *model = _bar.model) model->click(_playlist, (int)event.clickCount);
 }
 
-// A drag can come without a press, as after a drop from another app: it isn't one of a tab.
+// AppKit can send this without a mouseDown, for example after a drop from Finder. Ignore it then.
 - (void)mouseDragged:(NSEvent *)event {
     if (!_pressing) return;
     if (!_dragging && fabs(event.locationInWindow.x - _pressedAt.x) < kDragStart) return;
     _dragging = YES;
-    [_bar dragTab:_pressed event:event];
+    [_bar showMarkerFor:event];
 }
 
 - (void)mouseUp:(NSEvent *)event {
     _pressing = NO;
     if (!_dragging) return;
     _dragging = NO;
-    [_bar dropTab:_pressed event:event];
+    [_bar moveTab:_pressed event:event];
 }
 
-// On release over the tab, so a press can still be taken back.
+// Acts on release, so the user can cancel by moving off the tab.
 - (void)otherMouseUp:(NSEvent *)event {
     const BOOL inside = NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], self.bounds);
-    if (event.buttonNumber == 2 && inside && _bar.onMiddleClick) _bar.onMiddleClick(_playlist);
+    TabsModel *model = _bar.model;
+    if (event.buttonNumber == 2 && inside && model) model->middleClick(_playlist);
 }
 
-- (void)setUnderDrop:(BOOL)under {
-    _underDrop = under;
+- (void)setDropTarget:(BOOL)target {
+    _dropTarget = target;
     self.needsDisplay = YES;
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info {
-    const BOOL takes = _bar.canDrop && _bar.canDrop(_playlist);
-    [self setUnderDrop:takes];
-    return takes ? NSDragOperationCopy : NSDragOperationNone;
+    TabsModel *model = _bar.model;
+    const BOOL accepts = model && model->canDrop(_playlist);
+    [self setDropTarget:accepts];
+    return accepts ? NSDragOperationCopy : NSDragOperationNone;
 }
 
-- (void)draggingExited:(id<NSDraggingInfo>)info { [self setUnderDrop:NO]; }
-- (void)draggingEnded:(id<NSDraggingInfo>)info { [self setUnderDrop:NO]; }
+- (void)draggingExited:(id<NSDraggingInfo>)info { [self setDropTarget:NO]; }
+- (void)draggingEnded:(id<NSDraggingInfo>)info { [self setDropTarget:NO]; }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)info {
-    return _bar.onDrop && _bar.onDrop(_playlist, PlaylistTabsReadDrop(info.draggingPasteboard));
+    TabsModel *model = _bar.model;
+    return model && model->drop(_playlist, PlaylistTabsReadDrop(info.draggingPasteboard));
 }
 
-- (NSMenu *)menuForEvent:(NSEvent *)event {
-    return _bar.menuFor ? _bar.menuFor(_playlist) : nil;
-}
+- (NSMenu *)menuForEvent:(NSEvent *)event { return [_bar menuFor:_playlist]; }
 
 - (BOOL)isAccessibilityElement { return YES; }
 - (NSAccessibilityRole)accessibilityRole { return NSAccessibilityRadioButtonRole; }
@@ -134,13 +137,12 @@ using namespace jl::playlist_tabs;
 - (NSString *)accessibilityHelp { return _playing ? @"Playing" : nil; }
 
 - (BOOL)accessibilityPerformPress {
-    if (_bar.onClick) _bar.onClick(_playlist, 1);
+    if (TabsModel *model = _bar.model) model->click(_playlist, 1);
     return YES;
 }
 
 - (BOOL)accessibilityPerformShowMenu {
-    NSMenu *menu = _bar.menuFor ? _bar.menuFor(_playlist) : nil;
-    return [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, 0) inView:self];
+    return [[_bar menuFor:_playlist] popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, 0) inView:self];
 }
 
 @end
@@ -154,7 +156,7 @@ using namespace jl::playlist_tabs;
 - (BOOL)isFlipped { return YES; }
 @end
 
-// The line where a dragged tab would go
+// The vertical line that shows where a dragged tab will go
 @interface PlaylistTabsMarker : NSView
 @end
 
@@ -171,7 +173,7 @@ using namespace jl::playlist_tabs;
 
 @implementation PlaylistTabsScrollView
 
-// A mouse wheel only turns up and down, and the row only moves sideways.
+// The row scrolls sideways, so use the vertical wheel of a mouse for that.
 - (void)scrollWheel:(NSEvent *)event {
     if (event.scrollingDeltaX != 0 || event.scrollingDeltaY == 0) {
         [super scrollWheel:event];
@@ -198,9 +200,10 @@ using namespace jl::playlist_tabs;
     std::string _active;
 }
 
-- (instancetype)initWithFrame:(NSRect)frame {
-    self = [super initWithFrame:frame];
+- (instancetype)initWithModel:(TabsModel &)model {
+    self = [super initWithFrame:NSMakeRect(0, 0, 400, kBarHeight)];
     if (!self) return nil;
+    _model = &model;
     _buttons = @[];
     _row = [[PlaylistTabsRow alloc] initWithFrame:NSZeroRect];
     _marker = [[PlaylistTabsMarker alloc] initWithFrame:NSZeroRect];
@@ -223,7 +226,7 @@ using namespace jl::playlist_tabs;
         [self setContentHuggingPriority:1 forOrientation:(NSLayoutConstraintOrientation)orientation.integerValue];
         [self setContentCompressionResistancePriority:1 forOrientation:(NSLayoutConstraintOrientation)orientation.integerValue];
     }
-    // Always one row high in a splitter: there is nothing to show in more. Weaker than what sizes the window.
+    // Keep the bar one row high in a splitter. The priority is low enough not to stop the user from resizing the window.
     NSLayoutConstraint *height = [self.heightAnchor constraintEqualToConstant:kBarHeight];
     height.priority = NSLayoutPriorityDragThatCannotResizeWindow - 1;
     height.active = YES;
@@ -236,16 +239,24 @@ using namespace jl::playlist_tabs;
     return NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
 }
 
+- (void)clearModel { _model = nullptr; }
+
 - (void)newPlaylist:(id)sender {
-    if (_onNew) _onNew();
+    if (_model) _model->choose(MenuNew, {});
 }
 
-- (NSMenu *)menuForEvent:(NSEvent *)event {
-    return _menuFor ? _menuFor(std::string()) : nil;
+- (NSMenu *)menuFor:(const std::string &)playlist {
+    if (!_model) return nil;
+    __weak PlaylistTabsView *weakSelf = self;
+    return jl::menu(_model->menu(playlist), [weakSelf, playlist](int command) {
+        if (TabsModel *model = weakSelf.model) model->choose(command, playlist);
+    });
 }
+
+- (NSMenu *)menuForEvent:(NSEvent *)event { return [self menuFor:{}]; }
 
 - (void)showList:(const TabList &)list {
-    // The views are reused in order, so a rename or a switch doesn't rebuild the row.
+    // Reuse the tab views: only add or remove the difference.
     NSMutableArray<PlaylistTabButton *> *buttons = [_buttons mutableCopy];
     while (buttons.count > list.tabs.size()) {
         [buttons.lastObject removeFromSuperview];
@@ -272,15 +283,15 @@ using namespace jl::playlist_tabs;
     return insertionIndex(_tabs, [_row convertPoint:event.locationInWindow fromView:nil].x);
 }
 
-- (void)dragTab:(const std::string &)playlist event:(NSEvent *)event {
+- (void)showMarkerFor:(NSEvent *)event {
     [_row autoscroll:event];
     _marker.frame = NSMakeRect(insertionX(_tabs, [self insertionIndexOf:event]) - 1, 0, 2, kBarHeight);
     _marker.hidden = NO;
 }
 
-- (void)dropTab:(const std::string &)playlist event:(NSEvent *)event {
+- (void)moveTab:(const std::string &)playlist event:(NSEvent *)event {
     _marker.hidden = YES;
-    if (_onMove) _onMove(playlist, [self insertionIndexOf:event]);
+    if (_model) _model->move(playlist, [self insertionIndexOf:event]);
 }
 
 - (void)setFrameSize:(NSSize)size {

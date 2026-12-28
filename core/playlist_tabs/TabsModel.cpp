@@ -31,7 +31,7 @@ void TabsModel::click(const std::string& id, int clicks) {
 }
 
 void TabsModel::move(const std::string& id, std::size_t before) {
-    // The indexes are those of the tabs on screen. If the playlists have changed since, the drag went by an old picture.
+    // `before` counts the tabs on screen. If the playlists changed during the drag it is out of date, so do nothing.
     const auto now = playlists_->list();
     const auto same = [](const Tab& a, const Tab& b) { return a.id == b.id; };
     if (!now || !std::equal(now->tabs.begin(), now->tabs.end(), shown_.tabs.begin(), shown_.tabs.end(), same)) return;
@@ -65,7 +65,9 @@ std::vector<MenuItem> TabsModel::menu(const std::string& id) {
                                 {.id = MenuLoad, .title = "Load Playlist…"}};
     offered_ = playlists_->deleted();
     MenuItem restore{.kind = MenuItem::Kind::Submenu, .title = "Restore Playlist", .enabled = !offered_.empty()};
-    for (std::size_t i = 0; i < offered_.size(); i++) restore.children.push_back({.id = MenuRestore + static_cast<int>(i), .title = offered_[i].name});
+    for (std::size_t i = 0; i < offered_.size(); i++) {
+        restore.children.push_back({.id = MenuRestore + static_cast<int>(i), .title = offered_[i].name});
+    }
     items.push_back(std::move(restore));
     if (const Tab* tab = find(id)) {
         items.push_back({.kind = MenuItem::Kind::Separator});
@@ -113,8 +115,9 @@ void TabsModel::newAutoplaylist(const AutoplaylistSpec& start) {
         if (spec.name.empty()) spec.name = "New Autoplaylist";
         const Status made = playlists_->createAutoplaylist(spec);
         if (made) return;
-        // Back to what was typed, so that a mistake in a long query can be put right.
-        prompts_->ask({.title = "The autoplaylist wasn’t created", .message = made.error().message, .buttons = {"Edit", "Cancel"}, .cancel = 1, .warning = true},
+        // "Edit" opens the dialog again with what was typed.
+        prompts_->ask({.title = "The autoplaylist wasn’t created", .message = made.error().message,
+                       .buttons = {"Edit", "Cancel"}, .cancel = 1, .warning = true},
                       life_.guard([this, spec](int button) {
                           if (button == 0) newAutoplaylist(spec);
                       }));
