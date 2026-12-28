@@ -11,9 +11,10 @@
 #include "ComponentInfo.h"
 #include "playlist_tabs/AboutText.h"
 
-JL_COMPONENT_ABOUT(
+JL_COMPONENT_ABOUT_BY(
     "Playlist Tabs",
     PLAYLIST_TABS_VERSION,
+    "meegle84",
     "One tab for each playlist, to put above a playlist view.\n\n"
     "Layout element: " JL_LAYOUT_NAME "\n\n"
     JL_PLAYLIST_TABS_FEATURES

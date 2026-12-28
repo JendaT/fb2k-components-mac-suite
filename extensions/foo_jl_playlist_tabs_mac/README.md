@@ -8,6 +8,8 @@
 
 A row of tabs, one per playlist, like the playlist tabs of foobar2000 for Windows. The tabs only choose the active playlist: the playlist view under them shows it.
 
+Contributed by [meegle84](https://github.com/meegle84).
+
 - Click a tab to switch to its playlist, double-click it to rename it, middle-click it to delete it
 - Drag a tab to move its playlist
 - Drop tracks from SimPlaylist, Album List or ReFacets, or files from Finder, on a tab to add them to its playlist
