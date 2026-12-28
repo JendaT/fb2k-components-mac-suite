@@ -9,5 +9,5 @@ JL_COMPONENT_END
     "Features:\n"                                                      \
     "- One tab per playlist, the active one marked, updated live\n"    \
     "- Click to switch, double-click to rename\n"                      \
-    "- New, rename and delete from the right-click menu\n"             \
+    "- New, rename, delete and restore from the right-click menu\n"    \
     "- Scrolls sideways when the tabs don't fit"

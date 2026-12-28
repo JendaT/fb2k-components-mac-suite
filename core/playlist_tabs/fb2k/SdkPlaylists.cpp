@@ -50,6 +50,19 @@ public:
         if (const auto index = find(id)) playlist_manager::get()->remove_playlist_switch(*index);
     }
 
+    std::vector<DeletedPlaylist> deleted() override {
+        const auto playlists = playlist_manager_v3::get();
+        std::vector<DeletedPlaylist> out;
+        for (size_t i = 0; i < playlists->recycler_get_count(); i++) {
+            pfc::string8 name;
+            playlists->recycler_get_name(i, name);
+            out.push_back({playlists->recycler_get_id(i), name.c_str()});
+        }
+        return out;
+    }
+
+    void restore(std::uint32_t id) override { playlist_manager_v3::get()->recycler_restore_by_id(id); }
+
 private:
     static std::optional<size_t> find(const std::string& id) {
         const size_t index = playlist_manager_v5::get()->find_playlist_by_guid(pfc::GUID_from_text(id.c_str()));

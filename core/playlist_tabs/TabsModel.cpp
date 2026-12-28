@@ -28,8 +28,12 @@ void TabsModel::click(const std::string& id, int clicks) {
     else if (clicks == 2) rename(id);
 }
 
-std::vector<MenuItem> TabsModel::menu(const std::string& id) const {
+std::vector<MenuItem> TabsModel::menu(const std::string& id) {
     std::vector<MenuItem> items{{.id = MenuNew, .title = "New Playlist"}};
+    offered_ = playlists_->deleted();
+    MenuItem restore{.kind = MenuItem::Kind::Submenu, .title = "Restore Playlist", .enabled = !offered_.empty()};
+    for (std::size_t i = 0; i < offered_.size(); i++) restore.children.push_back({.id = MenuRestore + static_cast<int>(i), .title = offered_[i].name});
+    items.push_back(std::move(restore));
     if (const Tab* tab = find(id)) {
         items.push_back({.kind = MenuItem::Kind::Separator});
         items.push_back({.id = MenuRename, .title = "Rename…", .enabled = tab->canRename});
@@ -39,6 +43,11 @@ std::vector<MenuItem> TabsModel::menu(const std::string& id) const {
 }
 
 void TabsModel::choose(int command, const std::string& id) {
+    if (command >= MenuRestore) {
+        const auto index = static_cast<std::size_t>(command - MenuRestore);
+        if (index < offered_.size()) playlists_->restore(offered_[index].id);
+        return;
+    }
     switch (command) {
         case MenuNew: playlists_->createAndActivate(); break;
         case MenuRename: rename(id); break;

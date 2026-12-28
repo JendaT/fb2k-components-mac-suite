@@ -12,3 +12,4 @@ First version, 0.1.0.
 - **Right-click menu**: New Playlist, Rename and Delete; deleting asks first if the playlist has tracks, and locked playlists are left alone.
 - **Scrolling**: The row scrolls sideways, also with a mouse wheel, and brings the active tab into view.
 - **New playlist button**: "+" after the last tab.
+- **Restore Playlist**: The right-click menu lists the deleted playlists that foobar2000 still has and brings one back.

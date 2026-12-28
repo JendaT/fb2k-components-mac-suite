@@ -15,6 +15,11 @@ struct TabList {
     bool operator==(const TabList&) const = default;
 };
 
+struct DeletedPlaylist {
+    std::uint32_t id = 0;       // foobar2000's, for this session
+    std::string name;
+};
+
 // foobar2000's playlists. A call with the id of a playlist that is gone does nothing.
 struct Playlists {
     virtual ~Playlists() = default;
@@ -24,6 +29,8 @@ struct Playlists {
     virtual void createAndActivate() = 0;
     virtual void rename(const std::string& id, const std::string& name) = 0;
     virtual void remove(const std::string& id) = 0;                // switches to another one if it was active
+    virtual std::vector<DeletedPlaylist> deleted() = 0;
+    virtual void restore(std::uint32_t id) = 0;
 };
 
 struct TabsDisplay {
@@ -32,7 +39,7 @@ struct TabsDisplay {
     virtual void askName(const std::string& current, std::function<void(std::string)> named) = 0;   // not called when cancelled
 };
 
-enum MenuCommand { MenuNew = 1, MenuRename, MenuDelete };
+enum MenuCommand { MenuNew = 1, MenuRename, MenuDelete, MenuRestore = 1000 };   // MenuRestore: and up, one per deleted playlist
 
 // One panel. Main thread.
 class TabsModel {
@@ -46,7 +53,7 @@ public:
     void playlistsChanged();
 
     void click(const std::string& id, int clicks);                 // one switches, two rename
-    std::vector<MenuItem> menu(const std::string& id) const;       // empty id: beside the tabs
+    std::vector<MenuItem> menu(const std::string& id);             // empty id: beside the tabs
     void choose(int command, const std::string& id);
 
 private:
@@ -59,6 +66,7 @@ private:
     std::shared_ptr<Prompts> prompts_;
     TabsDisplay& display_;
     TabList shown_;
+    std::vector<DeletedPlaylist> offered_;                         // by the last menu
     bool pending_ = false;
     LifeToken life_;
 };

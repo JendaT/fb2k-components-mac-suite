@@ -11,6 +11,7 @@ struct FakePlaylists final : Playlists {
     TabList now{{{"a", "Rock"}, {"b", "Jazz"}, {"l", "Locked", false, false}}, "a"};
     std::size_t tracks = 0;
     bool quitting = false;
+    std::vector<DeletedPlaylist> bin;
     std::vector<std::string> done;
 
     std::optional<TabList> list() override { return quitting ? std::nullopt : std::optional(now); }
@@ -22,6 +23,8 @@ struct FakePlaylists final : Playlists {
     void createAndActivate() override { done.push_back("create"); }
     void rename(const std::string& id, const std::string& name) override { done.push_back("rename " + id + " " + name); }
     void remove(const std::string& id) override { done.push_back("remove " + id); }
+    std::vector<DeletedPlaylist> deleted() override { return bin; }
+    void restore(std::uint32_t id) override { done.push_back("restore " + std::to_string(id)); }
 };
 struct FakePrompts final : Prompts {
     std::vector<Prompt> asked;
@@ -46,6 +49,11 @@ struct Panel {
     std::vector<std::string>& done() { return playlists->done; }
 };
 using Done = std::vector<std::string>;
+
+const MenuItem* item(const std::vector<MenuItem>& items, std::string_view title) {
+    const auto found = std::find_if(items.begin(), items.end(), [&](const MenuItem& i) { return i.title == title; });
+    return found == items.end() ? nullptr : &*found;
+}
 
 }  // namespace
 
@@ -93,13 +101,14 @@ TEST(aLockedPlaylistIsNeitherRenamedNorDeleted) {
     CHECK(p.display.asked.empty());
     CHECK(p.done().empty());
     const auto items = p.model->menu("l");
-    CHECK_EQ(items.size(), 4u);
-    CHECK(items[0].enabled && !items[2].enabled && !items[3].enabled);
+    CHECK(item(items, "New Playlist")->enabled);
+    CHECK(!item(items, "Rename…")->enabled && !item(items, "Delete")->enabled);
 }
 
-TEST(besideTheTabsTheMenuOnlyMakesAPlaylist) {
+TEST(besideTheTabsTheMenuHasNothingAboutOnePlaylist) {
     Panel p;
-    CHECK_EQ(p.model->menu("").size(), 1u);
+    CHECK(item(p.model->menu(""), "New Playlist"));
+    CHECK(!item(p.model->menu(""), "Rename…") && !item(p.model->menu(""), "Delete"));
     p.model->choose(MenuNew, "");
     CHECK(p.done() == Done{"create"});
 }
@@ -136,4 +145,19 @@ TEST(aPlaylistThatIsGoneIsLeftAlone) {
     p.model->choose(MenuRename, "none");
     CHECK(p.done().empty());
     CHECK(p.display.asked.empty());
+}
+
+TEST(aDeletedPlaylistIsRestoredAsTheMenuOfferedIt) {
+    Panel p;
+    CHECK(!item(p.model->menu(""), "Restore Playlist")->enabled);
+    p.playlists->bin = {{7, "Old"}, {9, "Older"}};
+    const auto items = p.model->menu("a");
+    const MenuItem* restore = item(items, "Restore Playlist");
+    CHECK(restore->enabled);
+    CHECK_EQ(restore->children.size(), 2u);
+    CHECK_EQ(restore->children[1].title, "Older");
+    p.playlists->bin = {{11, "Newer"}, {7, "Old"}, {9, "Older"}};   // deleted while the menu was open
+    p.model->choose(restore->children[1].id, "a");
+    p.model->choose(MenuRestore + 2, "a");
+    CHECK(p.done() == Done{"restore 9"});
 }
