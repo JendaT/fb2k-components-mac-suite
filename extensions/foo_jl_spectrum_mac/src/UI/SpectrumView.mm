@@ -4,11 +4,13 @@
 //
 
 #import "SpectrumView.h"
+#import <QuartzCore/QuartzCore.h>
 #include "../Integration/SpectrumServices.h"
 #include "../../../../shared/UIStyles.h"
 #include "Bridge.h"
 #include "MacCanvas.h"
 #include "Services.h"
+#include "spectrum/PanelMenu.h"
 #include "spectrum/SpectrumPicture.h"
 
 namespace {
@@ -159,6 +161,8 @@ private:
     [self setNeedsDisplay:YES];
 }
 
+- (BOOL)isGlowing { return _picture->isGlowing(); }
+
 - (NSInteger)autoBarCount {
     return _picture->barsFor(jl::size(self.bounds.size));
 }
@@ -180,6 +184,7 @@ private:
     @try {
         jl::spectrum::SpectrumPicture::Frame frame{jl::size(self.bounds.size), self.window.backingScaleFactor, (bool)fb2k_ui::isDarkMode()};
         if (_hovering) frame.mouse = jl::point(_mouse);
+        frame.now = CACurrentMediaTime();
         ViewCanvas canvas(NSGraphicsContext.currentContext.CGContext);
         _picture->draw(canvas, frame);
     } @catch (NSException *e) {
@@ -221,15 +226,18 @@ private:
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
 
-// Double-click toggles full screen; ctrl-click opens the context menu.
 - (void)mouseDown:(NSEvent *)event {
-    if (event.modifierFlags & NSEventModifierFlagControl) {
-        [self rightMouseDown:event];
-        return;
-    }
-    if (event.clickCount == 2 &&
-        [self.delegate respondsToSelector:@selector(spectrumViewRequestsFullScreenToggle:)]) {
-        [self.delegate spectrumViewRequestsFullScreenToggle:self];
+    using jl::spectrum::PanelClick;
+    const id<SpectrumViewDelegate> delegate = self.delegate;
+    switch (jl::spectrum::clickOn(jl::pointer(event, self))) {
+        case PanelClick::None: break;
+        case PanelClick::ContextMenu: [self rightMouseDown:event]; break;
+        case PanelClick::ResetPeaks:
+            if ([delegate respondsToSelector:@selector(spectrumViewRequestsPeakReset:)]) [delegate spectrumViewRequestsPeakReset:self];
+            break;
+        case PanelClick::FullScreen:
+            if ([delegate respondsToSelector:@selector(spectrumViewRequestsFullScreenToggle:)]) [delegate spectrumViewRequestsFullScreenToggle:self];
+            break;
     }
 }
 

@@ -21,7 +21,7 @@ It differs from the FFT, even from the **RTA, 1/3 octave** preset (FFT 8192, ave
 - **Range**: the bands whose centre lies within Lowest and Highest frequency, with 2% to spare so the "20 Hz" band (19.95 Hz) is kept. At 44.1 kHz the 20 kHz band's upper edge is held at 0.95 x Nyquist; at 32 kHz the 16 kHz and 20 kHz bands have no filter and read zero, keeping their place
 - **Pink noise reads flat**, since each band sums the power over the same fraction of an octave. In FFT mode pink noise falls 3 dB per octave, which a Slope makes up for; the **Filter bank, 1/3 octave** preset sets Slope to 0
 - **CPU**: every sample runs through every filter, so the cost grows with the band count and the sample rate; 1/6 and 1/12 octave show "More CPU on hi-res audio" in Preferences. Measured times are under [Filter Bank Analysis](#filter-bank-analysis)
-- RMS average, attack / decay, shadow, peaks, Mid + side and Slope work as in FFT mode
+- RMS average, attack / decay, Peak smoothing, shadow, peaks, Mid + side and Slope work as in FFT mode
 
 ### Draw Modes
 
@@ -73,8 +73,9 @@ Bars, gridlines, labels and the frequency readout all follow the selected scale.
 |------|-------------|
 | **Attack / decay** | Fast rise and slower fall, applied to the displayed dB value |
 | **RMS average** | Running average of signal power per FFT bin; levels rise and fall at one even rate, like a real-time analyzer |
+| **Peak** | Levels rise at once and fall in a straight line at the **Release** rate (3-60 dB/s, default 20), like a hardware analyzer |
 
-In **RMS average** an **Averaging time** slider (0-500 ms, in 5 ms steps) takes the place of Smoothing. Each mode keeps its own value, so switching modes does not carry an amount over that means something else in the other mode. Settings from 0.3.0, where RMS used the shared Smoothing value at 2 ms per step, carry over until the slider is moved.
+In **RMS average** an **Averaging time** slider (0-500 ms, in 5 ms steps) takes the place of Smoothing, and in **Peak** a **Release** slider does. Each mode keeps its own value, so switching modes does not carry an amount over that means something else in the other mode. Settings from 0.3.0, where RMS used the shared Smoothing value at 2 ms per step, carry over until the slider is moved.
 
 ### Spectral Slope
 
@@ -82,7 +83,7 @@ In **RMS average** an **Averaging time** slider (0-500 ms, in 5 ms steps) takes 
 
 ### Level Range
 
-The display shows a fixed dB window, as pro analyzers do: there is no auto gain, so a level always sits at the same height. **Top** sets the level at the top of the display (0 to -60 dB); lower it to fill the height with quiet music. **Range** sets the span down to the bottom: 60, 80, 90 or 120 dB. The dB scale follows both, with a guide every 10 dB (every 20 dB at 120 dB range).
+The display shows a fixed dB window, as pro analyzers do: there is no auto gain, so a level always sits at the same height. **Top** sets the level at the top of the display (0 to -60 dB); lower it to fill the height with quiet music. **Range** sets the span down to the bottom: 50, 60, 80, 90 or 120 dB. The dB scale follows both, with a guide every 10 dB (every 20 dB at 120 dB range).
 
 ### Full Screen
 
@@ -99,14 +100,23 @@ Each bar has three layers that rise instantly and fall at different rates:
 | Layer | Behavior |
 |-------|----------|
 | **Bar** | Current level, smoothed by the selected smoothing mode |
-| **Shadow** | Dim fill behind the bar that eases down at a steady medium rate; in RMS average its fall is scaled to the curve's own fall rate, so it always trails the curve |
+| **Shadow** | Dim fill behind the bar that eases down at a steady medium rate; in RMS average and Peak its fall is scaled to the curve's own fall rate, so it always trails the curve |
 | **Peak** | Thin cap that holds for a configurable time, then falls at a steady dB/s rate |
 
 The peak line is the highest of every recent level, each held for the hold time and then falling at the peak fall rate. A level that arrives during another's hold is kept, not forgotten, so neighbouring bands fall together and the line stays as smooth across frequency as the curve.
 
-### Mid + Side
+**Hold peaks until clicked** keeps the peak line at the highest level so far, e.g. over a whole song, instead of letting it fall; it stays while playback is stopped and while the panel is hidden. A plain click on the panel, or **Reset Peaks** in the context menu, starts the peaks again from the current levels (also with the option off). So does a change of the level range, the slope, the frequency range or what is analysed.
 
-**Stereo: Mid + side** adds the side channel, (L - R) / 2, as a second line in the bar color's complementary hue. The main curve is always the mid channel, (L + R) / 2. Mono content leaves the side line at the bottom; wide content brings it up towards the mid curve.
+### Channels
+
+**Channels** picks what the spectrum is of:
+
+| Channels | Shows |
+|----------|-------|
+| **Mono** | The channel average, (L + R) / 2 |
+| **Mid + side** | Mono, plus the side channel, (L - R) / 2, as a second line in the bar color's complementary hue. Mono content leaves the side line at the bottom; wide content brings it up towards the mid curve |
+| **Left** / **Right** | One channel; a mono source shows its only channel in both |
+| **Louder of L / R** | Both channels analysed, and at each frequency the louder one shown, so a sound panned hard to one side reads its full level, where Mono shows it 6 dB lower |
 
 By default the curve uses RMS averaging at 255 ms (falling up to about 17 dB/s), and the peak line holds for 920 ms and then falls 12 dB/s. For reference, real-time analyzers commonly use the IEC 61672 "Fast" time weighting (125 ms, up to about 35 dB/s), and digital peak meters return 20 dB in 1.7 s (about 12 dB/s, IEC 60268-18). The curve shows what is playing now; the peak line above it shows how loud each band just was. Peak fall settings from 0.3.0 (a 0-100 accelerating speed) convert to the steady rate that covers the first 20 dB in the same time.
 
@@ -117,6 +127,8 @@ By default the curve uses RMS averaging at 255 ms (falling up to about 17 dB/s),
 | **Solid** | Single bar color |
 | **Gradient** | Vertical gradient from a darkened to a lightened bar color |
 | **Spectrum** | Hue mapped across frequency (low to high) |
+
+**LED segments** (Bars mode) cuts the bars into 4 pt segments with a 1 pt dark gap, lights whole segments only, and leaves the unlit ones glowing faintly up to the top, like a hardware analyzer; peak caps land on segment edges. Every bar style works with it. LED bars have an **Afterglow** instead of the shadow: a segment the level has left glows at about a third of full brightness and fades out over 0.25, 0.5 (the default) or 1 s, or not at all with Off. Shadow fill and Shadow fall are disabled while LED segments are on.
 
 ### Grid
 
@@ -161,6 +173,7 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 | **Filter bank, 1/3 octave** | Filter bank at 1/3 octave, one bar per band (31 bars), 250 ms averaging, Slope 0, peaks on |
 | **Fine detail** | Line at full detail, FFT 16384, Blackman-Harris window, logarithmic scale, 120 dB range |
 | **Mid + side** | Mid + side lines (Line style) at 1/12-octave detail |
+| **Hardware RTA** | Like a hardware 1/3-octave analyzer: the filter bank at 1/3 octave as bars of LED segments with a 0.5 s afterglow, Peak smoothing at 20 dB/s, peaks held 2 s then falling 15 dB/s, Louder of L / R, 0 dB top, 50 dB range, Slope 0 |
 
 ### Display
 
@@ -173,11 +186,13 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 | Bars | Bars mode, FFT only (the filter bank draws one bar per band); Auto draws one bar per 2 points of panel width (up to 2048) | Auto, 16-512 | 96 |
 | Bar style | Bars mode only | Solid, Gradient, Spectrum | Gradient |
 | Bar gap | Bars mode only, % of slot width | 0-80% | 2% |
+| LED segments | Bars mode only: bars split into segments, unlit ones glowing faintly | | Off |
+| Afterglow | LED bars only: how long a segment the level has left keeps glowing | Off, 0.25, 0.5, 1 s | 0.5 s |
 | Orientation | | Horizontal, Vertical | Horizontal |
 | Top | Level at the top of the display | 0 to -60 dB | 0 dB |
-| Range | dB from the top of the display to the bottom | 60, 80, 90, 120 dB | 90 dB |
+| Range | dB from the top of the display to the bottom | 50, 60, 80, 90, 120 dB | 90 dB |
 | Show peaks | Peak caps in Bars mode, a peak line in Curve mode | | On |
-| Shadow fill | Dim, slow-falling fill behind the levels; not drawn (and disabled) in the color-bar styles | | On |
+| Shadow fill | Dim, slow-falling fill behind the levels; not drawn (and disabled) in the color-bar styles and with LED segments | | On |
 | Show dB scale | dB guide lines and labels | | On |
 | Show frequency axis | Frequency gridlines and labels | | On |
 | Show legend | Curve mode only: the Live / Peak hold key in the plot's top-left corner | | Off |
@@ -190,7 +205,7 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 | Bands | Filter bank only: band width; 1/6 and 1/12 octave note that they use more CPU | 1 octave, 1/3, 1/6, 1/12 octave | 1/3 octave |
 | FFT size | FFT only: larger sizes resolve low frequencies better but react more slowly | 1024-32768 | 2048 |
 | Window | FFT only: Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks | Hann, Blackman-Harris | Blackman-Harris |
-| Stereo | Mono, or Mid + side (side channel as a second line) | Mono, Mid + side | Mono |
+| Channels | What the spectrum is of; Mid + side adds the side channel as a second line | Mono, Mid + side, Left, Right, Louder of L / R | Mono |
 | Frequency scale | Band mapping; not in filter-bank Bars mode, which is always logarithmic | Logarithmic, Linear, Logarithmic (compact bass) | Logarithmic (compact bass) |
 | Lowest / Highest frequency | Displayed range; the top is limited to half the sample rate | 10-2000 / 1000-24000 Hz | 20 / 20000 Hz |
 | Slope | Tilt around 1 kHz, in 0.1 steps | 0-6 dB/octave | 1.0 |
@@ -199,12 +214,14 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 
 | Setting | Description | Range | Default |
 |---------|-------------|-------|---------|
-| Smoothing mode | How levels are smoothed over time | Attack / decay, RMS average | RMS average |
+| Smoothing mode | How levels are smoothed over time | Attack / decay, RMS average, Peak | RMS average |
 | Smoothing | Attack / decay only (higher = smoother) | 0-100 | 82 |
 | Averaging time | RMS average only, in 5 ms steps | 0-500 ms | 255 ms |
+| Release | Peak only: how fast levels fall | 3-60 dB/s | 20 dB/s |
 | Shadow fall | How fast the shadow falls; disabled while the shadow is not drawn | 0-100 | 76 |
-| Peak fall | How fast peaks fall after their hold; disabled while peaks are off | 1-60 dB/s | 12 dB/s |
-| Peak hold | How long a peak stays before it falls; disabled while peaks are off | 0-2000 ms | 920 ms |
+| Peak fall | How fast peaks fall after their hold; disabled while peaks are off or held until clicked | 1-60 dB/s | 12 dB/s |
+| Peak hold | How long a peak stays before it falls; disabled while peaks are off or held until clicked | 0-2000 ms | 920 ms |
+| Hold peaks until clicked | Peaks stay at the highest level until a click on the panel or Reset Peaks; disabled while peaks are off | | Off |
 
 ### Appearance
 
@@ -238,11 +255,12 @@ splitter horizontal style=thin
 ### Audio Analysis
 
 - `visualisation_stream_v2::get_chunk_absolute` with a backlog of at least 1 s, more when one frame is longer (large FFT sizes at low sample rates), all channels; one FFT-size frame centred on the playback position, falling back to the frame ending there (no look-ahead) or starting there (no history, right after a start or seek)
-- Mid is the channel average, side half the difference of the first two channels; non-finite or absurd samples read as silence; each frame has its window-weighted mean (DC) removed, then gets the analysis window (periodic Hann, or 4-term Blackman-Harris) and a vDSP real FFT, scaled by `1 / sum(window)` so a full-scale sine reads 1.0
+- Mono (mid) is the channel average, side half the difference of the first two channels, Left and Right the first and second channel; Louder of L / R analyses both and keeps the larger level per bin (or band) before smoothing; non-finite or absurd samples read as silence; each frame has its window-weighted mean (DC) removed, then gets the analysis window (periodic Hann, or 4-term Blackman-Harris) and a vDSP real FFT, scaled by `1 / sum(window)` so a full-scale sine reads 1.0
 - Band edges recomputed when the stream's sample rate changes; the DC bin is skipped
 - Peak magnitude across each band's bins (reads punchier than the average)
 - RMS average keeps a one-pole average of power for every FFT bin and reads the bars off the averaged spectrum. With nothing coming in, the curve falls at most `10 x log10(e) / tau` dB/s (about 17 dB/s at 255 ms); the shadow fall slider maps to 15-90% of that rate
-- Bar height is `(dB - (Top - Range)) / Range`, clamped to 0..1; peak fall and the RMS shadow fall are converted to height per frame against the current Range, so their dB/s rates hold at any range
+- Peak smoothing raises a bar to its new level at once and otherwise lowers it by the release, never below the new level; with nothing coming in it falls to the floor at that rate. The shadow fall slider maps to 15-90% of the release
+- Bar height is `(dB - (Top - Range)) / Range`, clamped to 0..1; peak fall, Peak smoothing's release and the shadow fall that follows a rate are converted to height per frame against the current Range, so their dB/s rates hold at any range
 - The slope is a per-bar gain of `slope x log2(f / 1 kHz)` dB at the bar's centre frequency
 - Rates for smoothing, shadow fall, peak fall, and peak hold are defined per 1/60 s and scaled by the time since the previous update, so motion is the same at any refresh rate
 
@@ -266,7 +284,8 @@ splitter horizontal style=thin
 
 - Core Graphics (Quartz 2D), layer-backed view
 - On macOS 14 and later, updates come from the view's `CADisplayLink`, in step with the screen's refresh; on fast displays every second or third refresh is used (60-90 fps). macOS 12-13 uses a 60 fps `NSTimer` on the main run loop (common modes)
-- Redraws only while audio is live or bars are still settling, and not while the window is fully covered
+- LED segments are drawn through a clip of stripes across the level axis; the afterglow fades in 8 brightness steps, each one a single fill of all its segments
+- Redraws only while audio is live, bars are still settling or LED segments still glow, and not while the window is fully covered
 - Color bars are a single gradient along the frequency axis with a stop at each band centre
 - The plot and its labels run edge to edge, with no margin around the panel; a dB label on the very top line sits just below it so it stays whole
 - Hidden (tab or page switch, a folded pane, the window minimised or ordered out): the updates stop and the bars are cleared, but the visualisation stream is kept for as long as the view is in a window. A stream created during playback returns no audio for the current time at first (the SDK's vis.h: "shortly after visualisation_stream creation data for currently played audio might not be available yet"), presumably until the audio already queued for output has played: the delay seen was about 3 s with an output buffer of 3391 ms. Releasing it on every hide, as up to 1.1.2, made the bars wait that long each time the panel was shown again; now the panel starts at once. The full-screen window still waits about one output buffer: it has its own controller, which creates its own stream when the window opens. The stream is created when the view enters a window, hidden or not, and released when it leaves one. The cost is that the core keeps the visualisation backend running while a hidden Spectrum is in a window

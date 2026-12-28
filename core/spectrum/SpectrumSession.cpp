@@ -41,8 +41,9 @@ SpectrumSession::Frame SpectrumSession::frame(double now, bool visible, const st
     }
 
     Frame out;
+    const bool settling = _engine.isActive();     // the frame they settle in shows them at rest
     out.live = _engine.tick(dt);
-    out.changed = out.live || _engine.isActive();
+    out.changed = out.live || settling || _engine.isActive();
     if (out.live && _shownAt > 0) {
         const double ms = (now - _shownAt) * 1000.0;
         if (_shownPlaying && ms > kLateMs) out.lateBy = static_cast<int>(ms);

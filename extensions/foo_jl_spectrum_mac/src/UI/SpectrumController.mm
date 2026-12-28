@@ -277,7 +277,11 @@ namespace {
         const auto frame = _session->frame(now, visible, jl::spectrum::isPlaying);
         if (frame.lateBy) jl::spectrum::noteLateStart(*frame.lateBy);
         if (frame.live) [self.spectrumView setSampleRate:_session->sampleRate()];
-        if (!frame.changed) return;
+        if (!frame.changed) {
+            // LED segments may still glow after the levels have settled.
+            if (visible && [self.spectrumView isGlowing]) [self.spectrumView setNeedsDisplay:YES];
+            return;
+        }
         const auto &side = _session->side();
         [self.spectrumView setBarsData:_session->bars().data()
                                 shadow:_session->shadow().data()
@@ -304,6 +308,7 @@ namespace {
     switch (command) {
         case jl::spectrum::CommandFullScreen:  [self toggleFullScreen]; break;
         case jl::spectrum::CommandPreferences: jl::spectrum::showPreferencesPage(); break;
+        case jl::spectrum::CommandResetPeaks:  _session->resetPeaks(); break;
     }
 }
 
@@ -331,6 +336,10 @@ namespace {
 
 - (void)spectrumViewRequestsFullScreenToggle:(SpectrumView *)view {
     [self toggleFullScreen];
+}
+
+- (void)spectrumViewRequestsPeakReset:(SpectrumView *)view {
+    _session->resetPeaks();
 }
 
 // From the panel this opens the full-screen window; from inside it (or while

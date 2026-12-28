@@ -52,8 +52,10 @@ public:
     // needs. Never throws. tick() calls it too, so a failed attempt is retried.
     void ensureStream();
     // Clear levels, RMS power, peaks, peak history and the filter bank's
-    // state; keep the stream.
-    void reset();
+    // state; keep the stream. Peaks held until a reset can stay.
+    void reset(bool keepHeldPeaks = false);
+    // Let the peaks start again from the current levels.
+    void resetPeaks();
     // reset() and release the stream (the view left its window, or quit).
     void suspend();
 
@@ -69,7 +71,8 @@ public:
     // Side-channel level (0..1) per bar in Mid + side mode, else empty.
     const std::vector<float>& side() const { return _sideBars; }
 
-    // True while any bar or peak is still above zero (view keeps redrawing).
+    // True while any level is above zero or a peak still falls (view keeps
+    // redrawing). Peaks held until a reset don't move, so they don't count.
     bool isActive() const { return _active; }
 
     // Sample rate the bands are laid out for (44.1 kHz until audio is read).
@@ -84,6 +87,8 @@ private:
     float barTarget(int bar, const std::vector<float>& mag, const std::vector<double>& cumPow, int binCount) const;
     // The "stream ready" line's timing, after each read attempt until logged.
     void noteReadAttempt(bool hasTime, bool gotData, MonoTime attemptAt);
+    // Whether a second signal is analysed: the side, or the right channel.
+    bool readsTwo() const { return _settings.stereoMode == StereoMidSide || _settings.stereoMode == StereoLouder; }
     // Fill _mid (and _side) with fftSize samples around stream time `t`.
     bool readAudio(double t);
     // Filter bank: feed the audio up to stream time `now` that was not fed
@@ -95,11 +100,14 @@ private:
     void bandLevels(const filterbank::FilterBank& bank, std::vector<float>& mag) const;
     // Windowed amplitude spectrum of `in` (fftSize samples) into `mag`.
     void computeSpectrum(const std::vector<float>& in, std::vector<float>& mag);
-    // Advance one bar layer (bars or side) from its bin magnitudes.
+    // Advance one bar layer (bars or side) from its bin magnitudes. `release`
+    // is how far Peak smoothing lets a level fall in this step.
     void updateLayer(std::vector<float>& layer, std::vector<float>& mag, std::vector<float>& pow,
-                     bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep);
+                     bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep, float release);
     void updatePeaks(double dtSec);
     void clearPeakHistory();
+    bool holdsPeaks() const { return _settings.peakHold && _settings.peakHoldForever; }
+    bool anyPeak() const;
 
     Settings _settings;
     const std::unique_ptr<SpectrumReader> _reader;
@@ -117,7 +125,8 @@ private:
     float _windowSum = 1.0f;
     std::vector<float> _windowed;    // scratch, fftSize
     std::vector<float> _re, _im;     // spectrum scratch, fftSize/2
-    std::vector<float> _mid, _side;  // PCM for one FFT frame
+    // PCM for one FFT frame: what the spectrum is of, and the second signal.
+    std::vector<float> _mid, _side;
 
     // Filter bank. Band i's level goes into bin i + 1 of _binMag, so the bar,
     // RMS, shadow and peak code below runs unchanged (bin 0 stays zero, as
@@ -129,7 +138,7 @@ private:
     unsigned _fbChannels = 0;    // channel count of the audio last fed
     double _fbEnd = -1.0;        // stream time up to which audio was fed; negative: restart
     double _fbPrevNow = 0.0;     // the previous read's playback time
-    std::vector<float> _fbIn, _fbInSide;  // one read, as mid and side
+    std::vector<float> _fbIn, _fbInSide;  // one read, as _mid and _side
 
     // Per-bar frequency bin ranges into the FFT magnitude array.
     std::vector<int> _binLo;   // inclusive

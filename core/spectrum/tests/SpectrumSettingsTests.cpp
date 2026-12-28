@@ -110,6 +110,31 @@ TEST(oldKeysAreReadAndLeftAlone) {
     CHECK_EQ(getPeakFallDbPerSec(*store), kMaxPeakFallDbPerSec);
 }
 
+TEST(theReleaseOfPeakSmoothing) {
+    const auto store = record::stored({{kKeySmoothingMode, SmoothingPeak}, {kKeyRangeDb, 60}, {kKeyShadowFallSpeed, 100}});
+    CHECK_NEAR(static_cast<double>(getEngineSettings(*store, 100).releaseFall), 20.0 / 60 / 60, 1e-7);
+    // The shadow trails the bars even at its fastest.
+    CHECK_NEAR(static_cast<double>(getEngineSettings(*store, 100).shadowFall), 0.9 * 20 / 60 / 60, 1e-7);
+    store->setInt(kKeyReleaseDbPerSec, 1);
+    CHECK_EQ(getReleaseDbPerSec(*store), kMinReleaseDbPerSec);
+    store->setInt(kKeyReleaseDbPerSec, INT64_MAX);
+    CHECK_EQ(getReleaseDbPerSec(*store), kMaxReleaseDbPerSec);
+    for (const int unknown : {-1, 3}) {
+        store->setInt(kKeySmoothingMode, unknown);
+        CHECK_EQ(getSmoothingMode(*store), SmoothingAttackDecay);
+    }
+}
+
+TEST(rangesOffered) {
+    for (const int range : {50, 60, 80, 90, 120}) CHECK_EQ(getRangeDb(*record::stored({{kKeyRangeDb, range}})), range);
+    for (const int range : {0, 40, 70, 121}) CHECK_EQ(getRangeDb(*record::stored({{kKeyRangeDb, range}})), kDefaultRangeDb);
+}
+
+TEST(unknownChannelsAreMono) {
+    for (const std::int64_t mode : {-1LL, 0LL, 5LL, 4294967298LL}) CHECK_EQ(getStereoMode(*record::stored({{kKeyStereoMode, mode}})), StereoMono);
+    for (const int mode : {StereoMidSide, StereoLeft, StereoRight, StereoLouder}) CHECK_EQ(getStereoMode(*record::stored({{kKeyStereoMode, mode}})), mode);
+}
+
 // The filter bank's bands have their own width, and bars show every bin.
 TEST(curveDetailIsForTheFftCurveOnly) {
     const auto fraction = [](int analysis, int drawMode) {

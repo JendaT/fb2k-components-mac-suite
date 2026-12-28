@@ -132,3 +132,71 @@ TEST(anotherRateMovesNoBar) {
         CHECK_EQ(top(p), before);
     }
 }
+
+// Up at once, then down in a straight line, also when the audio ends.
+TEST(peakSmoothingFallsAtItsRelease) {
+    for (EngineSettings settings : {EngineSettings{}, bank()}) {
+        settings.smoothingMode = SmoothingPeak;
+        settings.releaseFall = 0.004f;
+        double amplitude = 0.5;
+        Player p(settings);
+        p.stream.signal = [&](std::int64_t i, unsigned) { return amplitude * scenarios::sineAt(1000.0, p.stream.rate, i); };
+        p.frames(60);
+        const double loud = p.loudest();
+        CHECK(loud > 0.8);
+        amplitude = 0.05;                                          // 20 dB down: a quarter of the height
+        p.frames(30);                                              // the audio before the change is out of the frame
+        const double falling = p.loudest();
+        p.frames(10);
+        CHECK_NEAR(static_cast<double>(p.loudest()), falling - 0.04, 1e-4);
+        p.frames(60);
+        const double quiet = p.loudest();
+        CHECK_NEAR(quiet, loud - 0.25, 0.01);
+        amplitude = 0.5;
+        p.frames(8);
+        CHECK_NEAR(static_cast<double>(p.loudest()), loud, 0.01);
+        p.stream.playing = false;
+        p.frames(50);
+        CHECK_NEAR(static_cast<double>(p.loudest()), loud - 0.2, 0.01);
+        p.frames(250);
+        CHECK_EQ(p.loudest(), 0.0f);
+    }
+}
+
+// A tone on the left, a louder one on the right.
+TEST(channelsShowTheirOwnTones) {
+    struct Shown { double low, high; };                            // the levels at 300 Hz and at 3 kHz, in dB
+    const auto shown = [](EngineSettings settings, int mode, unsigned channels) {
+        settings.stereoMode = mode;
+        settings.minHz = 20;
+        settings.maxHz = 20000;
+        settings.barCount = settings.analysis == AnalysisFilterBank ? 31 : 60;
+        Player p(settings);
+        p.stream.channels = channels;
+        p.stream.signal = [&](std::int64_t i, unsigned c) {
+            return c == 0 ? 0.1 * scenarios::sineAt(1000 * std::pow(10, -0.5), p.stream.rate, i) : 0.5 * scenarios::sineAt(1000 * std::pow(10, 0.5), p.stream.rate, i);
+        };
+        p.frames(120);
+        const auto& bars = p.engine->bars();
+        const auto dB = [&](double from, double to) {
+            const auto n = static_cast<double>(bars.size());
+            return static_cast<double>(*std::max_element(bars.begin() + std::lround(from * n), bars.begin() + std::lround(to * n))) * 80 - 80;
+        };
+        CHECK_EQ(p.engine->side().empty(), mode != StereoMidSide);
+        return Shown{dB(0.3, 0.5), dB(0.63, 0.83)};
+    };
+    for (const EngineSettings& settings : {EngineSettings{}, bank()}) {
+        const auto check = [&](int mode, unsigned channels, double low, double high) {
+            const Shown s = shown(settings, mode, channels);
+            for (const auto& [got, expected] : {std::pair{s.low, low}, std::pair{s.high, high}}) {
+                if (expected < -60) CHECK(got < -60);
+                else CHECK_NEAR(got, expected, 1.5);
+            }
+        };
+        check(StereoMono, 2, -26, -12);
+        check(StereoLeft, 2, -20, -99);
+        check(StereoRight, 2, -99, -6);
+        check(StereoLouder, 2, -20, -6);
+        for (const int mode : {StereoLeft, StereoRight, StereoLouder}) check(mode, 1, -20, -99);   // the only channel
+    }
+}

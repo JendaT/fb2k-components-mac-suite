@@ -30,7 +30,10 @@ public:
     // It was hidden. The levels start again from silence, but the stream
     // stays: a new one has no audio for the first seconds of playback, which
     // was the delay before the bars moved each time the panel was shown again.
-    void clear() { _engine.reset(); }
+    // Peaks held until clicked stay: they are what is being collected.
+    void clear() { _engine.reset(true); }
+    // The peaks start again from the current levels.
+    void resetPeaks() { _engine.resetPeaks(); }
 
     // The frame timer starts, at the display's time `now`, or stops.
     void start(double now);
@@ -42,7 +45,7 @@ public:
 
     struct Frame {
         bool live = false;                        // there is audio, at sampleRate()
-        bool changed = false;                     // or levels are still settling: draw
+        bool changed = false;                     // or levels are still settling, or just did: draw
         // A console line's worth: the first audio came this many ms after the
         // panel was shown during playback. Only when that is long. A panel
         // keeps its stream while hidden, so it starts at once; the one of full

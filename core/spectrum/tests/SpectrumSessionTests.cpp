@@ -119,6 +119,122 @@ TEST(theMenu) {
         for (const jl::MenuItem& i : panelMenu(full)) out += i.kind == jl::MenuItem::Kind::Separator ? "|" : i.title + (i.enabled ? "," : "-,");
         return out;
     };
-    CHECK_EQ(text(false), "Full Screen,|Preferences...,");
-    CHECK_EQ(text(true), "Exit Full Screen,|Preferences...,");
+    CHECK_EQ(text(false), "Full Screen,Reset Peaks,|Preferences...,");
+    CHECK_EQ(text(true), "Exit Full Screen,Reset Peaks,|Preferences...,");
+}
+
+TEST(clicksOnThePanel) {
+    using enum PanelClick;
+    CHECK(clickOn({}) == ResetPeaks);
+    CHECK(clickOn({.clicks = 2}) == FullScreen);
+    CHECK(clickOn({.modifiers = jl::ModShift, .clicks = 2}) == FullScreen);
+    CHECK(clickOn({.clicks = 3}) == None);
+    for (const unsigned held : {jl::ModShift, jl::ModAlt, jl::ModPrimary}) CHECK(clickOn({.modifiers = held}) == None);
+    CHECK(clickOn({.modifiers = jl::ModMacControl, .secondary = true}) == ContextMenu);
+}
+
+namespace {
+struct Held {
+    session::Playback playback;
+    Panel panel{playback};
+    double time = 100;
+
+    explicit Held(int smoothing = SmoothingPeak) {
+        panel.store("smoothing_mode", smoothing);
+        panel.store("peak_hold_forever", 1);
+        playback.stream.now = 10;
+        panel.now(time);
+        panel.enter();
+        frames(30);
+    }
+    void frames(int count) {
+        for (int i = 0; i < count; ++i) {
+            time += 1.0 / 60;
+            if (playback.stream.playing) playback.stream.now += 1.0 / 60;
+            panel.frame(time);
+        }
+    }
+    float peak() const { return *std::ranges::max_element(panel.session.peaks()); }
+};
+}
+
+// Through a stop, and nothing is drawn for them once the levels are down.
+TEST(heldPeaksStay) {
+    for (const int smoothing : {SmoothingAttackDecay, SmoothingRms, SmoothingPeak}) {
+        Held h(smoothing);
+        const float peak = h.peak();
+        CHECK(peak > 0.8f);
+        h.playback.stream.playing = false;
+        h.frames(1500);
+        CHECK_EQ(h.peak(), peak);
+        CHECK_EQ(*std::ranges::max_element(h.panel.session.bars()), 0.0f);
+        h.playback.told.clear();
+        h.frames(10);
+        CHECK_EQ(h.playback.told, "");
+        // A click restarts them, and that is drawn.
+        h.panel.session.resetPeaks();
+        h.frames(3);
+        CHECK_EQ(h.peak(), 0.0f);
+        CHECK_EQ(h.playback.told, " levels 40 0.000 0.000 0.000 -");
+        h.playback.told.clear();
+        h.panel.session.resetPeaks();                              // nothing to restart
+        h.frames(3);
+        CHECK_EQ(h.playback.told, "");
+    }
+}
+
+TEST(heldPeaksStayWhileHidden) {
+    Held h;
+    const float peak = h.peak();
+    h.playback.stream.playing = false;
+    h.panel.hide();
+    CHECK_EQ(h.peak(), peak);
+    h.panel.show();
+    h.playback.told.clear();
+    h.frames(3);
+    CHECK_EQ(h.playback.told, " levels 40 0.000 0.000 " + jl::num::fixed(peak, 3) + " -");
+    h.panel.leave();                                               // the panel is gone, or in another window
+    CHECK_EQ(h.peak(), 0.0f);
+
+    Held falling;
+    falling.panel.store("peak_hold_forever", 0);
+    falling.panel.hide();
+    CHECK_EQ(falling.peak(), 0.0f);
+}
+
+// They say nothing about another scale, and would never leave.
+TEST(heldPeaksStartAgainWithAnotherScale) {
+    for (const auto& [key, value] : std::vector<std::pair<std::string, int>>{
+             {"peak_hold_forever", 0}, {"peak_hold", 0}, {"range_db", 60}, {"top_db", -10}, {"min_hz", 100}, {"stereo_mode", 1}}) {
+        Held h;
+        h.playback.stream.playing = false;
+        h.frames(1500);
+        CHECK(h.peak() > 0.8f);
+        h.playback.told.clear();
+        h.panel.store(key, value);
+        h.frames(3);
+        CHECK_EQ(h.peak(), 0.0f);
+        CHECK(h.playback.told.starts_with(" levels 40 0.000 0.000 0.000"));
+    }
+    Held h;
+    const float peak = h.peak();
+    h.playback.stream.playing = false;
+    h.panel.store("bar_color_dark", 1);
+    h.panel.store("shadow_fall_speed", 10);
+    CHECK_EQ(h.peak(), peak);
+}
+
+// While it plays they start from what is there.
+TEST(aClickWithTheOptionOff) {
+    Held h(SmoothingRms);
+    h.panel.store("peak_hold_forever", 0);
+    h.panel.store("peak_hold_ms", 2000);
+    h.frames(60);
+    h.playback.stream.signal = [](std::int64_t, unsigned) { return 0.0; };
+    h.frames(60);
+    CHECK(h.peak() > *std::ranges::max_element(h.panel.session.bars()) + 0.1f);
+    h.panel.session.resetPeaks();
+    CHECK_EQ(h.peak(), *std::ranges::max_element(h.panel.session.bars()));
+    h.frames(1);
+    CHECK_NEAR(static_cast<double>(h.peak()), static_cast<double>(*std::ranges::max_element(h.panel.session.bars())), 0.01);
 }

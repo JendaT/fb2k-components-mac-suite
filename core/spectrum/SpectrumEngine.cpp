@@ -8,6 +8,7 @@
 #include <bit>
 #include <cstddef>
 #include <numbers>
+#include <tuple>
 #include <utility>
 
 JL_COMPONENT_BEGIN(spectrum)
@@ -92,16 +93,28 @@ namespace {
         return std::fabs(f) <= 1000.0f ? f : 0.0f;
     }
 
-    // Mid is the channel average (what the core's mono mode shows); side is
-    // half the difference of the first two channels. `side` may be null.
-    void splitMidSide(const double* data, unsigned channels, size_t count, float* mid, float* side) {
+    // What the spectrum is of, and a second signal if `second` isn't null.
+    // Mono is the channel average (what the core's mono mode shows); Mid + side
+    // adds half the difference of the first two channels. Left and Right are
+    // the first and the second channel, Louder of L / R both. A mono source has
+    // one for all of them.
+    void splitChannels(int mode, const double* data, unsigned channels, size_t count, float* first, float* second) {
+        const unsigned right = channels >= 2 ? 1 : 0;
+        if (mode == StereoLeft || mode == StereoRight || mode == StereoLouder) {
+            const unsigned shown = mode == StereoRight ? right : 0;
+            for (size_t i = 0; i < count; ++i) {
+                first[i] = cleanSample(data[i * channels + shown]);
+                if (second) second[i] = cleanSample(data[i * channels + right]);
+            }
+            return;
+        }
         const float invCh = 1.0f / (float)channels;
         for (size_t i = 0; i < count; ++i) {
             const double* f = data + i * channels;
             float sum = 0.0f;
             for (unsigned c = 0; c < channels; ++c) sum += cleanSample(f[c]);
-            mid[i] = sum * invCh;
-            if (side) side[i] = channels >= 2 ? 0.5f * (cleanSample(f[0]) - cleanSample(f[1])) : 0.0f;
+            first[i] = sum * invCh;
+            if (second) second[i] = right ? 0.5f * (cleanSample(f[0]) - cleanSample(f[1])) : 0.0f;
         }
     }
 
@@ -205,6 +218,7 @@ void SpectrumEngine::configure(const SpectrumEngine::Settings& settings) {
     if (_settings.smoothing < 0)   _settings.smoothing = 0;
     if (_settings.smoothing > 100) _settings.smoothing = 100;
     _settings.rmsMs = std::max(0, std::min(_settings.rmsMs, kMaxRmsMs));
+    if (_settings.releaseFall < 0.0001f) _settings.releaseFall = 0.0001f;
     if (_settings.shadowFall < 0.0005f) _settings.shadowFall = 0.0005f;
     if (_settings.peakFall < 0.0001f) _settings.peakFall = 0.0001f;
     // The peak history grows with the hold time.
@@ -278,6 +292,14 @@ void SpectrumEngine::configure(const SpectrumEngine::Settings& settings) {
         _binPowSide.clear();
     }
     _bandsDirty = true;  // bin ranges depend on sample rate, computed lazily
+
+    // Held peaks never fall, so they would stay where another scale or another
+    // signal put them, or stay on after the option is off.
+    const auto measure = [](const Settings& s) {
+        return std::tuple(s.peakHold && s.peakHoldForever, s.topDb, s.rangeDb, s.slopeDbPerOct, s.minHz, s.maxHz, s.freqScale,
+                          s.analysis, s.bandFraction, s.stereoMode);
+    };
+    if (old.peakHold && old.peakHoldForever && measure(old) != measure(_settings)) resetPeaks();
 }
 
 void SpectrumEngine::mapFilterBankBands() {
@@ -456,12 +478,12 @@ bool SpectrumEngine::readAudio(double t) {
     const double* data = audio.samples;
     if (channels == 0 || frames == 0 || data == nullptr) return false;
 
-    const bool wantSide = _settings.stereoMode == StereoMidSide;
+    const bool two = readsTwo();
     const size_t count = std::min(frames, (size_t)n);
-    splitMidSide(data, channels, count, _mid.data(), wantSide ? _side.data() : nullptr);
+    splitChannels(_settings.stereoMode, data, channels, count, _mid.data(), two ? _side.data() : nullptr);
     // A short chunk (start of a track) is zero-padded.
     std::fill(_mid.begin() + (std::ptrdiff_t)count, _mid.end(), 0.0f);
-    if (wantSide) std::fill(_side.begin() + (std::ptrdiff_t)count, _side.end(), 0.0f);
+    if (two) std::fill(_side.begin() + (std::ptrdiff_t)count, _side.end(), 0.0f);
     return true;
 }
 
@@ -470,7 +492,7 @@ bool SpectrumEngine::readAudio(double t) {
 // position. The pattern of Level Meter's MeterSource::pull, except that no
 // audio is fed twice and the catch-up is short.
 bool SpectrumEngine::readFilterBank(double now) {
-    const bool wantSide = _settings.stereoMode == StereoMidSide;
+    const bool two = readsTwo();
 
     // Absolute time restarts at every playback start or seek (vis.h), so a
     // seek either way shows as time going back.
@@ -524,10 +546,10 @@ bool SpectrumEngine::readFilterBank(double now) {
             }
             _fbChannels = channels;
             _fbIn.resize(frames);
-            if (wantSide) _fbInSide.resize(frames);
-            splitMidSide(data, channels, frames, _fbIn.data(), wantSide ? _fbInSide.data() : nullptr);
+            if (two) _fbInSide.resize(frames);
+            splitChannels(_settings.stereoMode, data, channels, frames, _fbIn.data(), two ? _fbInSide.data() : nullptr);
             _fbMid.process(_fbIn.data(), frames);
-            if (wantSide) _fbSide.process(_fbInSide.data(), frames);
+            if (two) _fbSide.process(_fbInSide.data(), frames);
             _fbEnd = from + (double)frames / rate;
         }
     }
@@ -536,7 +558,7 @@ bool SpectrumEngine::readFilterBank(double now) {
     // they hold, so paused bars stay up as in FFT mode, which re-reads the
     // same frame.
     _fbMid.update();
-    if (wantSide) _fbSide.update();
+    if (two) _fbSide.update();
     return _fbRate > 0.0;
 }
 
@@ -582,9 +604,11 @@ void SpectrumEngine::computeSpectrum(const std::vector<float>& in, std::vector<f
 }
 
 void SpectrumEngine::updateLayer(std::vector<float>& layer, std::vector<float>& mag, std::vector<float>& pow,
-                                   bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep) {
+                                   bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep,
+                                   float release) {
     const int bars = (int)layer.size();
     const bool rms = _settings.smoothingMode == SmoothingRms;
+    const bool peak = _settings.smoothingMode == SmoothingPeak;
     // Running power sums for octave smoothing, taken from `mag` once it holds
     // the values the bars are read from.
     const auto prepare = [&](int bins) {
@@ -604,6 +628,10 @@ void SpectrumEngine::updateLayer(std::vector<float>& layer, std::vector<float>& 
         }
         prepare(binCount);
         for (int i = 0; i < bars; ++i) layer[i] = barTarget(i, mag, _cumPow, binCount);
+    } else if (live && peak) {
+        // Up at once, down in a straight line and no further than the new level.
+        prepare(binCount);
+        for (int i = 0; i < bars; ++i) layer[i] = std::max(barTarget(i, mag, _cumPow, binCount), layer[i] - release);
     } else if (live) {
         prepare(binCount);
         for (int i = 0; i < bars; ++i) {
@@ -622,6 +650,8 @@ void SpectrumEngine::updateLayer(std::vector<float>& layer, std::vector<float>& 
         }
         prepare(bins);
         for (int i = 0; i < bars; ++i) layer[i] = barTarget(i, mag, _cumPow, bins);
+    } else if (peak) {
+        for (float& level : layer) level = std::max(0.0f, level - release);
     } else {
         // No live audio: decay everything toward zero.
         for (int i = 0; i < bars; ++i) {
@@ -643,6 +673,11 @@ void SpectrumEngine::updateLayer(std::vector<float>& layer, std::vector<float>& 
 void SpectrumEngine::updatePeaks(double dtSec) {
     _clock += dtSec;
     const size_t n = _bars.size();
+    if (_settings.peakHoldForever) {
+        clearPeakHistory();
+        raiseTo(_peaks, _bars);
+        return;
+    }
     const double hold = _settings.peakHoldSec;
     const double fallPerSec = _settings.peakFall * 60.0;
 
@@ -705,6 +740,8 @@ bool SpectrumEngine::tick(double dt) {
     const double rmsTauMs = _settings.rmsMs;
     const float rmsKeep = rmsTauMs > 0.0 ? (float)std::exp(-(frames * 1000.0 / 60.0) / rmsTauMs) : 0.0f;
 
+    const float release = _settings.releaseFall * frames;
+
     bool gotData = false;
     const bool filterBank = _settings.analysis == AnalysisFilterBank;
     if (!_reader->isOpen()) ensureStream();
@@ -741,13 +778,16 @@ bool SpectrumEngine::tick(double dt) {
 
     if (gotData && filterBank) {
         bandLevels(_fbMid, _binMag);
-        if (wantSide) bandLevels(_fbSide, _binMagSide);
+        if (readsTwo()) bandLevels(_fbSide, _binMagSide);
     } else if (gotData) {
         computeSpectrum(_mid, _binMag);
-        if (wantSide) computeSpectrum(_side, _binMagSide);
+        if (readsTwo()) computeSpectrum(_side, _binMagSide);
     }
-    updateLayer(_bars, _binMag, _binPow, gotData, binCount, attackKeep, decayKeep, rmsKeep);
-    if (wantSide) updateLayer(_sideBars, _binMagSide, _binPowSide, gotData, binCount, attackKeep, decayKeep, rmsKeep);
+    // Per bin or band, before any smoothing: a sound panned to one side reads
+    // its full level.
+    if (gotData && _settings.stereoMode == StereoLouder) raiseTo(_binMag, _binMagSide);
+    updateLayer(_bars, _binMag, _binPow, gotData, binCount, attackKeep, decayKeep, rmsKeep, release);
+    if (wantSide) updateLayer(_sideBars, _binMagSide, _binPowSide, gotData, binCount, attackKeep, decayKeep, rmsKeep, release);
 
     // Three timescales, each rising instantly to the bar and falling slower
     // than the layer beneath it: bar (fast) < shadow (medium) < peak (slowest).
@@ -771,9 +811,10 @@ bool SpectrumEngine::tick(double dt) {
         std::fill(_peaks.begin(), _peaks.end(), 0.0f);
     }
 
+    const bool peaksFall = !holdsPeaks();
     bool anyActive = false;
     for (int i = 0; i < bars && !anyActive; ++i) {
-        if (_bars[i] > 0.0f || _shadow[i] > 0.0f || _peaks[i] > 0.0f) anyActive = true;
+        if (_bars[i] > 0.0f || _shadow[i] > 0.0f || (peaksFall && _peaks[i] > 0.0f)) anyActive = true;
     }
     for (float v : _sideBars) {
         if (anyActive) break;
@@ -817,16 +858,28 @@ void SpectrumEngine::noteReadAttempt(bool hasTime, bool gotData, MonoTime attemp
     _reader->noteReady(std::chrono::duration_cast<Millis>(_time->continuous() - _readyFrom).count());
 }
 
-void SpectrumEngine::reset() {
+void SpectrumEngine::reset(bool keepHeldPeaks) {
+    const bool keep = keepHeldPeaks && holdsPeaks() && anyPeak();
     std::fill(_bars.begin(), _bars.end(), 0.0f);
     std::fill(_shadow.begin(), _shadow.end(), 0.0f);
-    std::fill(_peaks.begin(), _peaks.end(), 0.0f);
+    if (!keep) std::fill(_peaks.begin(), _peaks.end(), 0.0f);
     std::fill(_sideBars.begin(), _sideBars.end(), 0.0f);
     std::fill(_binPow.begin(), _binPow.end(), 0.0f);
     std::fill(_binPowSide.begin(), _binPowSide.end(), 0.0f);
     resetFilterBank();
     clearPeakHistory();
-    _active = false;
+    _active = keep;                                // one frame, to show them again
+}
+
+void SpectrumEngine::resetPeaks() {
+    if (!anyPeak()) return;
+    clearPeakHistory();
+    _peaks = _bars;
+    _active = true;                                // a frame, also while stopped
+}
+
+bool SpectrumEngine::anyPeak() const {
+    return std::any_of(_peaks.begin(), _peaks.end(), [](float p) { return p > 0.0f; });
 }
 
 void SpectrumEngine::suspend() {

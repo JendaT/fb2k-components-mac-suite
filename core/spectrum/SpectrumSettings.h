@@ -37,18 +37,22 @@ inline constexpr const char* kKeyGapPercent = "foo_jl_spectrum.gap_percent";
 inline constexpr const char* kKeySmoothing = "foo_jl_spectrum.smoothing";
 inline constexpr const char* kKeySmoothingMode = "foo_jl_spectrum.smoothing_mode";
 inline constexpr const char* kKeyRmsMs = "foo_jl_spectrum.rms_ms";
+inline constexpr const char* kKeyReleaseDbPerSec = "foo_jl_spectrum.release_db_s";
 inline constexpr const char* kKeySlopeTenths = "foo_jl_spectrum.slope_tenths";
 inline constexpr const char* kKeyShadowFallSpeed = "foo_jl_spectrum.shadow_fall_speed";
 inline constexpr const char* kKeyPeakFallSpeed = "foo_jl_spectrum.peak_fall_speed";   // up to 0.3.0: 0-100 gravity, read only to migrate
 inline constexpr const char* kKeyPeakFallDbPerSec = "foo_jl_spectrum.peak_fall_db_s";
 inline constexpr const char* kKeyPeakHoldMs = "foo_jl_spectrum.peak_hold_ms";
 inline constexpr const char* kKeyPeakHold = "foo_jl_spectrum.peak_hold";
+inline constexpr const char* kKeyPeakHoldForever = "foo_jl_spectrum.peak_hold_forever";
 inline constexpr const char* kKeyTopDb = "foo_jl_spectrum.top_db";
 inline constexpr const char* kKeyRangeDb = "foo_jl_spectrum.range_db";
 inline constexpr const char* kKeyShowDbGuides = "foo_jl_spectrum.show_db_guides";
 inline constexpr const char* kKeyShowFreqAxis = "foo_jl_spectrum.show_freq_axis";
 inline constexpr const char* kKeyShowLegend = "foo_jl_spectrum.show_legend";
 inline constexpr const char* kKeyShadowFill = "foo_jl_spectrum.shadow_fill";
+inline constexpr const char* kKeyLedSegments = "foo_jl_spectrum.led_segments";
+inline constexpr const char* kKeyLedGlowMs = "foo_jl_spectrum.led_glow_ms";
 inline constexpr const char* kKeyGridOpacity = "foo_jl_spectrum.grid_opacity";
 inline constexpr const char* kKeyGridColorLight = "foo_jl_spectrum.grid_color_light";
 inline constexpr const char* kKeyGridColorDark = "foo_jl_spectrum.grid_color_dark";
@@ -101,7 +105,8 @@ inline double freqScaleHz(int scale, double pos) {
 // How bar levels are smoothed over time
 enum SmoothingMode {
     SmoothingAttackDecay = 0,   // Fast attack, slower decay, applied to the dB display value
-    SmoothingRms = 1            // Exponential average of power per FFT bin (RTA-style)
+    SmoothingRms = 1,           // Exponential average of power per FFT bin (RTA-style)
+    SmoothingPeak = 2           // Instant rise, linear fall at the Release rate (hardware RTA)
 };
 
 // How the spectrum is drawn
@@ -136,10 +141,13 @@ enum Analysis {
     AnalysisFilterBank = 1   // One band-pass filter per fractional-octave band (core/spectrum/FilterBank.h)
 };
 
-// Which channels the spectrum shows
+// Which channels the spectrum shows ("Channels" in the preferences)
 enum StereoMode {
     StereoMono = 0,     // Mid (L+R)/2 only
-    StereoMidSide = 1   // Mid, plus the side (L-R)/2 as a second line
+    StereoMidSide = 1,  // Mid, plus the side (L-R)/2 as a second line
+    StereoLeft = 2,     // Left channel only
+    StereoRight = 3,    // Right channel only
+    StereoLouder = 4    // At each frequency the louder of left and right
 };
 
 // Which colour pair the panel draws with: the one for foobar2000's
@@ -170,6 +178,9 @@ constexpr int      kDefaultSmoothing  = 82;      // Attack/decay smoothing 0-100
 constexpr int      kDefaultSmoothingMode = SmoothingRms;
 constexpr int      kDefaultRmsMs      = 255;     // RMS mode: power averaging time constant (ms); falls up to ~17 dB/s
 constexpr int      kMaxRmsMs          = 500;
+constexpr int      kDefaultReleaseDbPerSec = 20; // Peak smoothing: how fast levels fall (dB/s)
+constexpr int      kMinReleaseDbPerSec = 3;
+constexpr int      kMaxReleaseDbPerSec = 60;
 constexpr int      kDefaultSlopeTenths = 10;      // Spectral slope around 1 kHz, in 0.1 dB/octave
 constexpr int      kMaxSlopeTenths    = 60;
 constexpr int      kDefaultShadowFallSpeed = 76; // Shadow band fall speed 0-100 (higher = faster)
@@ -182,12 +193,16 @@ constexpr int      kDefaultTopDb      = 0;       // Level at the top of the disp
 constexpr int      kMinTopDb          = -60;
 constexpr int      kMaxTopDb          = 0;
 constexpr int      kDefaultRangeDb    = 90;      // dB from the top of the display to the bottom
-constexpr int      kRangeDbChoices[]  = { 60, 80, 90, 120 };
+constexpr int      kRangeDbChoices[]  = { 50, 60, 80, 90, 120 };
 constexpr bool     kDefaultPeakHold   = true;    // Show falling peak caps
+constexpr bool     kDefaultPeakHoldForever = false; // Peaks stay at the highest level until clicked
 constexpr bool     kDefaultShowDbGuides = true;  // Show dB scale on the right edge
 constexpr bool     kDefaultShowFreqAxis = true;  // Show frequency labels/gridlines
 constexpr bool     kDefaultShowLegend = false;   // Live / Peak hold legend in Curve mode
 constexpr bool     kDefaultShadowFill = true;    // Slow-decaying dim fill behind bars
+constexpr bool     kDefaultLedSegments = false;  // Bars mode: bars split into LED segments
+constexpr int      kDefaultLedGlowMs  = 500;     // LED bars: afterglow of a segment the level has left (ms)
+constexpr int      kLedGlowMsChoices[] = { 0, 250, 500, 1000 };   // 0 = no afterglow
 constexpr int      kDefaultGridOpacity = 60;     // Grid line opacity 0-100
 constexpr int      kDefaultTheme = 12;           // Color preset index (0 = Custom, 12 = P3 amber)
 constexpr bool     kDefaultGlassBackground = false;
@@ -223,6 +238,9 @@ int getNumber(SettingsStore& store, const char* key, int fallback);
 // written back.
 int getRmsMs(SettingsStore& store);
 
+// Peak smoothing's release in dB/s.
+int getReleaseDbPerSec(SettingsStore& store);
+
 // Peak line fall rate in dB/s. Up to 0.3.0 the peak fell with accelerating
 // "gravity" set by a 0-100 speed; a stored speed converts to the steady rate
 // that covers the same first 20 dB in the same time. Never written back.
@@ -234,6 +252,8 @@ int getTopDb(SettingsStore& store);
 int getRangeDb(SettingsStore& store);
 
 // These give a known value whatever is stored.
+int getSmoothingMode(SettingsStore& store);         // others read as Attack / decay
+int getStereoMode(SettingsStore& store);            // others read as Mono
 int getWindowType(SettingsStore& store);
 int getColorMode(SettingsStore& store);
 // Whether the panel is always light (false) or dark (true), whatever
@@ -243,6 +263,7 @@ int getColorMode(SettingsStore& store);
 std::optional<bool> pinnedDark(int colorMode, bool honoured);
 int getCurveOctaveFraction(SettingsStore& store);   // 0 = full detail
 int getAnalysis(SettingsStore& store);
+int getLedGlowMs(SettingsStore& store);             // 0 = no afterglow
 int getFilterBankFraction(SettingsStore& store);
 
 // What the panel draws, worked out from the stored settings. The analyzer
@@ -284,6 +305,7 @@ struct EngineSettings {
     float  slopeDbPerOct = 0.0f; // level tilt around 1 kHz (0 = flat)
     int    freqScale  = 0;       // FreqScale
     bool   peakHold    = true;
+    bool   peakHoldForever = false;  // peaks stay at the highest level until resetPeaks()
     float  topDb      = 0.0f;    // level at bar height 1
     float  rangeDb    = 80.0f;   // dB from bar height 1 down to 0
 
@@ -292,6 +314,7 @@ struct EngineSettings {
     float  shadowFall    = 0.012f;   // shadow band linear fall per frame
     float  peakFall      = 0.0025f;  // peak line linear fall per frame, after its hold
     float  peakHoldSec   = 0.4f;     // how long a peak holds before falling
+    float  releaseFall   = 0.0037f;  // Peak smoothing: bar linear fall per frame
 };
 // `viewBars` is the bar or point count that fits the view, taken when the
 // count follows it.
@@ -307,6 +330,8 @@ struct ViewSettings {
     int gapPercent = kDefaultGapPercent;
     bool peakHold = kDefaultPeakHold;
     bool shadowFill = kDefaultShadowFill;
+    bool ledSegments = kDefaultLedSegments;       // Bars mode; then the afterglow replaces the shadow
+    int ledGlowMs = kDefaultLedGlowMs;
     bool showDbGuides = kDefaultShowDbGuides;
     int topDb = kDefaultTopDb;
     int rangeDb = kDefaultRangeDb;

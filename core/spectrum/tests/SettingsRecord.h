@@ -55,9 +55,9 @@ inline File load() {
         else if (words[0] == "change") out.changes.push_back({given, words.at(1), words.at(2), {}});
         else if (words[0] == "writes") out.changes.back().writes = values(words);
     }
-    CHECK_EQ(out.rows.size(), 45);
+    CHECK_EQ(out.rows.size(), 49);
     CHECK_EQ(out.shown.size(), 215);
-    CHECK_EQ(out.changes.size(), 150);
+    CHECK_EQ(out.changes.size(), 151);
     return out;
 }
 inline std::unique_ptr<jl::SettingsStore> stored(const Values& given) {

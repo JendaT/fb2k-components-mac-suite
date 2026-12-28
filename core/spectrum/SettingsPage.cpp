@@ -14,18 +14,24 @@ bool curveMode(SettingsStore& store) { return getNumber(store, kKeyDrawMode, kDe
 bool barsMode(SettingsStore& store) { return !curveMode(store); }
 bool filterBank(SettingsStore& store) { return getAnalysis(store) == AnalysisFilterBank; }
 bool fft(SettingsStore& store) { return !filterBank(store); }
-bool rms(SettingsStore& store) { return getNumber(store, kKeySmoothingMode, kDefaultSmoothingMode) == SmoothingRms; }
+bool rms(SettingsStore& store) { return getSmoothingMode(store) == SmoothingRms; }
+bool peakSmoothing(SettingsStore& store) { return getSmoothingMode(store) == SmoothingPeak; }
 bool colorBarStyle(SettingsStore& store) {
     const int style = getNumber(store, kKeyCurveStyle, kDefaultCurveStyle);
     return curveMode(store) && (style == CurveStyleColorBars || style == CurveStyleLineColorBars);
 }
+bool ledBars(SettingsStore& store) { return barsMode(store) && store.getBool(kKeyLedSegments, kDefaultLedSegments); }
+bool hasShadow(SettingsStore& store) { return !colorBarStyle(store) && !ledBars(store); }
 // Color bars without a line: no peak line and no legend either.
 bool colorBarsOnly(SettingsStore& store) {
     return curveMode(store) && getNumber(store, kKeyCurveStyle, kDefaultCurveStyle) == CurveStyleColorBars;
 }
 bool hasLine(SettingsStore& store) { return !colorBarsOnly(store); }
 bool peaksOn(SettingsStore& store) { return store.getBool(kKeyPeakHold, kDefaultPeakHold) && hasLine(store); }
+// Peaks held until clicked neither hold for a time nor fall.
+bool peaksFall(SettingsStore& store) { return peaksOn(store) && !store.getBool(kKeyPeakHoldForever, kDefaultPeakHoldForever); }
 std::string peaksOffNote(SettingsStore& store) { return colorBarsOnly(store) ? "Not drawn with color bars" : "Show peaks is off"; }
+std::string peaksStayNote(SettingsStore& store) { return peaksOn(store) ? "Held until clicked" : peaksOffNote(store); }
 
 SettingRow heading(const char* label) {
     SettingRow r;
@@ -122,7 +128,10 @@ void writeDefaults(SettingsStore& store) {
     store.setInt(kKeyTopDb, kDefaultTopDb);
     store.setInt(kKeyRangeDb, kDefaultRangeDb);
     store.setBool(kKeyPeakHold, kDefaultPeakHold);
+    store.setBool(kKeyPeakHoldForever, kDefaultPeakHoldForever);
     store.setBool(kKeyShadowFill, kDefaultShadowFill);
+    store.setBool(kKeyLedSegments, kDefaultLedSegments);
+    store.setInt(kKeyLedGlowMs, kDefaultLedGlowMs);
     store.setBool(kKeyShowDbGuides, kDefaultShowDbGuides);
     store.setBool(kKeyShowFreqAxis, kDefaultShowFreqAxis);
     store.setBool(kKeyShowLegend, kDefaultShowLegend);
@@ -136,6 +145,7 @@ void writeDefaults(SettingsStore& store) {
     store.setInt(kKeySmoothingMode, kDefaultSmoothingMode);
     store.setInt(kKeySmoothing, kDefaultSmoothing);
     store.setInt(kKeyRmsMs, kDefaultRmsMs);
+    store.setInt(kKeyReleaseDbPerSec, kDefaultReleaseDbPerSec);
     store.setInt(kKeyShadowFallSpeed, kDefaultShadowFallSpeed);
     store.setInt(kKeyPeakFallDbPerSec, kDefaultPeakFallDbPerSec);
     store.setInt(kKeyPeakHoldMs, kDefaultPeakHoldMs);
@@ -166,6 +176,12 @@ const std::vector<Preset>& presets() {
         {"Fine detail", {{kKeyCurveStyle, CurveStyleLine}, {kKeyCurveOctaveFraction, 0}, {kKeyFftSize, 16384},
                          {kKeyWindow, WindowBlackmanHarris}, {kKeyFreqScale, FreqScaleLog}, {kKeyRangeDb, 120}}},
         {"Mid + side", {{kKeyStereoMode, StereoMidSide}, {kKeyCurveStyle, CurveStyleLine}, {kKeyCurveOctaveFraction, 12}}},
+        // Like a hardware 1/3-octave analyzer: levels up at once and down at
+        // 20 dB/s, peaks held 2 s and then falling at 15 dB/s.
+        {"Hardware RTA", {{kKeyAnalysis, AnalysisFilterBank}, {kKeyFilterBankFraction, 3}, {kKeyDrawMode, DrawModeBars}, {kKeyLedSegments, 1},
+                          {kKeyLedGlowMs, 500}, {kKeySmoothingMode, SmoothingPeak}, {kKeyReleaseDbPerSec, 20}, {kKeyPeakHold, 1},
+                          {kKeyPeakHoldMs, 2000}, {kKeyPeakFallDbPerSec, 15}, {kKeyStereoMode, StereoLouder}, {kKeyTopDb, 0},
+                          {kKeyRangeDb, 50}, {kKeySlopeTenths, 0}}},
     };
     return all;
 }
@@ -206,6 +222,11 @@ std::vector<SettingRow> settingsRows() {
     add(shownIf(barsMode, choice(kKeyBarStyle, kDefaultBarStyle, "Bar style",
         {{BarStyleSolid, "Solid"}, {BarStyleGradient, "Gradient"}, {BarStyleSpectrum, "Spectrum"}})));
     add(shownIf(barsMode, slider(kKeyGapPercent, kDefaultGapPercent, "Bar gap", 0, 80, "%")));
+    add(shownIf(barsMode, toggle(kKeyLedSegments, kDefaultLedSegments, "LED segments",
+        "Bars split into segments like a hardware analyzer; unlit segments glow faintly")));
+    add(shownIf(ledBars, readBy(getLedGlowMs, choice(kKeyLedGlowMs, kDefaultLedGlowMs, "Afterglow",
+        {{0, "Off"}, {250, "0.25 s"}, {500, "0.5 s"}, {1000, "1 s"}},
+        "A segment the level has left glows dimly and fades out over this time, like a phosphor. Shorter follows the music more closely"))));
     add(choice(kKeyOrientation, kDefaultOrientation, "Orientation", {{OrientationHorizontal, "Horizontal"}, {OrientationVertical, "Vertical"}}));
     add(readBy(getTopDb, slider(kKeyTopDb, kDefaultTopDb, "Top", kMinTopDb, kMaxTopDb, " dB",
         "Level at the top of the display; lower it to fill the height with quiet music")));
@@ -213,8 +234,8 @@ std::vector<SettingRow> settingsRows() {
         "dB from the top of the display to the bottom")));
     add(enabledIf(hasLine, toggle(kKeyPeakHold, kDefaultPeakHold, "Show peaks",
         "Peak caps in Bars mode, a peak line in Curve mode; not drawn with color bars alone")));
-    add(enabledIf([](SettingsStore& s) { return !colorBarStyle(s); }, toggle(kKeyShadowFill, kDefaultShadowFill, "Shadow fill",
-        "Dim, slow-falling fill behind the levels; not drawn with color bars")));
+    add(enabledIf(hasShadow, toggle(kKeyShadowFill, kDefaultShadowFill, "Shadow fill",
+        "Dim, slow-falling fill behind the levels; not drawn with color bars, and LED bars have Afterglow instead")));
     add(toggle(kKeyShowDbGuides, kDefaultShowDbGuides, "Show dB scale"));
     add(toggle(kKeyShowFreqAxis, kDefaultShowFreqAxis, "Show frequency axis",
         "Frequency gridlines and labels (in Bars mode, each bar's centre frequency)"));
@@ -239,8 +260,10 @@ std::vector<SettingRow> settingsRows() {
     add(shownIf(fft, readBy(getWindowType, choice(kKeyWindow, kDefaultWindow, "Window",
         {{WindowHann, "Hann"}, {WindowBlackmanHarris, "Blackman-Harris"}},
         "Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks"))));
-    add(choice(kKeyStereoMode, kDefaultStereoMode, "Stereo", {{StereoMono, "Mono"}, {StereoMidSide, "Mid + side"}},
-        "Mid + side adds the stereo difference (L-R) as a second line"));
+    add(readBy(getStereoMode, choice(kKeyStereoMode, kDefaultStereoMode, "Channels",
+        {{StereoMono, "Mono"}, {StereoMidSide, "Mid + side"}, {StereoLeft, "Left"}, {StereoRight, "Right"}, {StereoLouder, "Louder of L / R"}},
+        "Mid + side adds the stereo difference (L-R) as a second line. Louder of L / R shows, at each frequency, the louder channel: "
+        "a sound panned hard to one side reads its full level, where Mono shows it 6 dB lower")));
     // Filter-bank bars are bands, always on a logarithmic axis.
     add(shownIf([](SettingsStore& s) { return !getDisplaySettings(s).fixedScale; }, choice(kKeyFreqScale, kDefaultFreqScale, "Frequency scale",
         {{FreqScaleLog, "Logarithmic"}, {FreqScaleLinear, "Linear"}, {FreqScaleSoftLog, "Logarithmic (compact bass)"}})));
@@ -256,21 +279,27 @@ std::vector<SettingRow> settingsRows() {
         "Tilts the spectrum around 1 kHz so high frequencies read higher")).format = [](double tenths) { return num::fixed(tenths / 10.0, 1) + " dB/oct"; };
 
     add(heading("Motion"));
-    add(choice(kKeySmoothingMode, kDefaultSmoothingMode, "Smoothing mode", {{SmoothingAttackDecay, "Attack / decay"}, {SmoothingRms, "RMS average"}},
-        "RMS average averages signal power over time, so levels rise and fall evenly like a real-time analyzer"));
-    add(shownIf([](SettingsStore& s) { return !rms(s); }, slider(kKeySmoothing, kDefaultSmoothing, "Smoothing", 0, 100, "")));
+    add(readBy(getSmoothingMode, choice(kKeySmoothingMode, kDefaultSmoothingMode, "Smoothing mode",
+        {{SmoothingAttackDecay, "Attack / decay"}, {SmoothingRms, "RMS average"}, {SmoothingPeak, "Peak"}},
+        "RMS average averages signal power over time, so levels rise and fall evenly like a real-time analyzer. "
+        "Peak rises at once and falls at a steady rate, like a hardware analyzer")));
+    add(shownIf(peakSmoothing, readBy(getReleaseDbPerSec, slider(kKeyReleaseDbPerSec, kDefaultReleaseDbPerSec, "Release",
+        kMinReleaseDbPerSec, kMaxReleaseDbPerSec, " dB/s", "How fast the levels fall; 20 dB/s is a common hardware setting"))));
+    add(shownIf([](SettingsStore& s) { return getSmoothingMode(s) == SmoothingAttackDecay; }, slider(kKeySmoothing, kDefaultSmoothing, "Smoothing", 0, 100, "")));
     add(shownIf(rms, readBy(getRmsMs, slider(kKeyRmsMs, kDefaultRmsMs, "Averaging time", 0, kMaxRmsMs, " ms")))).step = 5;
-    add(enabledIf([](SettingsStore& s) { return !colorBarStyle(s) && s.getBool(kKeyShadowFill, kDefaultShadowFill); },
+    add(enabledIf([](SettingsStore& s) { return hasShadow(s) && s.getBool(kKeyShadowFill, kDefaultShadowFill); },
         slider(kKeyShadowFallSpeed, kDefaultShadowFallSpeed, "Shadow fall", 0, 100, "", "How fast the shadow falls (higher = faster)")))
-        .note = [](SettingsStore& s) { return std::string(colorBarStyle(s) ? "Not drawn with color bars" : "Shadow fill is off"); };
-    add(enabledIf(peaksOn, readBy(getPeakFallDbPerSec, slider(kKeyPeakFallDbPerSec, kDefaultPeakFallDbPerSec, "Peak fall",
-        kMinPeakFallDbPerSec, kMaxPeakFallDbPerSec, " dB/s", "How fast peaks fall after their hold")))).note = peaksOffNote;
+        .note = [](SettingsStore& s) { return std::string(colorBarStyle(s) ? "Not drawn with color bars" : ledBars(s) ? "LED bars use Afterglow" : "Shadow fill is off"); };
+    add(enabledIf(peaksFall, readBy(getPeakFallDbPerSec, slider(kKeyPeakFallDbPerSec, kDefaultPeakFallDbPerSec, "Peak fall",
+        kMinPeakFallDbPerSec, kMaxPeakFallDbPerSec, " dB/s", "How fast peaks fall after their hold")))).note = peaksStayNote;
     {
-        SettingRow& hold = add(enabledIf(peaksOn, slider(kKeyPeakHoldMs, kDefaultPeakHoldMs, "Peak hold", 0, kMaxPeakHoldMs, " ms",
+        SettingRow& hold = add(enabledIf(peaksFall, slider(kKeyPeakHoldMs, kDefaultPeakHoldMs, "Peak hold", 0, kMaxPeakHoldMs, " ms",
             "How long a peak stays before it falls")));
         hold.step = 10;
-        hold.note = peaksOffNote;
+        hold.note = peaksStayNote;
     }
+    add(enabledIf(peaksOn, toggle(kKeyPeakHoldForever, kDefaultPeakHoldForever, "Hold peaks until clicked",
+        "The peaks stay at the highest level so far, e.g. over a whole song, until you click the panel or choose Reset Peaks")));
 
     add(heading("Appearance"));
     {

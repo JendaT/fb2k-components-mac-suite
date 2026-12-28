@@ -136,3 +136,46 @@ TEST(numbersAreIntsAsInThePanel) {
     CHECK_EQ(storedSetting(rowOf(rows, kKeyMinHz), *store), -2146426832.0);
     CHECK_EQ(getViewSettings(*store).gapPercent, -2146426832);
 }
+
+TEST(heldPeaksNeitherHoldNorFall) {
+    const auto rows = settingsRows();
+    const auto note = [&](const char* key, const record::Values& given) {
+        const SettingRow& row = rowOf(rows, key);
+        const auto store = record::stored(given);
+        return row.enabled(*store) ? "" : storedSettingText(row, *store);
+    };
+    for (const char* key : {kKeyPeakFallDbPerSec, kKeyPeakHoldMs}) {
+        CHECK_EQ(note(key, {}), "");
+        CHECK_EQ(note(key, {{kKeyPeakHoldForever, 1}}), "Held until clicked");
+        CHECK_EQ(note(key, {{kKeyPeakHoldForever, 1}, {kKeyPeakHold, 0}}), "Show peaks is off");
+    }
+    CHECK(!rowOf(rows, kKeyPeakHoldForever).enabled(*record::stored({{kKeyPeakHold, 0}})));
+}
+
+TEST(ledBarsHaveAnAfterglowForAShadow) {
+    const auto rows = settingsRows();
+    const auto leds = record::stored({{kKeyDrawMode, DrawModeBars}, {kKeyLedSegments, 1}, {kKeyLedGlowMs, 300}});
+    CHECK(rowOf(rows, kKeyLedGlowMs).visible(*leds));
+    CHECK_EQ(settingValue(rowOf(rows, kKeyLedGlowMs), *leds), 500.0);
+    CHECK(!rowOf(rows, kKeyShadowFill).enabled(*leds));
+    CHECK_EQ(storedSettingText(rowOf(rows, kKeyShadowFallSpeed), *leds), "LED bars use Afterglow");
+    leds->setInt(kKeyDrawMode, DrawModeCurve);                     // the option stays, for Bars
+    CHECK(!rowOf(rows, kKeyLedSegments).visible(*leds));
+    CHECK(!rowOf(rows, kKeyLedGlowMs).visible(*leds));
+    leds->setInt(kKeyCurveStyle, CurveStyleLine);
+    CHECK(rowOf(rows, kKeyShadowFill).enabled(*leds));
+}
+
+// Each starts from the defaults, so nothing of the one before stays.
+TEST(aPresetLeavesNothingOfAnother) {
+    const SettingRow row = presetRow();
+    for (const auto& before : row.choices) {
+        for (const auto& after : row.choices) {
+            const auto once = makeMemorySettings(), twice = makeMemorySettings();
+            changeSetting(row, *twice, static_cast<double>(before.first));
+            changeSetting(row, *twice, static_cast<double>(after.first));
+            changeSetting(row, *once, static_cast<double>(after.first));
+            CHECK_EQ(record::text(contents(*twice)), record::text(contents(*once)));
+        }
+    }
+}
