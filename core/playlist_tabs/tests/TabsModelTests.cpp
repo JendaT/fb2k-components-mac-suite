@@ -31,6 +31,8 @@ struct FakePlaylists final : Playlists {
         return std::monostate{};
     }
     void showProperties(const std::string& id) override { done.push_back("properties " + id); }
+    void load() override { done.push_back("load"); }
+    void save(const std::string& id) override { done.push_back("save " + id); }
     std::vector<DeletedPlaylist> deleted() override { return bin; }
     void restore(std::uint32_t id) override { done.push_back("restore " + std::to_string(id)); }
 };
@@ -203,4 +205,12 @@ TEST(onlyAnAutoplaylistHasProperties) {
     CHECK(item(p.model->menu("b"), "Autoplaylist Properties…"));
     p.model->choose(MenuProperties, "b");
     CHECK(p.done() == Done{"properties b"});
+}
+
+TEST(loadIsForAllAndSaveForOnePlaylist) {
+    Panel p;
+    CHECK(item(p.model->menu(""), "Load Playlist…") && !item(p.model->menu(""), "Save Playlist…"));
+    p.model->choose(MenuLoad, "");
+    p.model->choose(MenuSave, "b");
+    CHECK(p.done() == (Done{"load", "save b"}));
 }

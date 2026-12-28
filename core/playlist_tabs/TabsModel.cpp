@@ -29,7 +29,8 @@ void TabsModel::click(const std::string& id, int clicks) {
 }
 
 std::vector<MenuItem> TabsModel::menu(const std::string& id) {
-    std::vector<MenuItem> items{{.id = MenuNew, .title = "New Playlist"}, {.id = MenuNewAutoplaylist, .title = "New Autoplaylist…"}};
+    std::vector<MenuItem> items{{.id = MenuNew, .title = "New Playlist"}, {.id = MenuNewAutoplaylist, .title = "New Autoplaylist…"},
+                                {.id = MenuLoad, .title = "Load Playlist…"}};
     offered_ = playlists_->deleted();
     MenuItem restore{.kind = MenuItem::Kind::Submenu, .title = "Restore Playlist", .enabled = !offered_.empty()};
     for (std::size_t i = 0; i < offered_.size(); i++) restore.children.push_back({.id = MenuRestore + static_cast<int>(i), .title = offered_[i].name});
@@ -38,6 +39,7 @@ std::vector<MenuItem> TabsModel::menu(const std::string& id) {
         items.push_back({.kind = MenuItem::Kind::Separator});
         items.push_back({.id = MenuRename, .title = "Rename…", .enabled = tab->canRename});
         items.push_back({.id = MenuDuplicate, .title = "Duplicate"});
+        items.push_back({.id = MenuSave, .title = "Save Playlist…"});
         if (tab->hasProperties) items.push_back({.id = MenuProperties, .title = "Autoplaylist Properties…"});
         items.push_back({.id = MenuDelete, .title = "Delete", .enabled = tab->canDelete});
     }
@@ -54,6 +56,8 @@ void TabsModel::choose(int command, const std::string& id) {
         case MenuNew: playlists_->createAndActivate(); break;
         case MenuNewAutoplaylist: newAutoplaylist({.name = "New Autoplaylist"}); break;
         case MenuProperties: playlists_->showProperties(id); break;
+        case MenuLoad: playlists_->load(); break;
+        case MenuSave: playlists_->save(id); break;
         case MenuRename: rename(id); break;
         case MenuDuplicate:
             if (const Tab* tab = find(id)) playlists_->duplicate(id, tab->name + " copy");

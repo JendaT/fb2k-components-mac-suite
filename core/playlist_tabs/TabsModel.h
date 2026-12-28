@@ -37,6 +37,8 @@ struct Playlists {
     virtual void remove(const std::string& id) = 0;                // switches to another one if it was active
     virtual Status createAutoplaylist(const AutoplaylistSpec& spec) = 0;   // and activates it. An error leaves no playlist behind
     virtual void showProperties(const std::string& id) = 0;
+    virtual void load() = 0;                                       // foobar2000's own dialogs
+    virtual void save(const std::string& id) = 0;
     virtual std::vector<DeletedPlaylist> deleted() = 0;
     virtual void restore(std::uint32_t id) = 0;
 };
@@ -48,7 +50,7 @@ struct TabsDisplay {
     virtual void askAutoplaylist(const AutoplaylistSpec& start, std::function<void(AutoplaylistSpec)> made) = 0;   // the same
 };
 
-enum MenuCommand { MenuNew = 1, MenuRename, MenuDelete, MenuDuplicate, MenuNewAutoplaylist, MenuProperties, MenuRestore = 1000 };   // MenuRestore: and up, one per deleted playlist
+enum MenuCommand { MenuNew = 1, MenuRename, MenuDelete, MenuDuplicate, MenuNewAutoplaylist, MenuProperties, MenuLoad, MenuSave, MenuRestore = 1000 };   // MenuRestore: and up, one per deleted playlist
 
 // One panel. Main thread.
 class TabsModel {

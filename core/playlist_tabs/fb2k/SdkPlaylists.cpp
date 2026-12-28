@@ -84,6 +84,16 @@ public:
         if (const auto properties = client(*index); properties.is_valid()) properties->show_ui(*index);
     }
 
+    void load() override { standard_commands::main_load_playlist(); }
+
+    // foobar2000's command saves the active playlist, so this one becomes it.
+    void save(const std::string& id) override {
+        const auto index = find(id);
+        if (!index) return;
+        playlist_manager::get()->set_active_playlist(*index);
+        standard_commands::main_save_playlist();
+    }
+
     std::vector<DeletedPlaylist> deleted() override {
         const auto playlists = playlist_manager_v3::get();
         std::vector<DeletedPlaylist> out;
