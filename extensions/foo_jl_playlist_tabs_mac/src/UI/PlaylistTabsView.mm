@@ -4,6 +4,7 @@
 //
 
 #import "PlaylistTabsView.h"
+#import "TabDropReader.h"
 #include "Bridge.h"
 #include "playlist_tabs/TabsLayout.h"
 
@@ -30,6 +31,13 @@ using namespace jl::playlist_tabs;
     std::string _pressed;
     NSPoint _pressedAt;
     BOOL _pressing, _dragging;
+    BOOL _underDrop;
+}
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) [self registerForDraggedTypes:PlaylistTabsDropTypes()];
+    return self;
 }
 
 - (void)setTab:(const Tab &)tab in:(const TabList &)list {
@@ -56,6 +64,12 @@ using namespace jl::playlist_tabs;
 - (void)drawRect:(NSRect)dirtyRect {
     [(_active ? NSColor.controlAccentColor : NSColor.quaternaryLabelColor) setFill];
     [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:5 yRadius:5] fill];
+    if (_underDrop) {
+        NSBezierPath *ring = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 1, 1) xRadius:4 yRadius:4];
+        ring.lineWidth = 2;
+        [(_active ? NSColor.alternateSelectedControlTextColor : NSColor.controlAccentColor) setStroke];
+        [ring stroke];
+    }
     NSDictionary *attributes = self.textAttributes;
     const CGFloat height = ceil([_text sizeWithAttributes:attributes].height);
     [_text drawInRect:NSMakeRect(kTabPadding, floor((NSHeight(self.bounds) - height) / 2), NSWidth(self.bounds) - 2 * kTabPadding, height)
@@ -89,6 +103,24 @@ using namespace jl::playlist_tabs;
 - (void)otherMouseUp:(NSEvent *)event {
     const BOOL inside = NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], self.bounds);
     if (event.buttonNumber == 2 && inside && _bar.onMiddleClick) _bar.onMiddleClick(_playlist);
+}
+
+- (void)setUnderDrop:(BOOL)under {
+    _underDrop = under;
+    self.needsDisplay = YES;
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info {
+    const BOOL takes = _bar.canDrop && _bar.canDrop(_playlist);
+    [self setUnderDrop:takes];
+    return takes ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+- (void)draggingExited:(id<NSDraggingInfo>)info { [self setUnderDrop:NO]; }
+- (void)draggingEnded:(id<NSDraggingInfo>)info { [self setUnderDrop:NO]; }
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)info {
+    return _bar.onDrop && _bar.onDrop(_playlist, PlaylistTabsReadDrop(info.draggingPasteboard));
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {

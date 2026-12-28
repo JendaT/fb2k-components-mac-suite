@@ -9,6 +9,30 @@ ObserverList<>& playlistChanges() {
 
 namespace {
 
+std::optional<size_t> indexOf(const std::string& id) {
+    const size_t index = playlist_manager_v5::get()->find_playlist_by_guid(pfc::GUID_from_text(id.c_str()));
+    return index == pfc_infinite ? std::nullopt : std::optional(index);
+}
+
+bool addTo(const std::string& id, metadb_handle_list_cref tracks) {
+    const auto index = indexOf(id);
+    if (!index || tracks.get_count() == 0) return false;
+    const auto playlists = playlist_manager::get();
+    playlists->playlist_undo_backup(*index);
+    return playlists->playlist_add_items(*index, tracks, pfc::bit_array_false());
+}
+
+// The playlist is looked up when the tracks are there: until then playlists can be moved and deleted.
+class AddWhenRead : public process_locations_notify {
+public:
+    explicit AddWhenRead(std::string id) : id_(std::move(id)) {}
+    void on_completion(metadb_handle_list_cref tracks) override { addTo(id_, tracks); }
+    void on_aborted() override {}
+
+private:
+    const std::string id_;
+};
+
 class SdkPlaylists final : public Playlists {
 public:
     std::optional<TabList> list() override {
@@ -21,7 +45,8 @@ public:
             playlists->playlist_get_name(i, name);
             const t_uint32 locked = playlists->playlist_lock_get_filter_mask(i);
             out.tabs.push_back({pfc::print_guid(playlists->playlist_get_guid(i)).c_str(), name.c_str(),
-                                !(locked & playlist_lock::filter_rename), !(locked & playlist_lock::filter_remove_playlist), client(i).is_valid()});
+                                !(locked & playlist_lock::filter_rename), !(locked & playlist_lock::filter_remove_playlist), client(i).is_valid(),
+                                !(locked & playlist_lock::filter_add)});
         }
         if (active < count) out.active = out.tabs[active].id;
         const size_t playing = playback_control::get()->is_playing() ? playlists->get_playing_playlist() : pfc_infinite;
@@ -30,12 +55,12 @@ public:
     }
 
     std::optional<std::size_t> trackCount(const std::string& id) override {
-        const auto index = find(id);
+        const auto index = indexOf(id);
         return index ? std::optional(playlist_manager::get()->playlist_get_item_count(*index)) : std::nullopt;
     }
 
     void activate(const std::string& id) override {
-        if (const auto index = find(id)) playlist_manager::get()->set_active_playlist(*index);
+        if (const auto index = indexOf(id)) playlist_manager::get()->set_active_playlist(*index);
     }
 
     void createAndActivate() override {
@@ -45,11 +70,11 @@ public:
     }
 
     void rename(const std::string& id, const std::string& name) override {
-        if (const auto index = find(id)) playlist_manager::get()->playlist_rename(*index, name.c_str(), name.size());
+        if (const auto index = indexOf(id)) playlist_manager::get()->playlist_rename(*index, name.c_str(), name.size());
     }
 
     void duplicate(const std::string& id, const std::string& name) override {
-        const auto index = find(id);
+        const auto index = indexOf(id);
         if (!index) return;
         const auto playlists = playlist_manager::get();
         metadb_handle_list tracks;
@@ -60,13 +85,43 @@ public:
         playlists->set_active_playlist(copy);
     }
 
+    bool addRows(const std::string& id, const DroppedRows& dropped) override {
+        const auto playlists = playlist_manager::get();
+        const std::uint64_t source = dropped.playlist.value_or(playlists->get_active_playlist());
+        if (source >= playlists->get_playlist_count() || indexOf(id) == static_cast<size_t>(source)) return false;
+        metadb_handle_list all, tracks;
+        playlists->playlist_get_all_items(static_cast<size_t>(source), all);
+        for (const std::uint64_t row : dropped.rows) {
+            if (row < all.get_count()) tracks.add_item(all[static_cast<size_t>(row)]);
+        }
+        return addTo(id, tracks);
+    }
+
+    bool addTracks(const std::string& id, const std::vector<DroppedTrack>& dropped) override {
+        metadb_handle_list tracks;
+        for (const DroppedTrack& track : dropped) {
+            metadb_handle_ptr handle;
+            metadb::get()->handle_create(handle, make_playable_location(track.location.c_str(), track.subsong));
+            if (handle.is_valid()) tracks.add_item(handle);
+        }
+        return addTo(id, tracks);
+    }
+
+    bool addPlaces(const std::string& id, const std::vector<std::string>& places) override {
+        pfc::list_t<const char*> pointers;
+        for (const std::string& place : places) pointers.add_item(place.c_str());
+        playlist_incoming_item_filter_v2::get()->process_locations_async(pointers, playlist_incoming_item_filter_v2::op_flag_delay_ui, nullptr, nullptr,
+                                                                         nullptr, fb2k::service_new<AddWhenRead>(id));
+        return true;
+    }
+
     void reorder(const std::vector<std::size_t>& order) override {
         const auto playlists = playlist_manager::get();
         if (order.size() == playlists->get_playlist_count()) playlists->reorder(order.data(), order.size());
     }
 
     void remove(const std::string& id) override {
-        if (const auto index = find(id)) playlist_manager::get()->remove_playlist_switch(*index);
+        if (const auto index = indexOf(id)) playlist_manager::get()->remove_playlist_switch(*index);
     }
 
     Status createAutoplaylist(const AutoplaylistSpec& spec) override {
@@ -86,7 +141,7 @@ public:
     }
 
     void showProperties(const std::string& id) override {
-        const auto index = find(id);
+        const auto index = indexOf(id);
         if (!index) return;
         if (const auto properties = client(*index); properties.is_valid()) properties->show_ui(*index);
     }
@@ -95,7 +150,7 @@ public:
 
     // foobar2000's command saves the active playlist, so this one becomes it.
     void save(const std::string& id) override {
-        const auto index = find(id);
+        const auto index = indexOf(id);
         if (!index) return;
         playlist_manager::get()->set_active_playlist(*index);
         standard_commands::main_save_playlist();
@@ -125,11 +180,6 @@ private:
             out.release();
         }
         return out;
-    }
-
-    static std::optional<size_t> find(const std::string& id) {
-        const size_t index = playlist_manager_v5::get()->find_playlist_by_guid(pfc::GUID_from_text(id.c_str()));
-        return index == pfc_infinite ? std::nullopt : std::optional(index);
     }
 };
 

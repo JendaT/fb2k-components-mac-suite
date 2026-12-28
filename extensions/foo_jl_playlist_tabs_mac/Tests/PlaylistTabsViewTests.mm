@@ -7,6 +7,7 @@
 //
 
 #import "../src/UI/PlaylistTabsView.h"
+#import "../src/UI/TabDropReader.h"
 #include "Bridge.h"
 
 using namespace jl::playlist_tabs;
@@ -43,9 +44,42 @@ static NSData *drawn(NSView *view, NSAppearanceName name) {
     return image.TIFFRepresentation;
 }
 
+static void testDrops() {
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    NSPasteboardType rowsType = @"com.foobar2000.simplaylist.rows", locationsType = @"com.foobar2000.locations";
+    const auto archive = [](id value) { return [NSKeyedArchiver archivedDataWithRootObject:value requiringSecureCoding:YES error:nil]; };
+
+    [board declareTypes:@[ rowsType, NSPasteboardTypeFileURL ] owner:nil];
+    [board setData:archive(@{@"sourcePlaylist" : @2, @"indices" : @[ @5, @1 ], @"paths" : @[ @"/x.mp3" ]}) forType:rowsType];
+    [board setString:@"file:///tmp/a%20b.mp3" forType:NSPasteboardTypeFileURL];
+    Drop drop = PlaylistTabsReadDrop(board);
+    CHECK(drop.rows.playlist == 2 && drop.rows.rows == (std::vector<std::uint64_t>{5, 1}) && drop.places.empty());
+
+    // Not what SimPlaylist writes: the file counts
+    for (id wrong in @[ @[ @1 ], @{@"indices" : @"text"}, @{@"sourcePlaylist" : @1, @"indices" : @[]} ]) {
+        [board declareTypes:@[ rowsType, NSPasteboardTypeFileURL ] owner:nil];
+        [board setData:archive(wrong) forType:rowsType];
+        [board setString:@"file:///tmp/a%20b.mp3" forType:NSPasteboardTypeFileURL];
+        drop = PlaylistTabsReadDrop(board);
+        CHECK(drop.rows.rows.empty() && drop.places == std::vector<std::string>{"/tmp/a b.mp3"});
+    }
+
+    [board declareTypes:@[ locationsType ] owner:nil];
+    [board setPropertyList:@[ @[ @"file:///a.flac", @3 ], @[ @"short" ], @"text", @[ @7, @7 ] ] forType:locationsType];
+    drop = PlaylistTabsReadDrop(board);
+    CHECK(drop.tracks.size() == 1 && drop.tracks[0].location == "file:///a.flac" && drop.tracks[0].subsong == 3);
+
+    [board declareTypes:@[ NSPasteboardTypeString ] owner:nil];
+    [board setString:@"text" forType:NSPasteboardTypeString];
+    drop = PlaylistTabsReadDrop(board);
+    CHECK(drop.rows.rows.empty() && drop.tracks.empty() && drop.places.empty());
+    [board releaseGlobally];
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        testDrops();
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 500, 26) styleMask:NSWindowStyleMaskTitled
                                                          backing:NSBackingStoreBuffered defer:NO];
         PlaylistTabsView *bar = [[PlaylistTabsView alloc] initWithFrame:NSMakeRect(0, 0, 500, 26)];

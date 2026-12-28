@@ -48,6 +48,18 @@ void TabsModel::move(const std::string& id, std::size_t before) {
     playlists_->reorder(order);
 }
 
+bool TabsModel::canDrop(const std::string& id) const {
+    const Tab* tab = find(id);
+    return tab && tab->canAdd;
+}
+
+bool TabsModel::drop(const std::string& id, const Drop& what) {
+    if (!canDrop(id)) return false;
+    if (!what.rows.rows.empty()) return playlists_->addRows(id, what.rows);
+    if (!what.tracks.empty()) return playlists_->addTracks(id, what.tracks);
+    return !what.places.empty() && playlists_->addPlaces(id, what.places);
+}
+
 std::vector<MenuItem> TabsModel::menu(const std::string& id) {
     std::vector<MenuItem> items{{.id = MenuNew, .title = "New Playlist"}, {.id = MenuNewAutoplaylist, .title = "New Autoplaylist…"},
                                 {.id = MenuLoad, .title = "Load Playlist…"}};

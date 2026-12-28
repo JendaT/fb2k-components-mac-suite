@@ -106,6 +106,14 @@ public:
     view.onMove = ^(const std::string &playlist, size_t before) {
         if (PlaylistTabsController *controller = weakSelf) controller->_model->move(playlist, before);
     };
+    view.canDrop = ^BOOL(const std::string &playlist) {
+        PlaylistTabsController *controller = weakSelf;
+        return controller && controller->_model->canDrop(playlist);
+    };
+    view.onDrop = ^BOOL(const std::string &playlist, const Drop &what) {
+        PlaylistTabsController *controller = weakSelf;
+        return controller && controller->_model->drop(playlist, what);
+    };
     view.onNew = ^{
         if (PlaylistTabsController *controller = weakSelf) controller->_model->choose(MenuNew, {});
     };

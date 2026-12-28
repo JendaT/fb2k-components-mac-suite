@@ -24,6 +24,9 @@ struct FakePlaylists final : Playlists {
     void createAndActivate() override { done.push_back("create"); }
     void rename(const std::string& id, const std::string& name) override { done.push_back("rename " + id + " " + name); }
     void duplicate(const std::string& id, const std::string& name) override { done.push_back("duplicate " + id + " " + name); }
+    bool addRows(const std::string& id, const DroppedRows& rows) override { done.push_back("rows " + id + " " + std::to_string(rows.rows.size())); return true; }
+    bool addTracks(const std::string& id, const std::vector<DroppedTrack>& t) override { done.push_back("tracks " + id + " " + t[0].location); return true; }
+    bool addPlaces(const std::string& id, const std::vector<std::string>& places) override { done.push_back("places " + id + " " + places[0]); return true; }
     void reorder(const std::vector<std::size_t>& order) override {
         std::string text = "order";
         for (const std::size_t i : order) text += " " + std::to_string(i);
@@ -253,5 +256,24 @@ TEST(aDragThatPlaylistsHaveOvertakenMovesNothing) {
     Panel p;
     p.playlists->now.tabs.pop_back();
     p.model->move("a", 2);
+    CHECK(p.done().empty());
+}
+
+TEST(aDropGoesToItsPlaylistByWhatItBrings) {
+    Panel p;
+    const Drop all{.rows = {.playlist = 1, .rows = {0, 4}}, .tracks = {{"file:///a.mp3", 0}}, .places = {"/a.mp3"}};
+    CHECK(p.model->drop("b", all));
+    CHECK(p.model->drop("b", {.rows = {.playlist = 1}, .tracks = all.tracks, .places = all.places}));
+    CHECK(p.model->drop("b", {.places = all.places}));
+    CHECK(!p.model->drop("b", {}));
+    CHECK(p.done() == (Done{"rows b 2", "tracks b file:///a.mp3", "places b /a.mp3"}));
+}
+
+TEST(anAutoplaylistTakesNoTracks) {
+    Panel p;
+    p.playlists->now.tabs[1].canAdd = false;
+    p.model->refresh();
+    CHECK(p.model->canDrop("a") && !p.model->canDrop("b") && !p.model->canDrop("none"));
+    CHECK(!p.model->drop("b", {.places = {"/a.mp3"}}));
     CHECK(p.done().empty());
 }

@@ -10,6 +10,7 @@ A row of tabs, one per playlist, like the playlist tabs of foobar2000 for Window
 
 - Click a tab to switch to its playlist, double-click it to rename it, middle-click it to delete it
 - Drag a tab to move its playlist
+- Drop tracks from SimPlaylist, Album List or ReFacets, or files from Finder, on a tab to add them to its playlist
 - "▶" marks the playlist that plays, also when another one is active
 - Right-click for New Playlist, Rename, Duplicate, Delete and Restore Playlist, which brings back a deleted one
 - New Autoplaylist, Autoplaylist Properties, Load Playlist and Save Playlist are in the same menu

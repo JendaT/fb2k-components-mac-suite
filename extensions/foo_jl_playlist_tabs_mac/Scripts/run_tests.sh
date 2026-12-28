@@ -23,6 +23,7 @@ core_later -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     -DJL_OBJC_PREFIX=foo_jl_playlist_tabs_tests -I"$PROJECT_DIR/../../shared/mac" \
     "$PROJECT_DIR/Tests/PlaylistTabsViewTests.mm" \
     "$PROJECT_DIR/src/UI/PlaylistTabsView.mm" \
+    "$PROJECT_DIR/src/UI/TabDropReader.mm" \
     "$PROJECT_DIR/../../shared/mac/MacBridge.mm" \
     -framework Cocoa \
     -o "$TEST_BUILD_DIR/view_tests"

@@ -20,6 +20,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onNew)(void);
 // In front of the tab of this index; the number of tabs: to the end
 @property (nonatomic, copy, nullable) void (^onMove)(const std::string &playlist, size_t before);
+// Tracks or files over a tab, and dropped on it
+@property (nonatomic, copy, nullable) BOOL (^canDrop)(const std::string &playlist);
+@property (nonatomic, copy, nullable) BOOL (^onDrop)(const std::string &playlist, const jl::playlist_tabs::Drop &what);
 // An empty id: beside the tabs
 @property (nonatomic, copy, nullable) NSMenu * (^menuFor)(const std::string &playlist);
 

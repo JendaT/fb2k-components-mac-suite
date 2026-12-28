@@ -11,4 +11,5 @@ JL_COMPONENT_END
     "- Click to switch, double-click to rename\n"                      \
     "- New, rename, delete and restore from the right-click menu\n"    \
     "- Drag tabs to reorder the playlists\n"                           \
+    "- Drop tracks and files on a tab to add them\n"                   \
     "- Scrolls sideways when the tabs don't fit"
