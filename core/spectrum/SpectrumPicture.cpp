@@ -1,6 +1,7 @@
 #include "spectrum/SpectrumPicture.h"
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include "common/Numbers.h"
 
 JL_COMPONENT_BEGIN(spectrum)
@@ -71,6 +72,7 @@ std::string noteName(double hz) {
 void SpectrumPicture::apply(ViewSettings settings) {
     _settings = std::move(settings);
     _barLabels.reset();
+    _hold = {};                                   // its level was one of the old scale
 }
 
 bool SpectrumPicture::setSampleRate(double rate) {
@@ -115,6 +117,7 @@ SpectrumPicture::Colours SpectrumPicture::coloursFor(bool hostIsDark) const {
 }
 
 void SpectrumPicture::draw(Canvas& canvas, const Frame& frame) {
+    const ReadoutHold before = std::exchange(_hold, {});   // back only with a readout
     const Size panel = frame.panel;
     const Colours c = coloursFor(frame.hostIsDark);
     if (!_settings.glass && !_transparent) canvas.fill(Shape::of(Rect{0, 0, panel.w, panel.h}), paint(c.background));
@@ -149,7 +152,10 @@ void SpectrumPicture::draw(Canvas& canvas, const Frame& frame) {
     else drawBars(canvas, plot, frame.scale, c);
 
     if (!frame.mouse) return;
-    if (const auto reading = readingAt(plot, *frame.mouse)) drawReadout(canvas, plot, axis, *reading, frame, room.frequency && curve, c);
+    if (const auto reading = readingAt(plot, *frame.mouse)) {
+        _hold = before;
+        drawReadout(canvas, plot, axis, *reading, frame, room.frequency && curve, c);
+    }
 }
 
 void SpectrumPicture::drawPlaceholder(Canvas& canvas, Size panel) const {
@@ -381,11 +387,16 @@ std::optional<SpectrumPicture::Reading> SpectrumPicture::readingAt(const Plot& p
 }
 
 // A dashed crosshair through the live curve, a dot on it, a box with
-// frequency, note and level, and the frequency on the axis.
+// frequency, note and level, and the frequency on the axis. The crosshair and
+// the dot follow the curve; the box stays by the mouse, and its level holds.
 void SpectrumPicture::drawReadout(Canvas& canvas, const Plot& plot, const FrequencyAxis& axis, const Reading& r, const Frame& frame,
-                                  bool onAxis, const Colours& c) const {
+                                  bool onAxis, const Colours& c) {
     const double hz = axis.hzAt(r.at);
-    const int floorDb = _settings.topDb - _settings.rangeDb;
+    const double level = _hold.show(r.at, r.level, frame.now, 0.5 / plot.length, _settings.rangeDb);
+    // The true level: the slope tilts the drawing around 1 kHz as an aid to the
+    // eye. A bar is tilted by its centre frequency, which is `hz` for a bar.
+    const double tilt = hz > 0.0 ? _settings.slopeDbPerOct * std::log2(hz / 1000.0) : 0.0;
+    const double floorDb = _settings.topDb - _settings.rangeDb - tilt;
 
     Point a = plot.at(r.at, 0.0), b = plot.at(r.at, 1.0), d = plot.at(0.0, r.level), e = plot.at(1.0, r.level);
     if (plot.upright) { a.y = b.y = std::round(a.y) + 0.5; d.x = e.x = std::round(d.x) + 0.5; }
@@ -401,14 +412,15 @@ void SpectrumPicture::drawReadout(Canvas& canvas, const Plot& plot, const Freque
     // "702 Hz   F5 +9¢   -21.6 dB", the note in the theme's colour.
     const Font font{.role = FontRole::Monospaced, .size = 11, .weight = 500};
     const std::string parts[] = {readoutHz(hz) + "   ", noteName(hz) + "   ",
-                                 r.level <= 0.0 ? "< " + std::to_string(floorDb) + " dB" : num::fixed(floorDb + r.level * _settings.rangeDb, 1) + " dB"};
+                                 level <= 0.0 ? "< " + num::fixed(floorDb, 0) + " dB" : num::fixed(floorDb + level * _settings.rangeDb, 1) + " dB"};
     const std::string text = parts[0] + parts[1] + parts[2];
     const TextMetrics m = _measurer->measure(text, font);
-    constexpr double kPadX = 10.0, kPadY = 6.0, kAway = 12.0;
+    constexpr double kPadX = 10.0, kPadY = 6.0, kAway = 14.0;
     const Rect area = plot.rect();
-    Rect box{p.x + kAway, p.y + kAway, std::ceil(m.width) + 2 * kPadX, std::ceil(m.height) + 2 * kPadY};
-    if (box.right() > area.right()) box.x = p.x - kAway - box.w;
-    if (box.bottom() > area.bottom()) box.y = p.y - kAway - box.h;
+    const Point by = *frame.mouse;
+    Rect box{by.x + kAway, by.y + kAway, _hold.widen(std::ceil(m.width) + 2 * kPadX), std::ceil(m.height) + 2 * kPadY};
+    if (box.right() > area.right()) box.x = by.x - kAway - box.w;
+    if (box.bottom() > area.bottom()) box.y = by.y - kAway - box.h;
     box.x = std::clamp(box.x, area.x, std::max(area.x, area.right() - box.w));
     box.y = std::clamp(box.y, area.y, std::max(area.y, area.bottom() - box.h));
     canvas.fill(Shape::rounded(box, 6), paint(withAlpha(c.background, 0.92)));

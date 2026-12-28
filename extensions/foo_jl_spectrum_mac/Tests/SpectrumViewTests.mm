@@ -10,7 +10,7 @@
 //  JL_TIME=1 times the drawing.
 //
 // TEST_DEPS: src/UI/SpectrumView.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm ../../shared/mac/MacText.mm
-// TEST_LIBS: -framework Cocoa
+// TEST_LIBS: -framework Cocoa -framework QuartzCore
 
 #include <algorithm>
 #include <cstdlib>

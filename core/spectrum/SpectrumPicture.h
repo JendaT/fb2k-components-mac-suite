@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include "common/Drawing.h"
+#include "spectrum/ReadoutHold.h"
 #include "spectrum/SpectrumLayout.h"
 #include "spectrum/SpectrumSettings.h"
 
@@ -50,8 +51,12 @@ public:
         double scale = 1;                         // device pixels per point
         bool hostIsDark = false;
         std::optional<Point> mouse = {};          // while it is over the panel
+        double now = 0;                           // in seconds, for the readout's hold
     };
     void draw(Canvas& canvas, const Frame& frame);
+    // The readout's level is still above the live one: draw again, new levels
+    // or not, while the mouse is over the panel.
+    bool isReadoutSettling() const { return _hold.settling(); }
 
 private:
     struct Colours {
@@ -71,13 +76,14 @@ private:
     struct Reading { double at = 0, level = 0; };   // along the axis, and of the live level, both 0..1
     std::optional<Reading> readingAt(const Plot& plot, Point mouse) const;
     void drawReadout(Canvas& canvas, const Plot& plot, const FrequencyAxis& axis, const Reading& r, const Frame& frame,
-                     bool onAxis, const Colours& c) const;
+                     bool onAxis, const Colours& c);
 
     std::shared_ptr<TextMeasurer> _measurer;
     ViewSettings _settings;
     double _sampleRate = 0;                       // 0 until known
     bool _transparent = false, _followsHost = false;
     std::vector<float> _bars, _shadow, _peaks, _side;
+    ReadoutHold _hold;                            // of the readout in the last drawing
     std::optional<BarLabels> _barLabels;          // for as many bars as it has labels
 };
 

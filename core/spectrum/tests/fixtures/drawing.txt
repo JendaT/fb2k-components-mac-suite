@@ -184,11 +184,11 @@ stroke 0.722 0.416 0 1 width 1.75 round path M 6.625 22 C 11.042 22 15.458 86.99
 stroke 0 0 0 0.35 width 1 dash 3 3 path M 102.5 22 L 102.5 180 M 0 54.5 L 318 54.5
 fill 0.969 0.953 0.918 1 ellipse 97.5 49.675 8 8
 stroke 0.722 0.416 0 1 width 1.75 ellipse 97.5 49.675 8 8
-fill 0.969 0.953 0.918 0.92 rounded 0 65.675 208 26 6
-stroke 0 0 0 0.18 width 1 rounded 0 65.675 208 26 6
-text 10 71.675 mono 11 500 0 0 0 1 "376 Hz   "
-text 70.39 71.675 mono 11 500 0.722 0.416 0 1 "F#4 +28¢   "
-text 144.2 71.675 mono 11 500 0 0 0 1 "-72.0 dB"
+fill 0.969 0.953 0.918 0.92 rounded 0 104 208 26 6
+stroke 0 0 0 0.18 width 1 rounded 0 104 208 26 6
+text 10 110 mono 11 500 0 0 0 1 "376 Hz   "
+text 70.39 110 mono 11 500 0.722 0.416 0 1 "F#4 +28¢   "
+text 144.2 110 mono 11 500 0 0 0 1 "-70.5 dB"
 fill 0 0 0 0.9 rounded 87 4 31 16 4
 text 92 5 mono 11 600 0.969 0.953 0.918 1 "376"
 scene curve color bars alone
@@ -378,11 +378,11 @@ text 98.84 296.91 mono 11 400 0.648 0.642 0.63 1 "Peak hold"
 stroke 1 1 1 0.35 width 1 dash 3 3 path M 0 200.5 L 138 200.5 M 0.5 22 L 0.5 320
 fill 0.075 0.059 0.027 1 ellipse -4 196 8 8
 stroke 1 0.69 0 1 width 1.75 ellipse -4 196 8 8
-fill 0.075 0.059 0.027 0.92 rounded 0 212 215 26 6
-stroke 1 1 1 0.18 width 1 rounded 0 212 215 26 6
-text 10 218 mono 11 500 1 1 1 1 "2.00 kHz   "
-text 83.81 218 mono 11 500 1 0.69 0 1 "B6 +25¢   "
-text 150.91 218 mono 11 500 1 1 1 1 "< -90 dB"
+fill 0.075 0.059 0.027 0.92 rounded 0 214 215 26 6
+stroke 1 1 1 0.18 width 1 rounded 0 214 215 26 6
+text 10 220 mono 11 500 1 1 1 1 "2.00 kHz   "
+text 83.81 220 mono 11 500 1 0.69 0 1 "B6 +25¢   "
+text 150.91 220 mono 11 500 1 1 1 1 "< -91 dB"
 fill 1 1 1 0.9 rounded 136 193 44 16 4
 text 141 194 mono 11 600 0.075 0.059 0.027 1 "2.00k"
 scene curve upright, large, legend
@@ -427,11 +427,11 @@ text 98.84 396.91 mono 11 400 0.368 0.362 0.349 1 "Peak hold"
 stroke 0 0 0 0.35 width 1 dash 3 3 path M 0 410.5 L 358 410.5 M 0.5 22 L 0.5 420
 fill 0.969 0.953 0.918 1 ellipse -4 406 8 8
 stroke 0.722 0.416 0 1 width 1.75 ellipse -4 406 8 8
-fill 0.969 0.953 0.918 0.92 rounded 12 372 229 26 6
-stroke 0 0 0 0.18 width 1 rounded 12 372 229 26 6
-text 22 378 mono 11 500 0 0 0 1 "19.5 kHz   "
-text 95.81 378 mono 11 500 0.722 0.416 0 1 "D#10 -36¢   "
-text 176.33 378 mono 11 500 0 0 0 1 "< -90 dB"
+fill 0.969 0.953 0.918 0.92 rounded 107 370 229 26 6
+stroke 0 0 0 0.18 width 1 rounded 107 370 229 26 6
+text 117 376 mono 11 500 0 0 0 1 "19.5 kHz   "
+text 190.81 376 mono 11 500 0.722 0.416 0 1 "D#10 -36¢   "
+text 271.33 376 mono 11 500 0 0 0 1 "< -94 dB"
 fill 0 0 0 0.9 rounded 349 403 51 16 4
 text 354 404 mono 11 600 0.969 0.953 0.918 1 "19.50k"
 scene curve without peaks, shadow, scales
@@ -445,11 +445,11 @@ text 32 156.91 mono 11 400 0.648 0.642 0.63 1 "Live"
 stroke 1 1 1 0.35 width 1 dash 3 3 path M 355.5 0 L 355.5 180 M 0 0.5 L 360 0.5
 fill 0.075 0.059 0.027 1 ellipse 351 -4 8 8
 stroke 1 0.69 0 1 width 1.75 ellipse 351 -4 8 8
-fill 0.075 0.059 0.027 0.92 rounded 121 12 222 26 6
-stroke 1 1 1 0.18 width 1 rounded 121 12 222 26 6
-text 131 18 mono 11 500 1 1 1 1 "18.5 kHz   "
-text 204.81 18 mono 11 500 1 0.69 0 1 "D10 -29¢   "
-text 278.62 18 mono 11 500 1 1 1 1 "< -90 dB"
+fill 0.075 0.059 0.027 0.92 rounded 119 135 222 26 6
+stroke 1 1 1 0.18 width 1 rounded 119 135 222 26 6
+text 129 141 mono 11 500 1 1 1 1 "18.5 kHz   "
+text 202.81 141 mono 11 500 1 0.69 0 1 "D10 -29¢   "
+text 276.62 141 mono 11 500 1 1 1 1 "< -94 dB"
 scene curve legend without peaks
 fill 0.075 0.059 0.027 1 rect 0 0 360 180
 stroke 0.91 0.831 0.682 0.27 width 1 path M 0.5 22 L 0.5 180
@@ -835,11 +835,11 @@ stroke 1 0.69 0 1 width 1.75 round path M 19.875 22 C 33.125 22 46.375 162.993 5
 stroke 1 1 1 0.35 width 1 dash 3 3 path M 317.5 22 L 317.5 180 M 0 22.5 L 318 22.5
 fill 0.075 0.059 0.027 1 ellipse 313 18 8 8
 stroke 1 0.69 0 1 width 1.75 ellipse 313 18 8 8
-fill 0.075 0.059 0.027 0.92 rounded 90 34 215 26 6
-stroke 1 1 1 0.18 width 1 rounded 90 34 215 26 6
-text 100 40 mono 11 500 1 1 1 1 "10.9 kHz   "
-text 173.81 40 mono 11 500 1 0.69 0 1 "E9 +49¢   "
-text 240.91 40 mono 11 500 1 1 1 1 "< -90 dB"
+fill 0.075 0.059 0.027 0.92 rounded 88 74 215 26 6
+stroke 1 1 1 0.18 width 1 rounded 88 74 215 26 6
+text 98 80 mono 11 500 1 1 1 1 "10.9 kHz   "
+text 171.81 80 mono 11 500 1 0.69 0 1 "E9 +49¢   "
+text 238.91 80 mono 11 500 1 1 1 1 "< -93 dB"
 fill 1 1 1 0.9 rounded 267 4 51 16 4
 text 272 5 mono 11 600 0.075 0.059 0.027 1 "10.85k"
 scene axis before the rate is known
@@ -1123,11 +1123,11 @@ fill 0.361 0.208 0 1 path M 1.5 64.5 L 11.5 64.5 L 11.5 66.5 L 1.5 66.5 Z M 15 1
 stroke 0 0 0 0.35 width 1 dash 3 3 path M 205.5 26 L 205.5 180 M 0 26.5 L 318 26.5
 fill 0.969 0.953 0.918 1 ellipse 201.375 22 8 8
 stroke 0.722 0.416 0 1 width 1.75 ellipse 201.375 22 8 8
-fill 0.969 0.953 0.918 0.92 rounded 0 38 215 26 6
-stroke 0 0 0 0.18 width 1 rounded 0 38 215 26 6
-text 10 44 mono 11 500 0 0 0 1 "2.65 kHz   "
-text 83.81 44 mono 11 500 0.722 0.416 0 1 "E7 +11¢   "
-text 150.91 44 mono 11 500 0 0 0 1 "< -90 dB"
+fill 0.969 0.953 0.918 0.92 rounded 0 74 215 26 6
+stroke 0 0 0 0.18 width 1 rounded 0 74 215 26 6
+text 10 80 mono 11 500 0 0 0 1 "2.65 kHz   "
+text 83.81 80 mono 11 500 0.722 0.416 0 1 "E7 +11¢   "
+text 150.91 80 mono 11 500 0 0 0 1 "< -91 dB"
 scene bars spectrum
 fill 0.075 0.059 0.027 1 rect 0 0 361.5 180.25
 text 0 13 plain 10 400 0.648 0.642 0.63 1 "28.8"
@@ -1348,11 +1348,11 @@ fill 1 0.907 0.7 1 path M 29.5 25 L 31.5 25 L 31.5 26.5 L 29.5 26.5 Z M 59.037 3
 stroke 1 1 1 0.35 width 1 dash 3 3 path M 0 301.5 L 118 301.5 M 0.5 22 L 0.5 320
 fill 0.075 0.059 0.027 1 ellipse -4 297.375 8 8
 stroke 1 0.69 0 1 width 1.75 ellipse -4 297.375 8 8
-fill 0.075 0.059 0.027 0.92 rounded 0 263.375 208 26 6
-stroke 1 1 1 0.18 width 1 rounded 0 263.375 208 26 6
-text 10 269.375 mono 11 500 1 1 1 1 "14.0 kHz   "
-text 83.81 269.375 mono 11 500 1 0.69 0 1 "A9 -6¢   "
-text 144.2 269.375 mono 11 500 1 1 1 1 "< -90 dB"
+fill 0.075 0.059 0.027 0.92 rounded 0 260 208 26 6
+stroke 1 1 1 0.18 width 1 rounded 0 260 208 26 6
+text 10 266 mono 11 500 1 1 1 1 "14.0 kHz   "
+text 83.81 266 mono 11 500 1 0.69 0 1 "A9 -6¢   "
+text 144.2 266 mono 11 500 1 1 1 1 "< -94 dB"
 scene bars upright, spectrum
 fill 0.969 0.953 0.918 1 rect 0 0 120 200
 text 91 23.467 plain 10 400 0.368 0.362 0.349 1 "38.6"
@@ -1776,11 +1776,11 @@ stroke 0.722 0.416 0 1 width 1.75 round path M 19.875 22 C 33.125 22 46.375 162.
 stroke 0 0 0 0.35 width 1 dash 3 3 path M 30.5 22 L 30.5 180 M 0 60.5 L 318 60.5
 fill 0.969 0.953 0.918 1 ellipse 26 55.646 8 8
 stroke 0.722 0.416 0 1 width 1.75 ellipse 26 55.646 8 8
-fill 0.969 0.953 0.918 0.92 rounded 42 71.646 195 26 6
-stroke 0 0 0 0.18 width 1 rounded 42 71.646 195 26 6
-text 52 77.646 mono 11 500 0 0 0 1 "69 Hz   "
-text 105.68 77.646 mono 11 500 0.722 0.416 0 1 "C#2 +2¢   "
-text 172.78 77.646 mono 11 500 0 0 0 1 "-68.6 dB"
+fill 0.969 0.953 0.918 0.92 rounded 44 44 195 26 6
+stroke 0 0 0 0.18 width 1 rounded 44 44 195 26 6
+text 54 50 mono 11 500 0 0 0 1 "69 Hz   "
+text 107.68 50 mono 11 500 0.722 0.416 0 1 "C#2 +2¢   "
+text 174.78 50 mono 11 500 0 0 0 1 "-64.7 dB"
 fill 0 0 0 0.9 rounded 19 4 24 16 4
 text 24 5 mono 11 600 0.969 0.953 0.918 1 "69"
 scene in the shell, light
