@@ -21,7 +21,7 @@ public:
             playlists->playlist_get_name(i, name);
             const t_uint32 locked = playlists->playlist_lock_get_filter_mask(i);
             out.tabs.push_back({pfc::print_guid(playlists->playlist_get_guid(i)).c_str(), name.c_str(),
-                                !(locked & playlist_lock::filter_rename), !(locked & playlist_lock::filter_remove_playlist)});
+                                !(locked & playlist_lock::filter_rename), !(locked & playlist_lock::filter_remove_playlist), client(i).is_valid()});
         }
         if (active < count) out.active = out.tabs[active].id;
         return out;
@@ -62,6 +62,28 @@ public:
         if (const auto index = find(id)) playlist_manager::get()->remove_playlist_switch(*index);
     }
 
+    Status createAutoplaylist(const AutoplaylistSpec& spec) override {
+        const auto playlists = playlist_manager::get();
+        size_t index = pfc_infinite;
+        try {
+            search_filter_manager::get()->create(spec.query.c_str());   // throws if the query is wrong, before there is a playlist
+            index = playlists->create_playlist(spec.name.c_str(), spec.name.size(), pfc_infinite);
+            if (index == pfc_infinite) return Error{ErrorKind::Failed, 0, "foobar2000 couldn't make a playlist."};
+            autoplaylist_manager::get()->add_client_simple(spec.query.c_str(), spec.sort.c_str(), index, 0);
+        } catch (const std::exception& e) {
+            if (index != pfc_infinite) playlists->remove_playlist(index);
+            return Error{ErrorKind::Failed, 0, e.what()};
+        }
+        playlists->set_active_playlist(index);
+        return std::monostate{};
+    }
+
+    void showProperties(const std::string& id) override {
+        const auto index = find(id);
+        if (!index) return;
+        if (const auto properties = client(*index); properties.is_valid()) properties->show_ui(*index);
+    }
+
     std::vector<DeletedPlaylist> deleted() override {
         const auto playlists = playlist_manager_v3::get();
         std::vector<DeletedPlaylist> out;
@@ -76,6 +98,18 @@ public:
     void restore(std::uint32_t id) override { playlist_manager_v3::get()->recycler_restore_by_id(id); }
 
 private:
+    // Of an autoplaylist whose properties can be shown; else none.
+    static autoplaylist_client_v2::ptr client(size_t index) {
+        autoplaylist_client_v2::ptr out;
+        const auto manager = autoplaylist_manager::get();
+        try {
+            if (manager->is_client_present(index) && manager->query_client(index)->service_query_t(out) && !out->show_ui_available()) out.release();
+        } catch (const exception_autoplaylist&) {
+            out.release();
+        }
+        return out;
+    }
+
     static std::optional<size_t> find(const std::string& id) {
         const size_t index = playlist_manager_v5::get()->find_playlist_by_guid(pfc::GUID_from_text(id.c_str()));
         return index == pfc_infinite ? std::nullopt : std::optional(index);

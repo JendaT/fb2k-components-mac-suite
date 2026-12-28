@@ -10,6 +10,7 @@ A row of tabs, one per playlist, like the playlist tabs of foobar2000 for Window
 
 - Click a tab to switch to its playlist, double-click it to rename it
 - Right-click for New Playlist, Rename, Duplicate, Delete and Restore Playlist, which brings back a deleted one
+- New Autoplaylist and Autoplaylist Properties are in the same menu
 - "+" makes a playlist; the row scrolls sideways when the tabs don't fit
 
 ## Layout

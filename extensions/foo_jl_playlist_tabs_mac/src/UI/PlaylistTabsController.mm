@@ -14,6 +14,17 @@ using namespace jl::playlist_tabs;
 
 namespace {
 
+NSTextField *addField(NSStackView *stack, NSString *label, const std::string &value, NSString *placeholder) {
+    NSTextField *field = [NSTextField textFieldWithString:jl::ns(value)];
+    field.placeholderString = placeholder;
+    field.accessibilityLabel = label;
+    [field.widthAnchor constraintEqualToConstant:320].active = YES;
+    [stack addArrangedSubview:[NSTextField labelWithString:label]];
+    [stack addArrangedSubview:field];
+    [stack setCustomSpacing:10 afterView:field];
+    return field;
+}
+
 class PanelDisplay final : public TabsDisplay {
 public:
     __weak PlaylistTabsView *view = nil;
@@ -34,6 +45,34 @@ public:
         alert.window.initialFirstResponder = field;
         [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
             if (response == NSAlertFirstButtonReturn) named(jl::str(field.stringValue));
+        }];
+    }
+
+    void askAutoplaylist(const AutoplaylistSpec &start, std::function<void(AutoplaylistSpec)> made) override {
+        NSWindow *window = view.window;
+        if (!window) return;
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.messageText = @"New Autoplaylist";
+        alert.informativeText = @"It holds the tracks of the library that match the query, and follows the library.";
+        [alert addButtonWithTitle:@"Create"];
+        [alert addButtonWithTitle:@"Cancel"];
+        NSStackView *stack = [[NSStackView alloc] init];
+        stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+        stack.alignment = NSLayoutAttributeLeading;
+        stack.spacing = 4;
+        NSTextField *name = addField(stack, @"Name", start.name, nil);
+        NSTextField *query = addField(stack, @"Query", start.query, @"%rating% IS 5");
+        NSTextField *sort = addField(stack, @"Sort by (optional)", start.sort, @"%album artist% - %date%");
+        [stack setFrameSize:stack.fittingSize];
+        alert.accessoryView = stack;
+        alert.window.initialFirstResponder = query;
+        name.nextKeyView = query;
+        query.nextKeyView = sort;
+        sort.nextKeyView = name;
+        [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
+            if (response == NSAlertFirstButtonReturn) {
+                made({jl::str(name.stringValue), jl::str(query.stringValue), jl::str(sort.stringValue)});
+            }
         }];
     }
 };

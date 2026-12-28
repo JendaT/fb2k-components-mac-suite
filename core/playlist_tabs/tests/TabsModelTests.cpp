@@ -12,6 +12,7 @@ struct FakePlaylists final : Playlists {
     std::size_t tracks = 0;
     bool quitting = false;
     std::vector<DeletedPlaylist> bin;
+    std::string wrongQuery;
     std::vector<std::string> done;
 
     std::optional<TabList> list() override { return quitting ? std::nullopt : std::optional(now); }
@@ -24,6 +25,12 @@ struct FakePlaylists final : Playlists {
     void rename(const std::string& id, const std::string& name) override { done.push_back("rename " + id + " " + name); }
     void duplicate(const std::string& id, const std::string& name) override { done.push_back("duplicate " + id + " " + name); }
     void remove(const std::string& id) override { done.push_back("remove " + id); }
+    Status createAutoplaylist(const AutoplaylistSpec& spec) override {
+        if (spec.query == wrongQuery) return Error{ErrorKind::Failed, 0, "Bad query"};
+        done.push_back("auto " + spec.name + "|" + spec.query + "|" + spec.sort);
+        return std::monostate{};
+    }
+    void showProperties(const std::string& id) override { done.push_back("properties " + id); }
     std::vector<DeletedPlaylist> deleted() override { return bin; }
     void restore(std::uint32_t id) override { done.push_back("restore " + std::to_string(id)); }
 };
@@ -37,8 +44,11 @@ struct FakeDisplay final : TabsDisplay {
     TabList last;
     std::string asked;
     std::function<void(std::string)> named;
+    AutoplaylistSpec start;
+    std::function<void(AutoplaylistSpec)> made;
     void show(const TabList& list) override { shows++; last = list; }
     void askName(const std::string& current, std::function<void(std::string)> f) override { asked = current; named = std::move(f); }
+    void askAutoplaylist(const AutoplaylistSpec& s, std::function<void(AutoplaylistSpec)> f) override { start = s; made = std::move(f); }
 };
 struct Panel {
     std::shared_ptr<FakePlaylists> playlists = std::make_shared<FakePlaylists>();
@@ -169,4 +179,28 @@ TEST(aCopyIsNamedAfterItsPlaylistAlsoALockedOne) {
     p.model->choose(MenuDuplicate, "none");
     CHECK(item(p.model->menu("l"), "Duplicate")->enabled);
     CHECK(p.done() == Done{"duplicate l Locked copy"});
+}
+
+TEST(aWrongQueryIsExplainedAndCanBeEdited) {
+    Panel p;
+    p.playlists->wrongQuery = "rating IS";
+    p.model->choose(MenuNewAutoplaylist, "");
+    p.display.made({" Best ", "rating IS", "%date%"});
+    CHECK(p.done().empty());
+    CHECK_EQ(p.prompts->asked.back().message, "Bad query");
+    p.prompts->answer(0);
+    CHECK_EQ(p.display.start.name, "Best");
+    CHECK_EQ(p.display.start.query, "rating IS");
+    p.display.made({"", "%rating% IS 5", "%date%"});
+    CHECK(p.done() == Done{"auto New Autoplaylist|%rating% IS 5|%date%"});
+}
+
+TEST(onlyAnAutoplaylistHasProperties) {
+    Panel p;
+    p.playlists->now.tabs[1].hasProperties = true;
+    p.model->refresh();
+    CHECK(!item(p.model->menu("a"), "Autoplaylist Properties…"));
+    CHECK(item(p.model->menu("b"), "Autoplaylist Properties…"));
+    p.model->choose(MenuProperties, "b");
+    CHECK(p.done() == Done{"properties b"});
 }
