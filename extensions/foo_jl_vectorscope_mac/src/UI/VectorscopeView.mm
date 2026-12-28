@@ -4,6 +4,7 @@
 //
 
 #import "VectorscopeView.h"
+#import "VectorscopeBarsView.h"
 #include "vectorscope/ScopePicture.h"
 #include "../../../../shared/UIStyles.h"
 #include "../../../../shared/ThemeColor.h"
@@ -41,6 +42,7 @@ static void matchPixels(std::span<uint32_t> px, CGColorSpaceRef from, CGColorSpa
     std::shared_ptr<ScopeEngine> _engine;
     std::unique_ptr<ScopePicture> _picture;
     CALayer *_traceLayer;
+    VectorscopeBarsView *_barsView;    // over the meter's strip
     CGColorSpaceRef _colorSpace;       // theme colours': Display P3
     CGColorSpaceRef _imageColorSpace;  // the window's, or _colorSpace without a window
 }
@@ -64,6 +66,11 @@ static void matchPixels(std::span<uint32_t> px, CGColorSpaceRef from, CGColorSpa
                                  @"position": [NSNull null], @"hidden": [NSNull null] };
         [self.layer addSublayer:_traceLayer];
 
+        _barsView = [[VectorscopeBarsView alloc] initWithFrame:NSZeroRect];
+        __weak VectorscopeView *weakSelf = self;
+        _barsView.drawHandler = ^{ [weakSelf drawBars]; };
+        [self addSubview:_barsView];
+
         [self settingsChanged];
     }
     return self;
@@ -78,11 +85,16 @@ static void matchPixels(std::span<uint32_t> px, CGColorSpaceRef from, CGColorSpa
 
 - (void)settingsChanged {
     [self updateLayout];
+    [self redrawAll];
+}
+
+- (void)redrawAll {
     [self setNeedsDisplay:YES];
+    [_barsView setNeedsDisplay:YES];
 }
 
 - (void)show:(ScopeEngine::Changed)changed {
-    if (changed.meter) [self setNeedsDisplayInRect:jl::cg(_engine->layout().meter)];
+    if (changed.meter) [_barsView setNeedsDisplay:YES];
     if (changed.trace) [self presentTrace];
 }
 
@@ -91,6 +103,12 @@ static void matchPixels(std::span<uint32_t> px, CGColorSpaceRef from, CGColorSpa
 - (void)updateLayout {
     _engine->resize(jl::size(self.bounds.size), self.window ? self.window.backingScaleFactor : 2.0);
     const jl::Rect plot = _engine->layout().plot;
+    // On whole pixels, and drawn into in this view's coordinates.
+    const jl::Rect meter = _engine->layout().meter;
+    const NSRect strip = meter.empty() ? NSZeroRect : [self backingAlignedRect:jl::cg(meter) options:NSAlignAllEdgesOutward];
+    _barsView.hidden = meter.empty();
+    _barsView.frame = strip;
+    _barsView.boundsOrigin = strip.origin;
 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
@@ -104,7 +122,7 @@ static void matchPixels(std::span<uint32_t> px, CGColorSpaceRef from, CGColorSpa
 - (void)setFrameSize:(NSSize)newSize {
     [super setFrameSize:newSize];
     [self updateLayout];
-    [self setNeedsDisplay:YES];
+    [self redrawAll];
 }
 
 // The trace resolution follows the screen's pixel density, its colours the
@@ -173,12 +191,17 @@ static void matchPixels(std::span<uint32_t> px, CGColorSpaceRef from, CGColorSpa
     _picture->draw(canvas, *_engine, fb2k_ui::isDarkMode(), jl::rect(dirtyRect));
 }
 
+- (void)drawBars {
+    jl::MacCanvas canvas([[NSGraphicsContext currentContext] CGContext], jl::MacCanvas::Y::Up);
+    _picture->drawBars(canvas, *_engine, fb2k_ui::isDarkMode());
+}
+
 #pragma mark - Appearance changes
 
 - (void)viewDidChangeEffectiveAppearance {
     [super viewDidChangeEffectiveAppearance];
     _engine->recolour();
-    [self setNeedsDisplay:YES];
+    [self redrawAll];
 }
 
 #pragma mark - Mouse

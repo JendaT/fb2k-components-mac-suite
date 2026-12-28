@@ -38,10 +38,12 @@ public:
     void grid();
     void axisLabels();
     void meter();
+    void bars();
 
 private:
     void bar(int i);
-    void barText(int i);
+    double lineOf(int i) const;                                    // the middle of a bar's name and readout
+    void readoutOf(int i);
     void scale();
     void at(std::string_view s, double x, double y) { canvas_.text(s, {x, y}, kLabelFont, label_); }
     void centred(std::string_view s, double x, double y) {
@@ -123,17 +125,24 @@ void ScopePicture::Drawing::axisLabels() {
 void ScopePicture::Drawing::meter() {
     if (layout_.bars == 0) return;
     for (int i = 0; i < layout_.bars; ++i) {
-        bar(i);
-        if (settings_.showLabels) barText(i);
+        const Rect& t = layout_.track[i];
+        canvas_.fill(Shape::of(t), withAlpha(colours_.grid, kTrackAlpha));
+        if (!settings_.showLabels || !settings_.bandMeters) continue;
+        at(kBandNames[i], layout_.vertical ? layout_.legend[i].x : t.x - kRowLabelWidth, lineOf(i) - measured(kBandNames[i]).height / 2);
     }
     if (settings_.showLabels) scale();
+}
+
+void ScopePicture::Drawing::bars() {
+    for (int i = 0; i < layout_.bars; ++i) {
+        bar(i);
+        if (settings_.showLabels) readoutOf(i);
+    }
 }
 
 void ScopePicture::Drawing::bar(int i) {
     const bool vertical = layout_.vertical;
     const Rect& t = layout_.track[i];
-    canvas_.fill(Shape::of(t), withAlpha(colours_.grid, kTrackAlpha));
-
     // Along the bar -1 is at `lo` and +1 at `hi`; `across` is its other axis.
     const double lo = vertical ? t.y : t.x;
     const double hi = lo + (vertical ? t.h : t.w);
@@ -167,16 +176,17 @@ void ScopePicture::Drawing::bar(int i) {
     slice(mid - 0.5, 1.0, 1.0, withAlpha(colours_.grid, kTickAlpha));
 }
 
-void ScopePicture::Drawing::barText(int i) {
+double ScopePicture::Drawing::lineOf(int i) const { return (layout_.vertical ? layout_.legend[i] : layout_.track[i]).centre().y; }
+
+void ScopePicture::Drawing::readoutOf(int i) {
     const std::string value = readout(engine_.bar(i));
     const Rect& t = layout_.track[i];
     const Rect& line = layout_.legend[i];
-    const double y = layout_.vertical ? line.y + line.h / 2.0 : t.y + t.h / 2.0;
+    const double y = lineOf(i);
     if (layout_.vertical && !settings_.bandMeters) {
         centred(value, line.x + line.w / 2.0, y);
         return;
     }
-    if (settings_.bandMeters) at(kBandNames[i], layout_.vertical ? line.x : t.x - kRowLabelWidth, y - measured(kBandNames[i]).height / 2);
     const TextMetrics& m = measured(value);
     at(value, (layout_.vertical ? line.x + line.w : t.x + t.w + kReadoutWidth) - m.width, y - m.height / 2);
 }
@@ -216,5 +226,7 @@ void ScopePicture::draw(Canvas& canvas, const ScopeEngine& engine, bool hostDark
     }
     if (!layout.meter.empty() && intersects(dirty, layout.meter)) drawing.meter();
 }
+
+void ScopePicture::drawBars(Canvas& canvas, const ScopeEngine& engine, bool hostDark) { Drawing(canvas, *this, engine, hostDark).bars(); }
 
 JL_COMPONENT_END
