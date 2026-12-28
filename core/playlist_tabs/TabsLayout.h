@@ -12,4 +12,9 @@ struct BarLayout {
 };
 BarLayout layoutBar(Size bar, std::span<const double> textWidths);
 
+constexpr double kDragStart = 4;                                    // how far the mouse goes before a press is a drag
+// Where a tab dragged to x would go: in front of the tab of this index, or behind the last.
+std::size_t insertionIndex(std::span<const Rect> tabs, double x);
+double insertionX(std::span<const Rect> tabs, std::size_t index);   // the middle of the gap there
+
 JL_COMPONENT_END

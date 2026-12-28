@@ -18,6 +18,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onClick)(const std::string &playlist, int clicks);
 @property (nonatomic, copy, nullable) void (^onMiddleClick)(const std::string &playlist);
 @property (nonatomic, copy, nullable) void (^onNew)(void);
+// In front of the tab of this index; the number of tabs: to the end
+@property (nonatomic, copy, nullable) void (^onMove)(const std::string &playlist, size_t before);
 // An empty id: beside the tabs
 @property (nonatomic, copy, nullable) NSMenu * (^menuFor)(const std::string &playlist);
 

@@ -37,6 +37,7 @@ struct Playlists {
     virtual void createAndActivate() = 0;
     virtual void rename(const std::string& id, const std::string& name) = 0;
     virtual void duplicate(const std::string& id, const std::string& name) = 0;   // next to it, and activates the copy
+    virtual void reorder(const std::vector<std::size_t>& order) = 0;   // order[new index] = old index
     virtual void remove(const std::string& id) = 0;                // switches to another one if it was active
     virtual Status createAutoplaylist(const AutoplaylistSpec& spec) = 0;   // and activates it. An error leaves no playlist behind
     virtual void showProperties(const std::string& id) = 0;
@@ -67,6 +68,7 @@ public:
     void playlistsChanged();
 
     void click(const std::string& id, int clicks);                 // one switches, two rename
+    void move(const std::string& id, std::size_t before);          // in front of the tab of this index, as shown; the number of tabs: to the end
     void middleClick(const std::string& id) { remove(id); }
     std::vector<MenuItem> menu(const std::string& id);             // empty id: beside the tabs
     void choose(int command, const std::string& id);

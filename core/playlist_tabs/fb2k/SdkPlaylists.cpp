@@ -60,6 +60,11 @@ public:
         playlists->set_active_playlist(copy);
     }
 
+    void reorder(const std::vector<std::size_t>& order) override {
+        const auto playlists = playlist_manager::get();
+        if (order.size() == playlists->get_playlist_count()) playlists->reorder(order.data(), order.size());
+    }
+
     void remove(const std::string& id) override {
         if (const auto index = find(id)) playlist_manager::get()->remove_playlist_switch(*index);
     }

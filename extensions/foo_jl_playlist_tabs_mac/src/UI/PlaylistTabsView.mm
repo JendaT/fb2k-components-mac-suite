@@ -17,10 +17,19 @@ using namespace jl::playlist_tabs;
 - (CGFloat)textWidth;
 @end
 
+@interface PlaylistTabsView ()
+- (void)dragTab:(const std::string &)playlist event:(NSEvent *)event;
+- (void)dropTab:(const std::string &)playlist event:(NSEvent *)event;
+@end
+
 @implementation PlaylistTabButton {
     std::string _playlist;
     NSString *_name, *_text;
     BOOL _active, _playing;
+    // Of the press: the view may stand for another playlist before the button is released.
+    std::string _pressed;
+    NSPoint _pressedAt;
+    BOOL _pressing, _dragging;
 }
 
 - (void)setTab:(const Tab &)tab in:(const TabList &)list {
@@ -54,7 +63,26 @@ using namespace jl::playlist_tabs;
 }
 
 - (void)mouseDown:(NSEvent *)event {
+    _pressed = _playlist;
+    _pressedAt = event.locationInWindow;
+    _pressing = YES;
+    _dragging = NO;
     if (_bar.onClick) _bar.onClick(_playlist, (int)event.clickCount);
+}
+
+// A drag can come without a press, as after a drop from another app: it isn't one of a tab.
+- (void)mouseDragged:(NSEvent *)event {
+    if (!_pressing) return;
+    if (!_dragging && fabs(event.locationInWindow.x - _pressedAt.x) < kDragStart) return;
+    _dragging = YES;
+    [_bar dragTab:_pressed event:event];
+}
+
+- (void)mouseUp:(NSEvent *)event {
+    _pressing = NO;
+    if (!_dragging) return;
+    _dragging = NO;
+    [_bar dropTab:_pressed event:event];
 }
 
 // On release over the tab, so a press can still be taken back.
@@ -94,6 +122,18 @@ using namespace jl::playlist_tabs;
 - (BOOL)isFlipped { return YES; }
 @end
 
+// The line where a dragged tab would go
+@interface PlaylistTabsMarker : NSView
+@end
+
+@implementation PlaylistTabsMarker
+- (void)drawRect:(NSRect)dirtyRect {
+    [NSColor.controlAccentColor setFill];
+    NSRectFill(self.bounds);
+}
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+@end
+
 @interface PlaylistTabsScrollView : NSScrollView
 @end
 
@@ -119,6 +159,8 @@ using namespace jl::playlist_tabs;
 @implementation PlaylistTabsView {
     PlaylistTabsScrollView *_scroll;
     PlaylistTabsRow *_row;
+    PlaylistTabsMarker *_marker;
+    std::vector<jl::Rect> _tabs;
     NSButton *_newButton;
     NSArray<PlaylistTabButton *> *_buttons;
     std::string _active;
@@ -129,6 +171,9 @@ using namespace jl::playlist_tabs;
     if (!self) return nil;
     _buttons = @[];
     _row = [[PlaylistTabsRow alloc] initWithFrame:NSZeroRect];
+    _marker = [[PlaylistTabsMarker alloc] initWithFrame:NSZeroRect];
+    _marker.hidden = YES;
+    [_row addSubview:_marker];
     _scroll = [[PlaylistTabsScrollView alloc] initWithFrame:NSZeroRect];
     _scroll.drawsBackground = NO;
     _scroll.verticalScrollElasticity = NSScrollElasticityNone;
@@ -177,7 +222,7 @@ using namespace jl::playlist_tabs;
     while (buttons.count < list.tabs.size()) {
         PlaylistTabButton *button = [[PlaylistTabButton alloc] initWithFrame:NSZeroRect];
         button.bar = self;
-        [_row addSubview:button];
+        [_row addSubview:button positioned:NSWindowBelow relativeTo:_marker];
         [buttons addObject:button];
     }
     _buttons = buttons;
@@ -191,6 +236,21 @@ using namespace jl::playlist_tabs;
     _active = list.active;
 }
 
+- (size_t)insertionIndexOf:(NSEvent *)event {
+    return insertionIndex(_tabs, [_row convertPoint:event.locationInWindow fromView:nil].x);
+}
+
+- (void)dragTab:(const std::string &)playlist event:(NSEvent *)event {
+    [_row autoscroll:event];
+    _marker.frame = NSMakeRect(insertionX(_tabs, [self insertionIndexOf:event]) - 1, 0, 2, kBarHeight);
+    _marker.hidden = NO;
+}
+
+- (void)dropTab:(const std::string &)playlist event:(NSEvent *)event {
+    _marker.hidden = YES;
+    if (_onMove) _onMove(playlist, [self insertionIndexOf:event]);
+}
+
 - (void)setFrameSize:(NSSize)size {
     [super setFrameSize:size];
     [self layoutBar];
@@ -200,6 +260,7 @@ using namespace jl::playlist_tabs;
     std::vector<double> widths;
     for (PlaylistTabButton *button in _buttons) widths.push_back(button.textWidth);
     const BarLayout layout = jl::playlist_tabs::layoutBar(jl::size(self.bounds.size), widths);
+    _tabs = layout.tabs;
     for (size_t i = 0; i < layout.tabs.size(); i++) _buttons[i].frame = jl::cg(layout.tabs[i]);
     _scroll.frame = jl::cg(layout.visible);
     _row.frame = NSMakeRect(0, 0, layout.rowWidth, layout.visible.h);

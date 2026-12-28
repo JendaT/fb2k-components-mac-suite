@@ -30,6 +30,24 @@ void TabsModel::click(const std::string& id, int clicks) {
     else if (clicks == 2) rename(id);
 }
 
+void TabsModel::move(const std::string& id, std::size_t before) {
+    // The indexes are those of the tabs on screen. If the playlists have changed since, the drag went by an old picture.
+    const auto now = playlists_->list();
+    const auto same = [](const Tab& a, const Tab& b) { return a.id == b.id; };
+    if (!now || !std::equal(now->tabs.begin(), now->tabs.end(), shown_.tabs.begin(), shown_.tabs.end(), same)) return;
+    const Tab* tab = find(id);
+    if (!tab) return;
+    const auto from = static_cast<std::size_t>(tab - shown_.tabs.data());
+    before = std::min(before, shown_.tabs.size());
+    if (before == from || before == from + 1) return;
+    std::vector<std::size_t> order;
+    for (std::size_t i = 0; i <= shown_.tabs.size(); i++) {
+        if (i == before) order.push_back(from);
+        if (i < shown_.tabs.size() && i != from) order.push_back(i);
+    }
+    playlists_->reorder(order);
+}
+
 std::vector<MenuItem> TabsModel::menu(const std::string& id) {
     std::vector<MenuItem> items{{.id = MenuNew, .title = "New Playlist"}, {.id = MenuNewAutoplaylist, .title = "New Autoplaylist…"},
                                 {.id = MenuLoad, .title = "Load Playlist…"}};

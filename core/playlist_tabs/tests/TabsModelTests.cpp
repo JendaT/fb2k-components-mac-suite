@@ -24,6 +24,11 @@ struct FakePlaylists final : Playlists {
     void createAndActivate() override { done.push_back("create"); }
     void rename(const std::string& id, const std::string& name) override { done.push_back("rename " + id + " " + name); }
     void duplicate(const std::string& id, const std::string& name) override { done.push_back("duplicate " + id + " " + name); }
+    void reorder(const std::vector<std::size_t>& order) override {
+        std::string text = "order";
+        for (const std::size_t i : order) text += " " + std::to_string(i);
+        done.push_back(text);
+    }
     void remove(const std::string& id) override { done.push_back("remove " + id); }
     Status createAutoplaylist(const AutoplaylistSpec& spec) override {
         if (spec.query == wrongQuery) return Error{ErrorKind::Failed, 0, "Bad query"};
@@ -231,4 +236,22 @@ TEST(thePlaylistThatPlaysHasASign) {
     CHECK_EQ(tabText(list.tabs[1], list), "▶ Jazz");
     list.playing.clear();
     CHECK_EQ(tabText(list.tabs[1], list), "Jazz");
+}
+
+TEST(aTabIsMovedInFrontOfAnother) {
+    Panel p;
+    p.model->move("a", 2);
+    p.model->move("a", 99);
+    p.model->move("l", 0);
+    p.model->move("b", 1);                                         // where it is
+    p.model->move("b", 2);
+    p.model->move("none", 0);
+    CHECK(p.done() == (Done{"order 1 0 2", "order 1 2 0", "order 2 0 1"}));
+}
+
+TEST(aDragThatPlaylistsHaveOvertakenMovesNothing) {
+    Panel p;
+    p.playlists->now.tabs.pop_back();
+    p.model->move("a", 2);
+    CHECK(p.done().empty());
 }

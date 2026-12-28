@@ -19,4 +19,13 @@ BarLayout layoutBar(Size bar, std::span<const double> textWidths) {
     return out;
 }
 
+std::size_t insertionIndex(std::span<const Rect> tabs, double x) {
+    return static_cast<std::size_t>(std::count_if(tabs.begin(), tabs.end(), [&](const Rect& tab) { return tab.x + tab.w / 2 < x; }));
+}
+
+double insertionX(std::span<const Rect> tabs, std::size_t index) {
+    if (index < tabs.size()) return tabs[index].x - kTabGap / 2;
+    return tabs.empty() ? kTabGap / 2 : tabs.back().x + tabs.back().w + kTabGap / 2;
+}
+
 JL_COMPONENT_END

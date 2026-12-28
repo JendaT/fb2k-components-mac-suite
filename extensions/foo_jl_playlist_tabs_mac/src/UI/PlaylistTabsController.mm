@@ -103,6 +103,9 @@ public:
     view.onMiddleClick = ^(const std::string &playlist) {
         if (PlaylistTabsController *controller = weakSelf) controller->_model->middleClick(playlist);
     };
+    view.onMove = ^(const std::string &playlist, size_t before) {
+        if (PlaylistTabsController *controller = weakSelf) controller->_model->move(playlist, before);
+    };
     view.onNew = ^{
         if (PlaylistTabsController *controller = weakSelf) controller->_model->choose(MenuNew, {});
     };

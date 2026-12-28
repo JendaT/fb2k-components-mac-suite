@@ -18,3 +18,4 @@ First version, 0.1.0.
 - **Load and Save**: foobar2000's own dialogs from the right-click menu; Save switches to the playlist first.
 - **Middle click**: Deletes a playlist, with the same question as in the menu if it has tracks.
 - **Playing mark**: "▶" before the name of the playlist that plays.
+- **Reorder**: Drag a tab to move its playlist; a line shows where it goes, and the row scrolls at its ends.

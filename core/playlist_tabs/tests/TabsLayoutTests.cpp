@@ -29,3 +29,15 @@ TEST(aBarWithoutRoomHasNoNegativeSizes) {
     CHECK_EQ(bar.visible.h, 0.0);
     CHECK_EQ(layoutBar({500, 26}, {}).tabs.size(), 0u);
 }
+
+TEST(aDraggedTabGoesToTheNearestGap) {
+    const std::vector<double> text{60, 60};
+    const auto tabs = layoutBar({500, 26}, text).tabs;
+    CHECK_EQ(insertionIndex(tabs, -50), 0u);
+    CHECK_EQ(insertionIndex(tabs, tabs[0].x + 1), 0u);
+    CHECK_EQ(insertionIndex(tabs, tabs[0].x + tabs[0].w - 1), 1u);
+    CHECK_EQ(insertionIndex(tabs, 9999), 2u);
+    CHECK_EQ(insertionX(tabs, 1), tabs[0].x + tabs[0].w + kTabGap / 2);
+    CHECK_EQ(insertionX(tabs, 2), tabs[1].x + tabs[1].w + kTabGap / 2);
+    CHECK_EQ(insertionX({}, 0), kTabGap / 2);
+}

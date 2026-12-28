@@ -27,6 +27,15 @@ static NSEvent *click(NSWindow *window, NSInteger count) {
     return [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSZeroPoint modifierFlags:0 timestamp:0
                           windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:count pressure:1];
 }
+static NSView *marker(NSView *view) {
+    if ([view isKindOfClass:NSClassFromString(@"PlaylistTabsMarker")]) return view;
+    for (NSView *child in view.subviews) if (NSView *found = marker(child)) return found;
+    return nil;
+}
+static NSEvent *mouse(NSWindow *window, NSEventType type, NSPoint at) {
+    return [NSEvent mouseEventWithType:type location:at modifierFlags:0 timestamp:0 windowNumber:window.windowNumber
+                               context:nil eventNumber:0 clickCount:1 pressure:1];
+}
 static NSData *drawn(NSView *view, NSAppearanceName name) {
     view.window.appearance = [NSAppearance appearanceNamed:name];
     NSBitmapImageRep *image = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
@@ -56,6 +65,26 @@ int main() {
         [bar menuForEvent:click(window, 1)];
         CHECK(menuOf.empty());
         CHECK(![drawn(bar, NSAppearanceNameAqua) isEqualToData:drawn(bar, NSAppearanceNameDarkAqua)]);
+
+        __block std::string moved;
+        bar.onMove = ^(const std::string &playlist, size_t before) { moved = playlist + std::to_string(before); };
+        NSView *first = tabs(bar)[0];
+        const NSPoint start = [first convertPoint:NSMakePoint(5, 5) toView:nil];
+        [first mouseDown:mouse(window, NSEventTypeLeftMouseDown, start)];
+        [first mouseDragged:mouse(window, NSEventTypeLeftMouseDragged, NSMakePoint(start.x + 2, start.y))];
+        [first mouseUp:mouse(window, NSEventTypeLeftMouseUp, NSMakePoint(start.x + 2, start.y))];
+        CHECK(moved.empty());                                      // a click with a trembling hand
+        // AppKit can send the view of the last press a drag it had no press for, as after a drop from another app
+        [first mouseDragged:mouse(window, NSEventTypeLeftMouseDragged, NSMakePoint(400, start.y))];
+        CHECK(marker(bar).hidden);
+        [first mouseUp:mouse(window, NSEventTypeLeftMouseUp, NSMakePoint(400, start.y))];
+        CHECK(moved.empty());
+        [first mouseDown:mouse(window, NSEventTypeLeftMouseDown, start)];
+        [first mouseDragged:mouse(window, NSEventTypeLeftMouseDragged, NSMakePoint(400, start.y))];
+        [bar showList:{{{"b", "Jazz"}, {"a", "Rock"}}, "a"}];      // changed during the drag: still the tab that was pressed
+        [first mouseUp:mouse(window, NSEventTypeLeftMouseUp, NSMakePoint(400, start.y))];
+        CHECK(moved == "a2" && marker(bar).hidden);
+        [bar showList:{{{"a", "Rock"}, {"b", "Jazz"}}, "b"}];
 
         const CGFloat before = NSWidth(tabs(bar)[0].frame);
         TabList named{{{"a", "A longer name"}, {"b", "Jazz"}}, "b"};
