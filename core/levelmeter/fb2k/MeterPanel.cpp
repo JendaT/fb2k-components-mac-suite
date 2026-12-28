@@ -40,7 +40,7 @@ void MeterPanel::tick(double now, bool visible) {
     double sampleRate = 0;
     int channels = 2;
     if (!_source.pull(_lr, sampleRate, channels)) _lr.clear();
-    if (_session.tick(now, _lr, sampleRate, channels, visible)) _window.show(_session.snapshot());
+    if (_session.tick(now, _lr, sampleRate, channels, visible, _source.continues())) _window.show(_session.snapshot());
 }
 
 bool MeterPanel::click(HitArea area) {

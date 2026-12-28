@@ -20,6 +20,8 @@ public:
     // uses the first two channels (front left / front right).
     // Returns false when there is nothing new (stopped, paused, no data yet).
     bool pull(std::vector<float> &lr, double &sampleRate, int &channels);
+    // Whether the last pull() begins where the one before it ended.
+    bool continues() const { return _stream.continues(); }
 
     // The view closed: drop the stream. The next pull() makes a new one.
     void hide() { _stream.hide(); }

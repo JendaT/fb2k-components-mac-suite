@@ -53,6 +53,7 @@ Fields loaded() {
     add("engine.referenceDbfs", e.referenceDbfs);
     add("engine.correlationSeconds", e.correlationSeconds);
     add("engine.clipDbfs", e.clipDbfs);
+    add("engine.overSamples", e.overSamples);
     for (bool dark : { false, true }) {
         const DisplaySettings d = loadDisplaySettings(store, dark);
         const Palette &p = d.palette;
@@ -106,7 +107,7 @@ std::vector<std::string> allKeys() {
     std::vector<std::string> keys = {
         kKeyStyle, kKeyOrientation, kKeyBarMode, kKeyScale, kKeySpacing, kKeyFloorDb, kKeySegments, kKeyTextSize,
         kKeyShowReadouts, kKeyShowLoudness, kKeyShowCorrelation, kKeyShowBalance, kKeyShowStereoLegacy, kKeyTruePeak,
-        kKeyWarnDb, kKeyOverDb, kKeyRmsMs, kKeyRmsSinePeak, kKeyPeakFallTenths, kKeyPeakHoldMs, kKeyHoldForever,
+        kKeyWarnDb, kKeyOverDb, kKeyRmsMs, kKeyRmsSinePeak, kKeyPeakFallTenths, kKeyPeakHoldMs, kKeyHoldForever, kKeyOverSamples,
         kKeyTargetLufs, kKeyResetOnTrack, kKeyResetPeaksOnTrack, kKeyFace, kKeyNeedleLayout, kKeyNeedle,
         kKeyReferenceDb, kKeyPeakLed, kKeyPeakLedDb, kKeyGlass, kKeyTheme, kKeyColorMode };
     for (int i = 0; i < kColorCount; ++i) { keys.push_back(kKeyColorLight[i]); keys.push_back(kKeyColorDark[i]); }
@@ -189,6 +190,7 @@ std::vector<std::string> table() {
     list("floor", kFloorChoices);
     list("text size", kTextSizes);
     list("target", kTargetChoices);
+    list("clip light after", kOverSampleChoices);
     store.values.clear();
     return out;
 }

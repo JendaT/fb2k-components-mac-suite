@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstring>
 #include <set>
+#include <utility>
 JL_BEGIN
 namespace fb2kx {
 namespace {
@@ -181,7 +182,7 @@ bool VisStreamPull::ensure() {
     return true;
 }
 VisStreamPull::Pulled VisStreamPull::next(audio_chunk& into) {
-    failed_ = false;
+    failed_ = continues_ = false;
     try {
         if (!ensure()) return Pulled::NoAudio;
         double now = 0;
@@ -190,11 +191,17 @@ VisStreamPull::Pulled VisStreamPull::next(audio_chunk& into) {
         from = std::max({from, now - options_.maxWindow, 0.0});
         // Paused, or the clock hasn't moved: the end stays where it is, so that no sample is lost.
         if (now - from < 1e-4) return Pulled::NothingNew;
-        const bool got = stream_->get_chunk_absolute(into, from, now - from) || stream_->get_chunk_absolute(into, now, now - from);
+        const bool goesOn = std::exchange(complete_, false) && from == last_;
+        const bool behind = stream_->get_chunk_absolute(into, from, now - from);
+        const bool got = behind || stream_->get_chunk_absolute(into, now, now - from);
         last_ = now;
-        return got && !into.is_empty() ? Pulled::Audio : Pulled::NoAudio;
+        if (!got || into.is_empty()) return Pulled::NoAudio;
+        complete_ = behind;
+        continues_ = goesOn && behind;
+        return Pulled::Audio;
     } catch (...) {
         failed_ = true;
+        complete_ = false;
         return Pulled::NoAudio;
     }
 }

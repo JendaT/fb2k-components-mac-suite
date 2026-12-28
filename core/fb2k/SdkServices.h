@@ -37,6 +37,9 @@ public:
     // What was played since the last call, each sample once. Right after a start or seek there is nothing behind the
     // position: then as much of what comes, which the next call brings again.
     Pulled next(audio_chunk& into);
+    // Whether what the last next() brought begins where the one before it ended. Not after a gap, a seek, a pause of the panel
+    // or a read that failed, nor beside what was taken from ahead of the position.
+    bool continues() const { return continues_; }
     std::optional<double> now();                                   // seconds since the start or the last seek. Nothing: not playing
     bool read(audio_chunk& into, double from, double length);      // any part the stream has, cut where it reaches before 0
     bool lastFailed() const { return failed_; }                    // the last next(), now() or read() threw. If not, what it didn't give isn't there
@@ -53,6 +56,8 @@ private:
     double last_ = -1;                                             // where next() stopped
     unsigned streams_ = 0;
     bool failed_ = false;
+    bool complete_ = false;                                        // what next() brought last reaches up to last_
+    bool continues_ = false;
 };
 std::vector<float> stereo(const audio_chunk& chunk);               // left and right in turn; mono goes to both, of more channels the first two count
 }
