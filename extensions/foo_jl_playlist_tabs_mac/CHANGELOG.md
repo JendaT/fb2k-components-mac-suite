@@ -13,3 +13,4 @@ First version, 0.1.0.
 - **Scrolling**: The row scrolls sideways, also with a mouse wheel, and brings the active tab into view.
 - **New playlist button**: "+" after the last tab.
 - **Restore Playlist**: The right-click menu lists the deleted playlists that foobar2000 still has and brings one back.
+- **Duplicate**: The right-click menu copies a playlist next to it; the copy of an autoplaylist has its tracks of now.

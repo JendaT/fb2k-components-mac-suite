@@ -46,6 +46,18 @@ public:
         if (const auto index = find(id)) playlist_manager::get()->playlist_rename(*index, name.c_str(), name.size());
     }
 
+    void duplicate(const std::string& id, const std::string& name) override {
+        const auto index = find(id);
+        if (!index) return;
+        const auto playlists = playlist_manager::get();
+        metadb_handle_list tracks;
+        playlists->playlist_get_all_items(*index, tracks);
+        const size_t copy = playlists->create_playlist(name.c_str(), name.size(), *index + 1);
+        if (copy == pfc_infinite) return;
+        playlists->playlist_add_items(copy, tracks, pfc::bit_array_false());
+        playlists->set_active_playlist(copy);
+    }
+
     void remove(const std::string& id) override {
         if (const auto index = find(id)) playlist_manager::get()->remove_playlist_switch(*index);
     }

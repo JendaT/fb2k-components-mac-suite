@@ -22,6 +22,7 @@ struct FakePlaylists final : Playlists {
     void activate(const std::string& id) override { done.push_back("activate " + id); }
     void createAndActivate() override { done.push_back("create"); }
     void rename(const std::string& id, const std::string& name) override { done.push_back("rename " + id + " " + name); }
+    void duplicate(const std::string& id, const std::string& name) override { done.push_back("duplicate " + id + " " + name); }
     void remove(const std::string& id) override { done.push_back("remove " + id); }
     std::vector<DeletedPlaylist> deleted() override { return bin; }
     void restore(std::uint32_t id) override { done.push_back("restore " + std::to_string(id)); }
@@ -160,4 +161,12 @@ TEST(aDeletedPlaylistIsRestoredAsTheMenuOfferedIt) {
     p.model->choose(restore->children[1].id, "a");
     p.model->choose(MenuRestore + 2, "a");
     CHECK(p.done() == Done{"restore 9"});
+}
+
+TEST(aCopyIsNamedAfterItsPlaylistAlsoALockedOne) {
+    Panel p;
+    p.model->choose(MenuDuplicate, "l");
+    p.model->choose(MenuDuplicate, "none");
+    CHECK(item(p.model->menu("l"), "Duplicate")->enabled);
+    CHECK(p.done() == Done{"duplicate l Locked copy"});
 }

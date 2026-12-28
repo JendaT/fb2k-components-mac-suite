@@ -37,6 +37,7 @@ std::vector<MenuItem> TabsModel::menu(const std::string& id) {
     if (const Tab* tab = find(id)) {
         items.push_back({.kind = MenuItem::Kind::Separator});
         items.push_back({.id = MenuRename, .title = "Rename…", .enabled = tab->canRename});
+        items.push_back({.id = MenuDuplicate, .title = "Duplicate"});
         items.push_back({.id = MenuDelete, .title = "Delete", .enabled = tab->canDelete});
     }
     return items;
@@ -51,6 +52,9 @@ void TabsModel::choose(int command, const std::string& id) {
     switch (command) {
         case MenuNew: playlists_->createAndActivate(); break;
         case MenuRename: rename(id); break;
+        case MenuDuplicate:
+            if (const Tab* tab = find(id)) playlists_->duplicate(id, tab->name + " copy");
+            break;
         case MenuDelete: remove(id); break;
         default: break;
     }

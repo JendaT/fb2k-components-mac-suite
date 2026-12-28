@@ -28,6 +28,7 @@ struct Playlists {
     virtual void activate(const std::string& id) = 0;
     virtual void createAndActivate() = 0;
     virtual void rename(const std::string& id, const std::string& name) = 0;
+    virtual void duplicate(const std::string& id, const std::string& name) = 0;   // next to it, and activates the copy
     virtual void remove(const std::string& id) = 0;                // switches to another one if it was active
     virtual std::vector<DeletedPlaylist> deleted() = 0;
     virtual void restore(std::uint32_t id) = 0;
@@ -39,7 +40,7 @@ struct TabsDisplay {
     virtual void askName(const std::string& current, std::function<void(std::string)> named) = 0;   // not called when cancelled
 };
 
-enum MenuCommand { MenuNew = 1, MenuRename, MenuDelete, MenuRestore = 1000 };   // MenuRestore: and up, one per deleted playlist
+enum MenuCommand { MenuNew = 1, MenuRename, MenuDelete, MenuDuplicate, MenuRestore = 1000 };   // MenuRestore: and up, one per deleted playlist
 
 // One panel. Main thread.
 class TabsModel {
