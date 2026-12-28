@@ -25,6 +25,7 @@ COMPONENTS=(
     levelmeter
     shell
     bpm
+    playlist-tabs
     remote
 )
 

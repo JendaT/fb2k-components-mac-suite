@@ -1,0 +1,139 @@
+#include "playlist_tabs/TabsModel.h"
+#include "common/tests/Check.h"
+#include "common/tests/Fakes.h"
+#include <algorithm>
+using namespace jl;
+using namespace jl::playlist_tabs;
+
+namespace {
+
+struct FakePlaylists final : Playlists {
+    TabList now{{{"a", "Rock"}, {"b", "Jazz"}, {"l", "Locked", false, false}}, "a"};
+    std::size_t tracks = 0;
+    bool quitting = false;
+    std::vector<std::string> done;
+
+    std::optional<TabList> list() override { return quitting ? std::nullopt : std::optional(now); }
+    std::optional<std::size_t> trackCount(const std::string& id) override {
+        const bool known = std::any_of(now.tabs.begin(), now.tabs.end(), [&](const Tab& t) { return t.id == id; });
+        return known ? std::optional(tracks) : std::nullopt;
+    }
+    void activate(const std::string& id) override { done.push_back("activate " + id); }
+    void createAndActivate() override { done.push_back("create"); }
+    void rename(const std::string& id, const std::string& name) override { done.push_back("rename " + id + " " + name); }
+    void remove(const std::string& id) override { done.push_back("remove " + id); }
+};
+struct FakePrompts final : Prompts {
+    std::vector<Prompt> asked;
+    std::function<void(int)> answer;
+    void ask(Prompt p, std::function<void(int)> onMain) override { asked.push_back(std::move(p)); answer = std::move(onMain); }
+};
+struct FakeDisplay final : TabsDisplay {
+    int shows = 0;
+    TabList last;
+    std::string asked;
+    std::function<void(std::string)> named;
+    void show(const TabList& list) override { shows++; last = list; }
+    void askName(const std::string& current, std::function<void(std::string)> f) override { asked = current; named = std::move(f); }
+};
+struct Panel {
+    std::shared_ptr<FakePlaylists> playlists = std::make_shared<FakePlaylists>();
+    std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>();
+    std::shared_ptr<FakePrompts> prompts = std::make_shared<FakePrompts>();
+    FakeDisplay display;
+    std::unique_ptr<TabsModel> model = std::make_unique<TabsModel>(playlists, executor, prompts, display);
+    Panel() { model->refresh(); }
+    std::vector<std::string>& done() { return playlists->done; }
+};
+using Done = std::vector<std::string>;
+
+}  // namespace
+
+TEST(manyChangesMakeOneRefreshAfterTheCallback) {
+    Panel p;
+    p.playlists->now.active = "b";
+    for (int i = 0; i < 5; i++) p.model->playlistsChanged();
+    CHECK_EQ(p.display.shows, 1);
+    p.executor->runMain();
+    CHECK_EQ(p.display.shows, 2);
+    CHECK_EQ(p.display.last.active, "b");
+    p.model->playlistsChanged();
+    p.executor->runMain();
+    CHECK_EQ(p.display.shows, 3);
+}
+
+TEST(nothingIsShownWhileQuittingOrAfterThePanel) {
+    Panel p;
+    p.playlists->quitting = true;
+    p.model->playlistsChanged();
+    p.executor->runMain();
+    CHECK_EQ(p.display.shows, 1);
+    p.playlists->quitting = false;
+    p.model->playlistsChanged();
+    p.model.reset();
+    p.executor->runMain();
+    CHECK_EQ(p.display.shows, 1);
+}
+
+TEST(oneClickSwitchesTwoRename) {
+    Panel p;
+    p.model->click("b", 1);
+    p.model->click("b", 2);
+    CHECK_EQ(p.display.asked, "Jazz");
+    p.display.named("  Be Bop \n");
+    p.display.named("   ");
+    CHECK(p.done() == (Done{"activate b", "rename b Be Bop"}));
+}
+
+TEST(aLockedPlaylistIsNeitherRenamedNorDeleted) {
+    Panel p;
+    p.model->click("l", 2);
+    p.model->choose(MenuRename, "l");
+    p.model->choose(MenuDelete, "l");
+    CHECK(p.display.asked.empty());
+    CHECK(p.done().empty());
+    const auto items = p.model->menu("l");
+    CHECK_EQ(items.size(), 4u);
+    CHECK(items[0].enabled && !items[2].enabled && !items[3].enabled);
+}
+
+TEST(besideTheTabsTheMenuOnlyMakesAPlaylist) {
+    Panel p;
+    CHECK_EQ(p.model->menu("").size(), 1u);
+    p.model->choose(MenuNew, "");
+    CHECK(p.done() == Done{"create"});
+}
+
+TEST(deletingAsksOnlyIfThereAreTracks) {
+    Panel p;
+    p.model->choose(MenuDelete, "a");
+    CHECK(p.prompts->asked.empty());
+    p.playlists->tracks = 1;
+    p.model->choose(MenuDelete, "b");
+    CHECK_EQ(p.prompts->asked.size(), 1u);
+    CHECK_EQ(p.prompts->asked[0].message, "It has 1 track. The files are not deleted.");
+    p.prompts->answer(1);
+    CHECK(p.done() == Done{"remove a"});
+    p.prompts->answer(0);
+    CHECK(p.done() == (Done{"remove a", "remove b"}));
+}
+
+TEST(anAnswerAfterThePanelIsGoneDoesNothing) {
+    Panel p;
+    p.playlists->tracks = 3;
+    p.model->choose(MenuDelete, "b");
+    p.model->click("a", 2);
+    p.model.reset();
+    p.prompts->answer(0);
+    p.display.named("Late");
+    CHECK(p.done().empty());
+}
+
+TEST(aPlaylistThatIsGoneIsLeftAlone) {
+    Panel p;
+    p.playlists->now.tabs.erase(p.playlists->now.tabs.begin());
+    p.model->choose(MenuDelete, "a");
+    p.model->choose(MenuRename, "none");
+    CHECK(p.done().empty());
+    CHECK(p.display.asked.empty());
+}

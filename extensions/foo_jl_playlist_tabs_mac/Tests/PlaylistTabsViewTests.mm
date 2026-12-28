@@ -1,0 +1,88 @@
+//
+//  PlaylistTabsViewTests.mm
+//  foo_jl_playlist_tabs
+//
+//  The view alone: which tab an event reaches, scrolling to the active tab,
+//  drawing in both appearances, and no limit on the splitters around it
+//
+
+#import "../src/UI/PlaylistTabsView.h"
+#include "Bridge.h"
+
+using namespace jl::playlist_tabs;
+
+static int failures = 0;
+#define CHECK(x) do { if (!(x)) { failures++; fprintf(stderr, "FAILED line %d: %s\n", __LINE__, #x); } } while (0)
+
+static void collect(NSView *view, NSMutableArray<NSView *> *found) {
+    if ([view isKindOfClass:NSClassFromString(@"PlaylistTabButton")]) [found addObject:view];
+    for (NSView *child in view.subviews) collect(child, found);
+}
+static NSArray<NSView *> *tabs(NSView *bar) {
+    NSMutableArray *found = [NSMutableArray array];
+    collect(bar, found);
+    return found;
+}
+static NSEvent *click(NSWindow *window, NSInteger count) {
+    return [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSZeroPoint modifierFlags:0 timestamp:0
+                          windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:count pressure:1];
+}
+static NSData *drawn(NSView *view, NSAppearanceName name) {
+    view.window.appearance = [NSAppearance appearanceNamed:name];
+    NSBitmapImageRep *image = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+    [view cacheDisplayInRect:view.bounds toBitmapImageRep:image];
+    return image.TIFFRepresentation;
+}
+
+int main() {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 500, 26) styleMask:NSWindowStyleMaskTitled
+                                                         backing:NSBackingStoreBuffered defer:NO];
+        PlaylistTabsView *bar = [[PlaylistTabsView alloc] initWithFrame:NSMakeRect(0, 0, 500, 26)];
+        window.contentView = bar;
+        __block std::string clicked, menuOf = "none";
+        bar.onClick = ^(const std::string &playlist, int clicks) { clicked = playlist + std::to_string(clicks); };
+        bar.menuFor = ^NSMenu *(const std::string &playlist) { menuOf = playlist; return [[NSMenu alloc] init]; };
+
+        [bar showList:{{{"a", "Rock"}, {"b", "Jazz"}}, "b"}];
+        CHECK(tabs(bar).count == 2);
+        CHECK(![[tabs(bar)[0] accessibilityValue] boolValue] && [[tabs(bar)[1] accessibilityValue] boolValue]);
+        [tabs(bar)[0] mouseDown:click(window, 2)];
+        CHECK(clicked == "a2");
+        CHECK([tabs(bar)[1] accessibilityPerformPress] && clicked == "b1");
+        [tabs(bar)[1] menuForEvent:click(window, 1)];
+        CHECK(menuOf == "b");
+        [bar menuForEvent:click(window, 1)];
+        CHECK(menuOf.empty());
+        CHECK(![drawn(bar, NSAppearanceNameAqua) isEqualToData:drawn(bar, NSAppearanceNameDarkAqua)]);
+
+        TabList many;
+        for (int i = 0; i < 200; i++) many.tabs.push_back({std::to_string(i), "Playlist " + std::to_string(i)});
+        many.active = "199";
+        [bar showList:many];
+        NSView *last = tabs(bar)[199];
+        CHECK(NSContainsRect(last.enclosingScrollView.documentVisibleRect, last.frame));
+        [bar showList:{}];
+        CHECK(tabs(bar).count == 0);
+
+        // In a splitter the bar stays one row high, and gives way when there is no room
+        NSSplitViewController *split = [[NSSplitViewController alloc] init];
+        split.splitView.vertical = NO;
+        PlaylistTabsView *top = [[PlaylistTabsView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
+        for (NSView *view in @[ top, [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)] ]) {
+            NSViewController *pane = [[NSViewController alloc] init];
+            pane.view = view;
+            [split addSplitViewItem:[NSSplitViewItem splitViewItemWithViewController:pane]];
+        }
+        window.contentViewController = split;
+        [window setContentSize:NSMakeSize(600, 600)];
+        [window layoutIfNeeded];
+        CHECK(NSHeight(top.frame) == 26);
+        [window setContentSize:NSMakeSize(20, 10)];
+        [window layoutIfNeeded];
+        CHECK(NSHeight(split.view.frame) == 10 && NSWidth(split.view.frame) == 20);
+    }
+    if (!failures) puts("PlaylistTabsView: all checks passed");
+    return failures != 0;
+}

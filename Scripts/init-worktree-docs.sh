@@ -28,6 +28,7 @@ DISPLAY_NAMES=(
     [levelmeter]="Level Meter"
     [shell]="JL Shell"
     [bpm]="BPM Analyzer"
+    [playlist-tabs]="Playlist Tabs"
     [remote]="LAN Remote"
 )
 

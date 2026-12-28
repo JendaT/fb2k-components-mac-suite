@@ -1,0 +1,92 @@
+#include "playlist_tabs/fb2k/SdkPlaylists.h"
+#include <SDK/foobar2000.h>
+JL_COMPONENT_BEGIN(playlist_tabs)
+
+ObserverList<>& playlistChanges() {
+    static ObserverList<> observers;
+    return observers;
+}
+
+namespace {
+
+class SdkPlaylists final : public Playlists {
+public:
+    std::optional<TabList> list() override {
+        if (core_api::is_shutting_down()) return std::nullopt;
+        const auto playlists = playlist_manager_v5::get();
+        const size_t count = playlists->get_playlist_count(), active = playlists->get_active_playlist();
+        TabList out;
+        for (size_t i = 0; i < count; i++) {
+            pfc::string8 name;
+            playlists->playlist_get_name(i, name);
+            const t_uint32 locked = playlists->playlist_lock_get_filter_mask(i);
+            out.tabs.push_back({pfc::print_guid(playlists->playlist_get_guid(i)).c_str(), name.c_str(),
+                                !(locked & playlist_lock::filter_rename), !(locked & playlist_lock::filter_remove_playlist)});
+        }
+        if (active < count) out.active = out.tabs[active].id;
+        return out;
+    }
+
+    std::optional<std::size_t> trackCount(const std::string& id) override {
+        const auto index = find(id);
+        return index ? std::optional(playlist_manager::get()->playlist_get_item_count(*index)) : std::nullopt;
+    }
+
+    void activate(const std::string& id) override {
+        if (const auto index = find(id)) playlist_manager::get()->set_active_playlist(*index);
+    }
+
+    void createAndActivate() override {
+        const auto playlists = playlist_manager::get();
+        const size_t index = playlists->create_playlist_autoname();
+        if (index != pfc_infinite) playlists->set_active_playlist(index);
+    }
+
+    void rename(const std::string& id, const std::string& name) override {
+        if (const auto index = find(id)) playlist_manager::get()->playlist_rename(*index, name.c_str(), name.size());
+    }
+
+    void remove(const std::string& id) override {
+        if (const auto index = find(id)) playlist_manager::get()->remove_playlist_switch(*index);
+    }
+
+private:
+    static std::optional<size_t> find(const std::string& id) {
+        const size_t index = playlist_manager_v5::get()->find_playlist_by_guid(pfc::GUID_from_text(id.c_str()));
+        return index == pfc_infinite ? std::nullopt : std::optional(index);
+    }
+};
+
+// Static, so foobar2000 drops it by itself when it quits: a panel can outlive the playlist manager.
+class playlist_tabs_callback : public playlist_callback_static {
+public:
+    unsigned get_flags() override { return flag_playlist_ops; }
+
+    void on_playlist_activate(t_size, t_size) override { playlistChanges().notify(); }
+    void on_playlist_created(t_size, const char*, t_size) override { playlistChanges().notify(); }
+    void on_playlists_reorder(const t_size*, t_size) override { playlistChanges().notify(); }
+    void on_playlists_removed(const bit_array&, t_size, t_size) override { playlistChanges().notify(); }
+    void on_playlist_renamed(t_size, const char*, t_size) override { playlistChanges().notify(); }
+    void on_playlist_locked(t_size, bool) override { playlistChanges().notify(); }
+
+    void on_playlists_removing(const bit_array&, t_size, t_size) override {}
+    void on_items_added(t_size, t_size, metadb_handle_list_cref, const bit_array&) override {}
+    void on_items_reordered(t_size, const t_size*, t_size) override {}
+    void on_items_removing(t_size, const bit_array&, t_size, t_size) override {}
+    void on_items_removed(t_size, const bit_array&, t_size, t_size) override {}
+    void on_items_selection_change(t_size, const bit_array&, const bit_array&) override {}
+    void on_item_focus_change(t_size, t_size, t_size) override {}
+    void on_items_modified(t_size, const bit_array&) override {}
+    void on_items_modified_fromplayback(t_size, const bit_array&, play_control::t_display_level) override {}
+    void on_items_replaced(t_size, const bit_array&, const pfc::list_base_const_t<t_on_items_replaced_entry>&) override {}
+    void on_item_ensure_visible(t_size, t_size) override {}
+    void on_default_format_changed() override {}
+    void on_playback_order_changed(t_size) override {}
+};
+FB2K_SERVICE_FACTORY(playlist_tabs_callback);
+
+}  // namespace
+
+std::shared_ptr<Playlists> makeSdkPlaylists() { return std::make_shared<SdkPlaylists>(); }
+
+JL_COMPONENT_END

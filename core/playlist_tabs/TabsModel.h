@@ -1,0 +1,66 @@
+#pragma once
+#include "common/Executor.h"
+#include "common/Input.h"
+JL_COMPONENT_BEGIN(playlist_tabs)
+
+struct Tab {
+    std::string id;             // stays with the playlist when it is moved or renamed
+    std::string name;
+    bool canRename = true, canDelete = true;   // not when another component has locked the playlist
+    bool operator==(const Tab&) const = default;
+};
+struct TabList {
+    std::vector<Tab> tabs;
+    std::string active;         // an id; empty: none
+    bool operator==(const TabList&) const = default;
+};
+
+// foobar2000's playlists. A call with the id of a playlist that is gone does nothing.
+struct Playlists {
+    virtual ~Playlists() = default;
+    virtual std::optional<TabList> list() = 0;                     // nothing while foobar2000 quits
+    virtual std::optional<std::size_t> trackCount(const std::string& id) = 0;   // nothing: the playlist is gone
+    virtual void activate(const std::string& id) = 0;
+    virtual void createAndActivate() = 0;
+    virtual void rename(const std::string& id, const std::string& name) = 0;
+    virtual void remove(const std::string& id) = 0;                // switches to another one if it was active
+};
+
+struct TabsDisplay {
+    virtual ~TabsDisplay() = default;
+    virtual void show(const TabList& list) = 0;
+    virtual void askName(const std::string& current, std::function<void(std::string)> named) = 0;   // not called when cancelled
+};
+
+enum MenuCommand { MenuNew = 1, MenuRename, MenuDelete };
+
+// One panel. Main thread.
+class TabsModel {
+public:
+    TabsModel(std::shared_ptr<Playlists> playlists, std::shared_ptr<Executor> executor, std::shared_ptr<Prompts> prompts, TabsDisplay& display)
+        : playlists_(std::move(playlists)), executor_(std::move(executor)), prompts_(std::move(prompts)), display_(display) {}
+
+    void refresh();
+    // foobar2000 doesn't let a playlist callback change playlists, and a load or a multiple delete calls once for each
+    // playlist: all of them make one refresh, after the callback.
+    void playlistsChanged();
+
+    void click(const std::string& id, int clicks);                 // one switches, two rename
+    std::vector<MenuItem> menu(const std::string& id) const;       // empty id: beside the tabs
+    void choose(int command, const std::string& id);
+
+private:
+    const Tab* find(const std::string& id) const;
+    void rename(const std::string& id);
+    void remove(const std::string& id);
+
+    std::shared_ptr<Playlists> playlists_;
+    std::shared_ptr<Executor> executor_;
+    std::shared_ptr<Prompts> prompts_;
+    TabsDisplay& display_;
+    TabList shown_;
+    bool pending_ = false;
+    LifeToken life_;
+};
+
+JL_COMPONENT_END

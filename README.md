@@ -12,6 +12,7 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 |-----------|-------------|---------|------|
 | [SimPlaylist](#simplaylist) | Lightweight playlist viewer with album art and grouping | 2.0.1 | [📖](docs/simplaylist.md) |
 | [Playlist Organizer](#playlist-organizer) | Tree-based playlist management | 1.5.2 | [📖](docs/plorg.md) |
+| [Playlist Tabs](extensions/foo_jl_playlist_tabs_mac/README.md) | One tab per playlist, to put above a playlist view | 0.1.0 | [Guide](extensions/foo_jl_playlist_tabs_mac/README.md) |
 | [Waveform Seekbar](#waveform-seekbar) | Waveform seekbar with loudness analysis | 2.3.0 | [📖](docs/waveform.md) |
 | [Spectrum Analyzer](#spectrum-analyzer) | Real-time frequency spectrum with bars or curve display | 1.1.2 | [📖](docs/spectrum.md) |
 | [Vectorscope](#vectorscope) | Stereo goniometer with afterglow and phase correlation meter | 1.1.2 | [📖](docs/vectorscope.md) |
@@ -430,6 +431,7 @@ Use these names in the layout text:
 |-----------|-------------|---------------|
 | SimPlaylist | `simplaylist` | `SimPlaylist`, `sim_playlist`, `foo_jl_simplaylist`, `jl_simplaylist` |
 | Playlist Organizer | `plorg` | `playlist-organizer`, `playlist_organizer`, `foo_jl_plorg`, `jl_plorg` |
+| Playlist Tabs | `playlist-tabs` | `playlist_tabs`, `Playlist Tabs`, `foo_jl_playlist_tabs`, `jl_playlist_tabs` |
 | Waveform Seekbar | `waveform-seekbar` | `waveform_seekbar`, `foo_jl_wave_seekbar`, `jl_wave_seekbar` |
 | Spectrum Analyzer | `spectrum` | `Spectrum Analyzer`, `spectrum_analyzer`, `foo_jl_spectrum`, `jl_spectrum` |
 | Vectorscope | `vectorscope` | `Vectorscope`, `vector_scope`, `goniometer`, `foo_jl_vectorscope`, `jl_vectorscope` |

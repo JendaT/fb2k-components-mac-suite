@@ -1,0 +1,71 @@
+#include "playlist_tabs/TabsModel.h"
+#include "common/Text.h"
+#include <algorithm>
+JL_COMPONENT_BEGIN(playlist_tabs)
+
+void TabsModel::refresh() {
+    if (auto list = playlists_->list()) {
+        shown_ = std::move(*list);
+        display_.show(shown_);
+    }
+}
+
+void TabsModel::playlistsChanged() {
+    if (std::exchange(pending_, true)) return;
+    executor_->postMain(life_.guard([this] {
+        pending_ = false;
+        refresh();
+    }));
+}
+
+const Tab* TabsModel::find(const std::string& id) const {
+    const auto found = std::find_if(shown_.tabs.begin(), shown_.tabs.end(), [&](const Tab& tab) { return tab.id == id; });
+    return found == shown_.tabs.end() ? nullptr : &*found;
+}
+
+void TabsModel::click(const std::string& id, int clicks) {
+    if (clicks == 1) playlists_->activate(id);
+    else if (clicks == 2) rename(id);
+}
+
+std::vector<MenuItem> TabsModel::menu(const std::string& id) const {
+    std::vector<MenuItem> items{{.id = MenuNew, .title = "New Playlist"}};
+    if (const Tab* tab = find(id)) {
+        items.push_back({.kind = MenuItem::Kind::Separator});
+        items.push_back({.id = MenuRename, .title = "Rename…", .enabled = tab->canRename});
+        items.push_back({.id = MenuDelete, .title = "Delete", .enabled = tab->canDelete});
+    }
+    return items;
+}
+
+void TabsModel::choose(int command, const std::string& id) {
+    switch (command) {
+        case MenuNew: playlists_->createAndActivate(); break;
+        case MenuRename: rename(id); break;
+        case MenuDelete: remove(id); break;
+        default: break;
+    }
+}
+
+void TabsModel::rename(const std::string& id) {
+    const Tab* tab = find(id);
+    if (!tab || !tab->canRename) return;
+    display_.askName(tab->name, life_.guard([this, id](const std::string& name) {
+        if (const auto trimmed = text::trim(name); !trimmed.empty()) playlists_->rename(id, std::string(trimmed));
+    }));
+}
+
+void TabsModel::remove(const std::string& id) {
+    const Tab* tab = find(id);
+    const auto tracks = playlists_->trackCount(id);
+    if (!tab || !tab->canDelete || !tracks) return;
+    if (*tracks == 0) return playlists_->remove(id);
+    prompts_->ask({.title = "Delete the playlist “" + tab->name + "”?",
+                   .message = "It has " + std::to_string(*tracks) + (*tracks == 1 ? " track" : " tracks") + ". The files are not deleted.",
+                   .buttons = {"Delete", "Cancel"}, .cancel = 1, .warning = true},
+                  life_.guard([this, id](int button) {
+                      if (button == 0) playlists_->remove(id);
+                  }));
+}
+
+JL_COMPONENT_END

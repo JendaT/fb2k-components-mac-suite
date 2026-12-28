@@ -516,6 +516,21 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 
 ---
 
+## Playlist Tabs
+
+### [Unreleased]
+
+First version, 0.1.0.
+
+#### Added
+- **Tabs**: One per playlist with the active one marked; follows playlists being made, renamed, moved, locked and deleted.
+- **Switch and rename**: A click switches to the playlist, a double-click renames it.
+- **Right-click menu**: New Playlist, Rename and Delete; deleting asks first if the playlist has tracks, and locked playlists are left alone.
+- **Scrolling**: The row scrolls sideways, also with a mouse wheel, and brings the active tab into view.
+- **New playlist button**: "+" after the last tab.
+
+---
+
 ## Waveform Seekbar
 
 ### [Unreleased]
