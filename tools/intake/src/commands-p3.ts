@@ -213,6 +213,12 @@ export async function cmdPropose(args: string[], opts: ProposeOpts, deps: P2Deps
         errors.push({ code: "E_BAD_STATUS", msg: `cannot propose from status ${root.sidecar.status}`, path: root.dir });
         continue;
       }
+      // A root of tier `reject` never gets a target: no online lookup for it.
+      // An explicit `identify` still does one.
+      if (root.sidecar.quality.tier_eligible === "reject") {
+        errors.push({ code: "E_NO_TARGET", msg: `cannot propose: ${noTargetReason(targetInput(root), assignCfg)}`, path: root.dir });
+        continue;
+      }
       // propose = identify + assign + naming (doc 03); run whichever is missing.
       // Driven on this RootRef, so the results are visible even under --dry-run,
       // where nothing is written to read back. Sub-stage errors stay internal:

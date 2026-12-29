@@ -972,7 +972,8 @@ Decisions made during implementation; normative for schema v1 consumers.
   `target_path: null`. Without a target there is no slot: `structure_slot`
   is `null` in the proposal and the assign row, except that a singles root
   keeps `structure_slot: "singles"` as "Still pending" specifies; `assign`
-  says why there is no target on stderr in human mode.
+  says why there is no target on stderr in human mode. `propose` refuses a
+  tier `reject` root before any online lookup; `identify` still looks it up.
 - **No evidence**: when no tier gives any collection a score (the ranked
   list is empty), `assign` reports `E_NO_EVIDENCE`
   for the root and writes no proposal. If the root has no proposal either,

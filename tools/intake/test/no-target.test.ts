@@ -11,7 +11,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cmdResolve } from "../src/commands.ts";
-import { cmdAssign } from "../src/commands-p2.ts";
+import { cmdAssign, cmdIdentify } from "../src/commands-p2.ts";
 import { cmdPropose } from "../src/commands-p3.ts";
 import type { Providers } from "../src/providers.ts";
 import { readSidecar, serializeSidecar } from "../src/sidecar.ts";
@@ -76,4 +76,18 @@ test("propose of a root without a target names the reason, as assign does", asyn
     { code: "E_NO_TARGET", msg: "cannot propose: the release's quality tier is reject", path: reject },
   ]);
   expect(doc().status).toBe("resolved");
+});
+
+test("propose looks nothing up for a tier `reject` root; an explicit identify does", async () => {
+  const reject = join(corpus.income, "todo", "Oldskool - Demo Tape (1998)");
+  const lookups: string[] = [];
+  const shim = { identify: async (dir: string) => (lookups.push(dir), { candidates: [] }) };
+  const deps = { providers: { discogs: null, similar: null, shim } };
+  expect((await cmdResolve([reject], { ...OPTS, force: true })).errors).toEqual([]);
+  expect((await cmdPropose([reject], { ...OPTS, allResolved: false }, deps)).errors).toEqual([
+    { code: "E_NO_TARGET", msg: "cannot propose: the release's quality tier is reject", path: reject },
+  ]);
+  expect(lookups).toEqual([]);
+  expect((await cmdIdentify([reject], OPTS, deps)).errors).toEqual([]);
+  expect(lookups).toEqual([reject]);
 });
