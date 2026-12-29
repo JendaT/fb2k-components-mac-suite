@@ -291,3 +291,15 @@ test("virtual roots: each shim call carries only that root's own cluster", async
     ["koan_1_argonautica.mp3", "koan_2_silent_hero.mp3", "koan_3_athena.mp3"],
   ]);
 });
+
+test("the year: a date tag without a plausible year does not count, the folder name's year is used", async () => {
+  const year = async (dir: string, dates: (string | null)[]) => {
+    const sc = structuredClone(pollen);
+    sc.files = dates.map((date, i) => ({ ...pollen.files[0]!, path: `${i}.flac`, tags: { ...pollen.files[0]!.tags, date } }));
+    return (await identifyRoot(join("/nonexistent", dir), sc, deps({}))).identification.year;
+  };
+  const dated = "Example Artist - Example Album (2020)";
+  for (const bad of ["0", "NaN", "None", "", "0000-00-00", "01-02-2008"]) expect(await year(dated, [bad, bad, null])).toBe("2020");
+  expect(await year(dated, ["0", "0", "2019-05-01"])).toBe("2019");
+  expect(await year("Example Artist - Example Album", ["0"])).toBeNull();
+});

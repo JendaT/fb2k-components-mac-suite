@@ -31,12 +31,16 @@ export interface IdentifyOutcome {
   shim_error: string | null;
 }
 
-function majorityDate(sidecar: Sidecar): string | null {
+/**
+ * The year most files' date tags start with. A value that starts with no
+ * plausible year (`0`, `NaN`, `01-02-2008`) does not count, so the folder
+ * name's year is used when no file has one.
+ */
+function majorityYear(sidecar: Sidecar): string | null {
   const counts = new Map<string, number>();
   for (const f of sidecar.files) {
-    const d = f.tags.date;
-    if (d == null) continue;
-    const y = String(d).slice(0, 4);
+    const y = String(f.tags.date ?? "").match(/^\s*((?:19|20)\d\d)/)?.[1];
+    if (y === undefined) continue;
     counts.set(y, (counts.get(y) ?? 0) + 1);
   }
   let best: string | null = null;
@@ -132,7 +136,7 @@ export async function identifyRoot(dir: string, sidecar: Sidecar, deps: Identify
     release_id: null,
     artist: sidecar.cluster.albumartist,
     album: sidecar.cluster.album,
-    year: majorityDate(sidecar),
+    year: majorityYear(sidecar),
     label: null,
     catno: null,
     styles: [],

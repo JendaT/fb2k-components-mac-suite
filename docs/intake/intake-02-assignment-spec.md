@@ -26,7 +26,9 @@ cache feature in the tidal integration plugin, and by future downloaders.
    variants. Emit parsed fields + which grammar matched (order and rules under
    Implementation notes, "Folder-name grammars").
 2. Merge with embedded tags (tags win for artist/title, folder wins for
-   label/cat# when tags lack them).
+   label/cat# when tags lack them). The year is the one most files' date tags
+   start with; a value that starts with no year from 1900 to 2099 (`0`, `NaN`)
+   does not count, and without one the folder's year is used.
 3. Confirm against Discogs API (search by artist+title+cat#). One confirmed
    match → done (`identification.status: "fast_path"`). The results naming
    the artist and title are one release, often in several pressings: the
