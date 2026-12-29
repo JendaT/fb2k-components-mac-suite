@@ -14,7 +14,7 @@
 //     at the hard cap costs only that chunk. One chain at a time; another
 //     such propose joins it, a smaller one runs in a gap. Every chunk starts
 //     after a reload that succeeded, so it goes by what the calls before it
-//     wrote. A busy lane, or an execute follow-up still to come, is waited
+//     wrote; one that timed out is asked for again (kReloadRetryWaits). A busy lane, or an execute follow-up still to come, is waited
 //     for: tried again every 2 s, with one Info line per wait.
 //   - startAutoScan: `scan <income>`, then `propose` for the resolved roots it
 //     wrote (IntakeAutoScanResult) on the same token, one reload at the end.
@@ -232,6 +232,7 @@ private:
         std::uint64_t token = 0;    // the chunk running, 0: none
         std::uint64_t refresh = 0;  // the reload whose end runs the next chunk, 0: none
         std::uint64_t laneMark = 0; // the lane's uses when it was asked for
+        std::size_t reloadsTimedOut = 0;  // in a row
         bool waitLogged = false;
         std::function<void()> done;  // the auto-scan it proposes for, when that waits for it
     };
@@ -241,7 +242,14 @@ private:
     // One timer at most; it serves whichever chain is current when it fires.
     bool retryArmed_ = false;
     TimerToken retry_;
+    TimerToken reloadRetry_;  // the chain's next try after a reload that timed out
 };
+
+// Before each further try at a reload that timed out; when the last one has
+// failed too, what waited for it gives up.
+inline constexpr Millis kReloadRetryWaits[] = {Millis(15000), Millis(45000)};
+// Whether asking again may help: the CLI was too slow, and nothing else is wrong.
+bool reloadTimedOut(const LoaderStatus &status);
 
 // "1 root", "2 roots", and ids with blanks between, for log lines.
 std::string rootCountText(std::size_t n);

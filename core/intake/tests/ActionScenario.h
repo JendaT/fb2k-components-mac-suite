@@ -508,18 +508,21 @@ protected:
         for (int n : roots) w_.album(n, status);
     }
     // Every refresh asked for is back, with the statuses of now.
-    void loaded(LoaderState state = LoaderState::Ready, const std::string &error = "") {
+    void loaded(LoaderState state = LoaderState::Ready, const std::string &error = "", bool timedOut = false) {
         w_.say(state == LoaderState::Ready ? "loaded" : "not loaded");
         w_.publish();
         LoaderStatus status;
         status.state = state;
         status.error = error;
+        status.timedOut = timedOut;
         auto finished = std::exchange(w_.refreshes, {});
         for (const auto &one : finished) {
             if (one) one(status);
         }
         settle();
     }
+
+    void timesOut(LoaderState state = LoaderState::Stale) { loaded(state, "status: timed out", true); }
 
     AutoScanJob job(const std::string &name, bool startup = false, bool rescan = false) {
         AutoScanJob j;

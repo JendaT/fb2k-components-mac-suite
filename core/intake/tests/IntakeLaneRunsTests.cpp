@@ -207,3 +207,86 @@ TEST(endings) {
     Endings(world, menu).run();
     setLogBackend(nullptr);
 }
+
+// A reload between two chunks that timed out says nothing about the albums.
+class SlowReloads : public actions::Script {
+public:
+    using Script::Script;
+    void run() {
+        using actions::range;
+        for (int n : range(1, 9)) w_.album(n, IntakeStatus::Resolved);
+        begin();
+        g_context = "one is slow";
+        click(range(1, 9), "Propose");
+        loaded();
+        ends(0, rows(range(1, 4)));
+        timesOut();
+        CHECK(!s_.laneBusy(), "the chain waits, without the lane");
+        wait(14999);
+        CHECK(w_.refreshes.empty(), "not yet");
+        wait(1);
+        CHECK_EQ(w_.refreshes.size(), size_t(1), "asked again after 15 s");
+        timesOut();
+        wait(44999);
+        CHECK(w_.refreshes.empty(), "longer the second time");
+        wait(1);
+        CHECK_EQ(w_.refreshes.size(), size_t(1), "45 s");
+        loaded();
+        CHECK_EQ(calls(), size_t(2), "the next chunk runs");
+
+        g_context = "three in a row";
+        ends(0, rows(range(5, 8)));
+        timesOut();
+        wait(15000);
+        timesOut();
+        wait(45000);
+        CHECK(!said("propose: stopped"), "counted anew after a good one");
+        timesOut();
+        CHECK(said("propose: stopped after chunk 2 of 3 (the status reload failed (stale: status: timed out))"), "end the chain");
+        wait(100000);
+        CHECK(w_.refreshes.empty() && calls() == 2 && s_.laneFree(), "for good");
+
+        g_context = "roots join while it waits";
+        click(range(1, 5), "Propose");
+        timesOut();
+        wait(5000);
+        click(range(1, 6), "Propose");
+        CHECK_EQ(w_.refreshes.size(), size_t(1), "they ask at once");
+        wait(20000);
+        CHECK_EQ(w_.refreshes.size(), size_t(1), "in place of the next try");
+        loaded();
+        CHECK_EQ(calls(), size_t(3), "one chunk");
+        ends(0, rows(range(1, 4)));
+        loaded();
+        ends(0, rows({5, 6}));
+        loaded();
+
+        g_context = "inert";
+        const size_t before = calls();
+        click(range(1, 5), "Propose");
+        timesOut(LoaderState::Inert);
+        wait(100000);
+        CHECK(w_.refreshes.empty() && calls() == before && s_.laneFree(), "is not asked again");
+
+        g_context = "quit";
+        click(range(1, 5), "Propose");
+        timesOut();
+        ownQuit();
+        wait(100000);
+        CHECK(w_.refreshes.empty() && calls() == before, "no more tries");
+    }
+
+private:
+    size_t calls() const { return w_.processes->calls.size(); }
+    bool said(const std::string &text) const {
+        return std::ranges::any_of(w_.seen, [&](const std::string &line) { return line.find(text) != std::string::npos; });
+    }
+};
+
+TEST(slowReloads) {
+    actions::World world;
+    actions::listen(world);
+    Menu menu(world);
+    SlowReloads(world, menu).run();
+    setLogBackend(nullptr);
+}

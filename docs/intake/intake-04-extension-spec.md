@@ -591,7 +591,9 @@ A flat `jl_context_action` list (API v1: no submenus, no tooltip);
   lane, and once more when a call held or took the lane while the reload
   ran) and every pending root's status is checked again: a root no longer
   `resolved`, or not in the view, is skipped (one Debug line). A reload
-  that does not succeed stops the chain (the view kept is the old one).
+  that does not succeed stops the chain (the view kept is the old one),
+  except that one that timed out (`E_CLI_TIMEOUT`) is asked for again after
+  15 s and once more after 45 s, one Info line each.
   Each chunk holds the lane until it exits, so the menu's mutating items
   stay disabled while it runs; the lane is free only between chunks,
   during the reload, when a click may take it, and with a CLI before 0.5.0

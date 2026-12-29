@@ -6,6 +6,7 @@
 #include "intake/IntakeLaneRuns.h"
 
 #include <algorithm>
+#include <iterator>
 #include <unordered_map>
 #include <utility>
 
@@ -30,6 +31,10 @@ std::vector<std::string> rootPathsOf(const std::vector<MutationRoot> &roots) {
 }
 
 } // anonymous namespace
+
+bool reloadTimedOut(const LoaderStatus &status) {
+    return status.state == LoaderState::Stale && status.timedOut;
+}
 
 std::string rootCountText(std::size_t n) {
     return std::to_string(n) + (n == 1 ? " root" : " roots");
@@ -458,6 +463,7 @@ void LaneRuns::showChainProgress() {
 
 // A reload still on its way then finds another chain, or none.
 void LaneRuns::clearChain() {
+    reloadRetry_.reset();
     const std::function<void()> done = std::exchange(chain_, {}).done;
     if (done && !stopped_) done();
 }
@@ -501,8 +507,8 @@ void LaneRuns::retryChainLater() {
     retry_ = host_.executor->after(kChainRetry, [this] {
         retryArmed_ = false;
         // A reload on its way runs the next chunk itself, and a chunk running
-        // needs no retry.
-        if (stopped_ || chain_.serial == 0 || chain_.refresh != 0 || chain_.token != 0) return;
+        // needs no retry. Nor does a reload that waits for its next try.
+        if (stopped_ || chain_.serial == 0 || chain_.refresh != 0 || chain_.token != 0 || reloadRetry_) return;
         if (!chainLaneFree()) return retryChainLater();
         refreshThenNextChunk();
     });
@@ -512,6 +518,7 @@ void LaneRuns::retryChainLater() {
 // the reload was asked for, or took it before the reload ended, may have
 // written after its roots were read: then one more reload comes first.
 void LaneRuns::refreshThenNextChunk() {
+    reloadRetry_.reset();
     const std::uint64_t serial = chain_.serial;
     const std::uint64_t refresh = ++lastRefresh_;
     chain_.refresh = refresh;
@@ -520,6 +527,15 @@ void LaneRuns::refreshThenNextChunk() {
     host_.refresh([this, serial, refresh](const LoaderStatus &status) {
         if (stopped_ || chain_.serial != serial || chain_.refresh != refresh) return;
         chain_.refresh = 0;
+        if (!chain_.roots.finished() && reloadTimedOut(status) && chain_.reloadsTimedOut < std::size(kReloadRetryWaits)) {
+            const Millis wait = kReloadRetryWaits[chain_.reloadsTimedOut++];
+            logInfo("propose: the status reload timed out; trying again in " + std::to_string(wait.count() / 1000) + " s");
+            reloadRetry_ = host_.executor->after(wait, [this] {
+                if (!stopped_) refreshThenNextChunk();
+            });
+            return;
+        }
+        chain_.reloadsTimedOut = 0;
         if (!chain_.roots.finished() && status.state != LoaderState::Ready) {
             // The view kept is the old one, without what was just written.
             return stopChain(std::string("the status reload failed (") + loaderStateName(status.state) +
