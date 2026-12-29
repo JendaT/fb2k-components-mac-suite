@@ -184,3 +184,20 @@ test("bootstrap: self-released and no-label credits never become label entries",
     rmSync(nlTree, { recursive: true, force: true });
   }
 });
+
+test("bootstrap: a catalogue number at the end of a single label field is not part of the label", () => {
+  const root = mkdtempSync(join(tmpdir(), "intake-bootstrap-label-"));
+  const add = (artist: string, block: string) => {
+    const dir = join(root, COLL_A, artist, `${artist} [2008] Album (2008; ${block})`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "01 - Track.flac"), "");
+  };
+  try {
+    ["Some Label SR 002", "Some Label SR 003", "Some Label", "Hall 12", "Not On Label NOL 001"].forEach((l, i) => add(`Artist ${"ABCDE"[i]}`, l));
+    expect(bootstrapTrees([{ path: root, weight: 1 }]).labels.labels).toEqual({
+      "Some Label": { [COLL_A]: 3 }, "Hall 12": { [COLL_A]: 1 },
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

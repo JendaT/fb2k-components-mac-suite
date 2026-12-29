@@ -131,6 +131,12 @@ once, cache into `genre-map.yaml` under `aliases:`.
 From `label-map.yaml`: P(folder|label) from the label's release distribution
 in the existing tree (labels are highly genre-coherent — Ultimae ⇒ Psychill).
 Catches "new artist, known label".
+A catalogue number that a folder name's single block field leaves at the end
+(`Some Label SR 002`) is not part of the label: `bootstrap` counts the release
+for `Some Label`, and keys of an older map that carry one count together with
+it. Only a clear number comes off (a code of capitals and digits, or the
+label's own name again with a number); `Hall 12`, `QX 12` and `Some Label (3)`
+stay whole. Folder names and tags keep the field as it is.
 
 ### Tier 3 — similarity vote
 - Last.fm `artist.getSimilar` (API client exists in the suite / scrobbler):
@@ -1048,8 +1054,8 @@ Decisions made during implementation; normative for schema v1 consumers.
   fields, "_" separates words inside a field, the catno field is optional,
   source token WEB/CD/VINYL/TAPE/FLAC/MP3, extra fields may follow it, the
   group may be mixed case);
-  `paren_year_dash` `(YYYY) Artist - Title` 0.75;
-  `dash_year` `Artist - Title (YYYY)` / `[YYYY]` 0.75;
+  `paren_year_dash` `(YYYY) Artist - Title`, `[YYYY] …` or `YYYY - …` 0.75;
+  `dash_year` `Artist - YYYY - Title`, `Artist - Title (YYYY)` / `[YYYY]` 0.75;
   `dash` `Artist - Title` 0.5;
   `paren_year` `(YYYY) Title` 0.5 (no artist; the artist sits in a parent
   dir, as in discography dumps).
@@ -1057,7 +1063,10 @@ Decisions made during implementation; normative for schema v1 consumers.
   (U+2014) between artist and title. A name with no spaces that contains
   `_-_` is read with underscores as spaces by the dash grammars (after the
   scene grammar was tried on the original), so `VA_-_Compilation_Title` gives
-  artist "VA". Whitespace runs inside every parsed field collapse to one
+  artist "VA". They read a name without a leading `[CAT001]` or `(CAT 001)`,
+  which is the catno, and without trailing blocks of format words only
+  (`[WEB-FLAC]`, `(24bit FLAC)`). A full date as the artist (`31.01.2020 - …`)
+  is no parse; a plain number is a name (`1984`). Whitespace runs inside every parsed field collapse to one
   space.
 - **Label blocks** (`(…; …)` after `[YYYY] Title`, `[…, …]` likewise): the
   block is split into fields; fields that are a 4-digit year, a format token

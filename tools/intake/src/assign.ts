@@ -6,7 +6,7 @@
 
 import type { AssignConfig, Proposal, RankedFolder, Sidecar, StructureSlot, Tier, TierDef } from "./types.ts";
 import type { FolderCounts, GenreMap, LabelMap, StyleMap } from "./rules.ts";
-import { findKey } from "./rules.ts";
+import { findKey, labelCounts } from "./rules.ts";
 import { libraryLayout, NO_LIBRARY, readCollection, sanitizeComponent, type LibraryProbe } from "./layout.ts";
 import { isNoLabel, isVariousArtists, normKey, round2 } from "./util.ts";
 
@@ -137,8 +137,8 @@ export async function artistPrior(
 /** Tier 2 — label prior. */
 export function labelPrior(label: string | null, labels: LabelMap): FolderCounts {
   if (!label) return {};
-  const key = findKey(labels.labels, label);
-  return key ? normalizeDist(labels.labels[key]!).dist : {};
+  const counts = labelCounts(labels, label);
+  return counts ? normalizeDist(counts).dist : {};
 }
 
 /** Tier 3a — similarity vote: known similar artists vote for their folders. */

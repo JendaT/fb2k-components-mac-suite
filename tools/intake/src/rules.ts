@@ -13,6 +13,7 @@ import { parseRulesYaml, RulesError, shown } from "./config.ts";
 import { atomicWrite } from "./discogs.ts";
 import { fold } from "./fold.ts";
 import { GENRE_MAP_LOCK, withLock } from "./lock.ts";
+import { bareLabel } from "./naming.ts";
 import { normKey } from "./util.ts";
 
 export type FolderCounts = Record<string, number>; // collection -> count
@@ -370,6 +371,28 @@ export function recordPlacement(map: GenreMap, artist: string, collection: strin
  * stale. Anything that removes or renames keys must do the same.
  */
 const keyIndex = new WeakMap<object, Map<string, string>>();
+
+const labelIndex = new WeakMap<LabelMap, Map<string, FolderCounts>>();
+
+/**
+ * A label's counts, case- and diacritic-insensitive, null when there are
+ * none. Keys that are the same label with a catalogue number (bareLabel; maps
+ * built before bootstrap took it off) count together.
+ */
+export function labelCounts(map: LabelMap, label: string): FolderCounts | null {
+  let index = labelIndex.get(map);
+  if (!index) {
+    index = new Map();
+    for (const [key, counts] of Object.entries(map.labels)) {
+      const k = normKey(bareLabel(key));
+      const sum = index.get(k) ?? {};
+      for (const [collection, n] of Object.entries(counts)) sum[collection] = (sum[collection] ?? 0) + n;
+      index.set(k, sum);
+    }
+    labelIndex.set(map, index);
+  }
+  return index.get(normKey(bareLabel(label))) ?? null;
+}
 
 /** Case/diacritic-insensitive lookup helper for map keys. */
 export function findKey<T>(obj: Record<string, T>, name: string): string | null {

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_CONFIG, incomeFor, loadConfig, loadIncome } from "../src/config.ts";
-import { albumFromTags, parseDirName } from "../src/naming.ts";
+import { bareLabel, albumFromTags, parseDirName } from "../src/naming.ts";
 import { parseFilename } from "../src/tags.ts";
 import {
   DISC_DIR_RE, decodeDiscInTrack, discNumberFromDirName, hasVariousArtistsPrefix, isJunkFile, isNoLabel, isVariousArtists,
@@ -129,6 +129,53 @@ test("naming: shapes that keep their current parse", () => {
   expect(parseDirName("First-Second Name - Album")).toMatchObject({ grammar: "dash", artist: "First-Second Name", album: "Album" });
   expect(parseDirName("Artist Name - Album Name (2011) [FLAC]")).toMatchObject({ grammar: "dash_year", album: "Album Name", year: "2011" });
   expect(parseDirName("Artist Name [2011] Album - Part Two")).toMatchObject({ grammar: "bracket_year", album: "Album - Part Two" });
+});
+
+test("naming: dash names with a catalogue number, a year or format blocks around them", () => {
+  const cases: [string, Record<string, unknown> | null][] = [
+    ["Artist Name - 2022 - Album Name 3", { grammar: "dash_year", score: 0.75, artist: "Artist Name", album: "Album Name 3", year: "2022" }],
+    ["Artist Name - 2022 - Album Name (2022) (flac)", { grammar: "dash_year", artist: "Artist Name", album: "Album Name", year: "2022" }],
+    ["2001 -Artist Name - Album Name", { grammar: "paren_year_dash", score: 0.75, artist: "Artist Name", album: "Album Name", year: "2001" }],
+    ["[2001] Artist Name - Album Name", { grammar: "paren_year_dash", artist: "Artist Name", album: "Album Name", year: "2001" }],
+    ["[CAT001] 2013 - VA - Album Name [WEB-FLAC]", { grammar: "paren_year_dash", artist: "VA", album: "Album Name", year: "2013", catno: "CAT001" }],
+    ["(CAT 205) Artist Name - Album Name [24bit FLAC]", { grammar: "dash", score: 0.5, artist: "Artist Name", album: "Album Name", catno: "CAT 205" }],
+    ["[FLAC24] Artist Name - Album Name", { grammar: "dash", artist: "Artist Name", album: "Album Name", year: null, catno: null }],
+    ["[MP3] Artist Name - Album Name", { grammar: "dash", artist: "Artist Name", album: "Album Name", year: null, catno: null }],
+    ["[WEB 320] Artist Name - Album Name", { grammar: "dash", artist: "Artist Name", album: "Album Name", year: null, catno: null }],
+    ["(CD1) Artist Name - Album Name", { grammar: "dash", artist: "Artist Name", album: "Album Name", year: null, catno: null }],
+    ["(CD 2) Artist Name - Album Name", { grammar: "dash", artist: "Artist Name", album: "Album Name", year: null, catno: null }],
+    ["[Disc 1] Artist Name - Album Name", { grammar: "dash", artist: "Artist Name", album: "Album Name", year: null, catno: null }],
+    ["(Vol 2) Artist Name - Album Name", { grammar: "dash", artist: "Artist Name", album: "Album Name", year: null, catno: null }],
+    ["[CAT089] Artist Name - Album Name (2013)", { grammar: "dash_year", artist: "Artist Name", album: "Album Name", year: "2013", catno: "CAT089" }],
+    // A folder named after a day has no artist.
+    ["31.01.2020 - Some Chart", null],
+    ["2023-02-14 - Some Chart", null],
+    // Numbers are names too, and other brackets belong to the title.
+    ["1984 - Album Name", { grammar: "dash", artist: "1984", album: "Album Name", year: null }],
+    ["Artist Name - 1984", { grammar: "dash", artist: "Artist Name", album: "1984", year: null }],
+    ["2000 Voices - Album Name", { grammar: "dash", artist: "2000 Voices", album: "Album Name" }],
+    ["Artist Name - 1999 - 2004", { grammar: "dash", artist: "Artist Name", album: "1999 - 2004", year: null }],
+    ["Artist Name - Album Name - 2013 - FLAC", { grammar: "dash", artist: "Artist Name", album: "Album Name - 2013 - FLAC" }],
+    ["Artist Name - Album Name (Deluxe)", { grammar: "dash", album: "Album Name (Deluxe)" }],
+    ["Artist Name - Album Name [24]", { grammar: "dash", album: "Album Name [24]" }],
+    ["(Artist) Name - Album Name", { grammar: "dash", artist: "(Artist) Name", catno: null }],
+  ];
+  for (const [name, want] of cases) {
+    if (want === null) expect({ name, parsed: parseDirName(name) }).toEqual({ name, parsed: null });
+    else expect({ name, ...parseDirName(name) }).toMatchObject({ name, ...want });
+  }
+});
+
+test("bareLabel: only what is clearly a catalogue number comes off", () => {
+  for (const [field, label] of [
+    ["Some Label SR 002", "Some Label"], ["Some Label SR-002", "Some Label"], ["Some Label SRCD18", "Some Label"],
+    ["Some Label SR802CD", "Some Label"], ["Some Label S001", "Some Label"], ["Some Label inre042", "Some Label"],
+    ["Label Label 045", "Label"], ["Label label 45", "Label"],
+  ]) expect(bareLabel(field!)).toBe(label!);
+  for (const name of [
+    "Hall 12", "QX 12", "4AD", "12k", "Some Label", "Some Label (3)", "Some Label 99", "The Studio54", "Studio 2000",
+    "Some Label Vol 12", "SRCD18", "LABEL CD 97X1", "Label No. 5",
+  ]) expect(bareLabel(name)).toBe(name);
 });
 
 test("album from tags: a trailing source token goes only when the dir parse agrees", () => {

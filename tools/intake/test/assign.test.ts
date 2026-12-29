@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  artistPrior, assign, buildTargetPath, similarVote, styleHint, type AssignInput, type AssignRules, type SimilarArtist,
+  artistPrior, assign, buildTargetPath, labelPrior, similarVote, styleHint, type AssignInput, type AssignRules, type SimilarArtist,
 } from "../src/assign.ts";
 import { loadAssignConfig, loadConfig } from "../src/config.ts";
 import { loadGenreMap, loadLabelMap, loadStyleMap } from "../src/rules.ts";
@@ -487,4 +487,15 @@ test("assign accuracy: top-1 >= 0.90 on the replay corpus", async () => {
       `top-3 ${(acc3 * 100).toFixed(1)}%${misses.length ? `; misses: ${misses.join("; ")}` : ""}`,
   );
   expect(acc1).toBeGreaterThanOrEqual(0.9);
+});
+
+test("label prior: map keys that carry a catalogue number count for their label", () => {
+  const labels = { labels: {
+    "Example Label EXL 001": { [COLL_Y]: 1 }, "Example Label EXL-002": { [COLL_Y]: 2 }, "Example label": { [COLL_Z]: 1 },
+    "Hall 12": { [COLL_Z]: 1 }, "Hall 13": { [COLL_Y]: 1 },
+  } };
+  expect(labelPrior("Example Label", labels)).toEqual({ [COLL_Y]: 0.75, [COLL_Z]: 0.25 });
+  expect(labelPrior("Example Label EXL 003", labels)).toEqual({ [COLL_Y]: 0.75, [COLL_Z]: 0.25 });
+  expect(labelPrior("Hall 12", labels)).toEqual({ [COLL_Z]: 1 });
+  expect(labelPrior("Room", labels)).toEqual({});
 });

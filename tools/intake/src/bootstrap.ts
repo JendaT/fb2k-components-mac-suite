@@ -22,7 +22,7 @@
 
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { parseDirName } from "./naming.ts";
+import { bareLabel, parseDirName } from "./naming.ts";
 import type { GenreMap, LabelMap } from "./rules.ts";
 import { DISC_DIR_RE, hasVariousArtistsPrefix, isJunkDir, isNoLabel, isVariousArtists, round2, sameList } from "./util.ts";
 
@@ -138,7 +138,9 @@ export function bootstrapTrees(trees: readonly TreeSpec[], fs: WalkFs = DISK_WAL
     const who = artist ?? parsed?.artist;
     if (!who) return;
     if (!isVaName(who)) bump(artists, who, collection, w);
-    if (parsed?.label && !isNoLabel(parsed.label)) bump(labels, parsed.label, collection, w);
+    if (!parsed?.label) return;
+    const label = parsed.catno === null ? bareLabel(parsed.label) : parsed.label;
+    if (!isNoLabel(label)) bump(labels, label, collection, w);
   };
 
   // Every tree root and collection folder first: one that cannot be listed
