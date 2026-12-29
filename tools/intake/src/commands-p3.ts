@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { noTargetReason } from "./assign.ts";
-import { audioHashAs } from "./audioHash.ts";
+import { audioHashAs, flacFrames } from "./audioHash.ts";
 import { finish, type CommandResult, type CommonOpts } from "./commands.ts";
 import {
   assignRoots, diskLibraryProbe, identifyRoots, lockRoot, refreshTarget, rootsFromRefs, shimNotice, targetInput,
@@ -407,19 +407,42 @@ function planFiles(root: RootRef): PlacePlan {
  * pre-deletion re-verification). Hashing runs concurrently but the reported
  * failure is still the first one in file order, so messages stay deterministic;
  * a failing tree is hashed in full rather than short-circuiting, which costs
- * I/O only in the exceptional case.
+ * I/O only in the exceptional case. With `from` (the income original), the
+ * audio frames are compared too (framesProblem).
  */
-export async function verifyTree(base: string, audio: { to: string; hash: string }[]): Promise<string | null> {
+export async function verifyTree(base: string, audio: { from?: string; to: string; hash: string }[]): Promise<string | null> {
   const results = await mapLimit(audio, IO_CONCURRENCY, async (a) => {
     const p = join(base, a.to);
     if (!existsSync(p)) return `missing: ${a.to}`;
     const r = await audioHashAs(p, a.hash);
-    if (r.hash === a.hash) return null;
+    if (r.hash === a.hash) {
+      // An unset-MD5 FLAC was just decoded in full: its key covers the frames.
+      if (!a.from || !a.hash.startsWith("flacmd5:") || r.issues.includes("flac_md5_unset")) return null;
+      return framesProblem(a.from, p, a.to);
+    }
     // An unset-MD5 FLAC keyed by its decoded audio cannot be re-checked
     // without the decoder; say so instead of reporting a corrupt copy.
     return r.issues.includes("flac_decoder_missing") ? `flac decoder missing: ${a.to}` : `hash mismatch: ${a.to}`;
   });
   return results.find((r) => r !== null) ?? null;
+}
+
+/**
+ * Why the FLAC `copy` cannot stand in for its income original, or null. A
+ * set STREAMINFO MD5 is read from the header, so a copy whose audio is cut
+ * short has the right key: the length of the audio frames must match too.
+ * That does not catch flipped bytes (a full decode would). An original that
+ * is gone has nothing to compare, and nothing gc could delete.
+ */
+function framesProblem(original: string, copy: string, rel: string): string | null {
+  if (!existsSync(original)) return null;
+  const want = flacFrames(original);
+  const have = flacFrames(copy);
+  if (want === null) return `income original cannot be compared: ${rel} (its FLAC metadata is damaged)`;
+  if (have !== null && have.length === want.length) return null;
+  if (have !== null && have.streamInfo !== want.streamInfo)
+    return `re-encoded in the library: ${rel} (same audio MD5, but other audio frames than the income original, so the copy cannot be checked)`;
+  return `truncated or damaged: ${rel} (${have?.length ?? 0} bytes of audio frames, the income original has ${want.length})`;
 }
 
 export function fsyncFile(path: string): void {

@@ -1,6 +1,7 @@
 // audio_hash per docs/intake/intake-03-contract-spec.md (normative).
 // Tag edits must not change the hash for flac/mp3/wav/aiff.
 
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { ext } from "./util.ts";
 
@@ -144,19 +145,83 @@ async function flacHash(b: Uint8Array): Promise<HashResult> {
   return { hash: "fsha1:" + sha1Of(b), issues: [info.issue] };
 }
 
+/**
+ * Bytes of an ID3v1 and/or APEv2 tag at the end of a file's audio part.
+ * `b` is its end (all of it, or at least the last 160 bytes), `size` its
+ * whole length.
+ */
+function tailTagBytes(b: Uint8Array, size: number): number {
+  let end = b.length;
+  if (end >= 128 && ascii(b, end - 128, 3) === "TAG") end -= 128;
+  // APEv2 footer: 32 bytes ending the tag; size at offset 12 covers items+footer.
+  let ape = 0;
+  if (end >= 32 && ascii(b, end - 32, 8) === "APETAGEX") {
+    const tag = readU32LE(b, end - 32 + 12);
+    const flags = readU32LE(b, end - 32 + 20);
+    const total = tag + (flags & 0x80000000 ? 32 : 0); // header-present flag
+    if (total > 0 && total <= size - (b.length - end)) ape = total;
+  }
+  return b.length - end + ape;
+}
+
 /** MP3: SHA1 of bytes minus ID3v2 head block(s), minus ID3v1/APEv2 tail. */
 function mp3Hash(b: Uint8Array): HashResult {
-  const start = skipId3v2(b);
-  let end = b.length;
-  if (end - start >= 128 && ascii(b, end - 128, 3) === "TAG") end -= 128;
-  // APEv2 footer: 32 bytes ending the tag; size at offset 12 covers items+footer.
-  if (end - start >= 32 && ascii(b, end - 32, 8) === "APETAGEX") {
-    const size = readU32LE(b, end - 32 + 12);
-    const flags = readU32LE(b, end - 32 + 20);
-    const total = size + (flags & 0x80000000 ? 32 : 0); // header-present flag
-    if (total > 0 && total <= end - start) end -= total;
+  const body = b.subarray(skipId3v2(b));
+  return { hash: "mp3sha1:" + sha1Of(body.subarray(0, body.length - tailTagBytes(body, body.length))), issues: [] };
+}
+
+export interface FlacFrames {
+  /** Bytes of the audio frames: the file without its metadata blocks, a leading ID3v2 and a trailing ID3v1/APEv2. */
+  length: number;
+  /** The STREAMINFO block as hex. A re-encode changes it, a cut or damaged copy keeps it. */
+  streamInfo: string;
+}
+
+/**
+ * The extent of a FLAC's audio frames, from header reads alone; null when
+ * the file is not a FLAC, or ends inside its metadata. Its audio_hash is the
+ * MD5 in the header and says nothing about the frames; tag edits change
+ * neither.
+ */
+export function flacFrames(path: string): FlacFrames | null {
+  const fd = openSync(path, "r");
+  try {
+    const size = fstatSync(fd).size;
+    const read = (off: number, len: number): Uint8Array => {
+      const buf = new Uint8Array(len);
+      let got = 0;
+      while (got < len) {
+        const n = readSync(fd, buf, got, len - got, off + got);
+        if (n === 0) break;
+        got += n;
+      }
+      return buf.subarray(0, got);
+    };
+    let off = 0;
+    for (;;) {
+      const head = read(off, 10);
+      const next = head.length === 10 ? skipId3v2(head) : 0;
+      if (next === 0) break;
+      off += next;
+    }
+    if (ascii(read(off, 4), 0, 4) !== "fLaC") return null;
+    off += 4;
+    let streamInfo: string | null = null;
+    for (let last = false; !last;) {
+      const h = read(off, 4);
+      if (h.length < 4) return null;
+      last = (h[0]! & 0x80) !== 0;
+      const len = (h[1]! << 16) | (h[2]! << 8) | h[3]!;
+      if ((h[0]! & 0x7f) === 0) streamInfo ??= Buffer.from(read(off + 4, len)).toString("hex");
+      off += 4 + len;
+    }
+    if (streamInfo === null || off > size) return null;
+    const rest = size - off;
+    const tail = Math.min(rest, 160);
+    return { length: rest - tailTagBytes(read(size - tail, tail), rest), streamInfo };
+  } finally {
+    closeSync(fd);
   }
-  return { hash: "mp3sha1:" + sha1Of(b.subarray(start, end)), issues: [] };
 }
 
 /** RIFF/WAVE: SHA1 of the `data` chunk payload. */

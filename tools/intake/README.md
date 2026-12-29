@@ -371,7 +371,13 @@ blocking for good.
 Execute/gc need `journal.path` in structure.yaml (the NAS location is
 pending confirmation; nothing runs without it). Execute copies and verifies —
 income originals are only ever removed by `gc`, which re-verifies both the
-journal record and the placed files' audio hashes first, then leaves the
+journal record and the placed files' audio hashes first. A FLAC's hash is
+read from its header, so execute, `--resume` and gc also compare the length
+of its audio frames (file size minus tags and metadata) with the income
+original: a truncated copy is refused (`truncated or damaged`), and so is a
+library file that was re-encoded since (`re-encoded in the library`), both
+as `E_VERIFY` with the originals kept. Bytes flipped inside the frames are
+not found; `flac -t` finds those. gc then leaves the
 sidecar behind as a `gc_done` tombstone. gc deletes a root's local files (or
 with `--relocate-dj` moves its audio to the dj zone) all or none: it first
 renames every file into `.intake-gc-<id>/` inside the root's dir (or to its
