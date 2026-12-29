@@ -142,8 +142,8 @@ export function shimCommand(
  * The beets shim as a provider (identify, and release for the MusicBrainz
  * release mode), one run per root under a time limit
  * (`timeoutMs`, structure.yaml `assign.shim_timeout_s`): the shim's network
- * lookups have no overall bound of their own (musicbrainzngs retries a
- * failing request 8 times). A run past the limit is killed with its process
+ * lookups have no overall bound of their own (the shim tries a
+ * failing MusicBrainz request 20 times). A run past the limit is killed with its process
  * group and gives `shim_timeout`; the root is then identified without it, as
  * after any shim error. See runTool for the process group and stop signals.
  * When `cmd` runs `script` and that file is missing, nothing is started:

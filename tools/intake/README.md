@@ -378,8 +378,14 @@ The shim detects the API shape itself:
   in the beets config. The shim gives plugins no stdin, so the interactive
   Discogs login cannot run. chroma/AcoustID adds nothing: beets fingerprints
   during `beet import`, which the shim does not run.
-- A MusicBrainz network failure is logged to stderr and yields zero
-  candidates (exit 0), not an error.
+- A MusicBrainz failure (beets < 2.4) that leaves no candidate is the shim
+  error `beets_error: MusicBrainz not reachable`, stored in
+  `identification.issues`; `propose` does not look such an album up again on
+  its own, `identify --force` does. With beets 2.4+ a failure still reads as
+  no candidates.
+- MusicBrainz turns away a share of all requests at random (HTTP 503). The
+  shim makes musicbrainzngs try such a request again every 1.2 s, up to 20
+  times, instead of after 2, 4, 6 ... 14 s.
 
 The shim reads the beets config from `$BEETSDIR` (default `~/.config/beets`),
 never opens the library database and never writes to the release dir.

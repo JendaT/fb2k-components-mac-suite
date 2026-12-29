@@ -44,8 +44,14 @@ are up to 3 more MusicBrainz candidates from the same search: {"release_id",
 "distance", "title", "date", "country", "format", "catno", "track_count"},
 null where beets has no value; nothing more is fetched. An <mbid> that is
 not a UUID: exit 2. No MusicBrainz release found: {"error":
-"mb_release_not_found"}, exit 3. beets logs a MusicBrainz network failure
-and finds nothing, so that reads as not found too.
+"mb_release_not_found"}, exit 3.
+
+MusicBrainz failures: beets with MusicBrainz built in (< 2.4) only logs one
+and goes on without a result. When that leaves no candidate, in either mode,
+the shim reports {"error": "beets_error: MusicBrainz not reachable"}, exit 3
+(see watch_musicbrainz). With a newer beets a failure still reads as nothing
+found. A request that fails for the moment is tried again after a short
+constant pause (see retry_soon).
 
 Supports beets 1.6 and 2.x. The API shape is detected, not assumed:
 - beets >= 2.4 has no built-in MusicBrainz; every metadata source is a plugin.
@@ -68,11 +74,14 @@ import os
 import re
 import socket
 import sys
+import time
 
 AUDIO_EXTS = {".flac", ".mp3", ".wav", ".aiff", ".aif", ".m4a", ".ogg", ".ape", ".wv", ".dsf", ".dff"}
 SOURCES = {"musicbrainz": "mb", "discogs": "discogs"}
 MAX_CANDIDATES = 5
 SOCKET_TIMEOUT_S = 30  # socket.setdefaulttimeout, in seconds (see main)
+MB_RETRY_PAUSE_S = 1.2  # see retry_soon
+MB_TRIES = 20
 USAGE = "usage: beets_identify.py <release_dir> <file>... --json"
 RELEASE_USAGE = "usage: beets_identify.py --release <mbid>|search <release_dir> <file>... --json"
 MBID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
@@ -103,6 +112,66 @@ def load_metadata_plugins(plugins):
     has MusicBrainz built in, so nothing is loaded there."""
     if not inspect.signature(plugins.load_plugins).parameters:
         plugins.load_plugins()
+
+
+def retry_soon():
+    """MusicBrainz turns away a share of all requests at random (HTTP 503,
+    Retry-After: 1). musicbrainzngs waits 2, 4, 6 ... 14 s between its 8
+    tries, up to 56 s for one request; here it is a constant pause, still
+    above MusicBrainz' limit of 1 request/s, and more tries. Nothing changes
+    when beets does not use musicbrainzngs, or one of another shape."""
+    try:
+        from musicbrainzngs import musicbrainz as client
+
+        safe_read = client._safe_read
+        if "max_retries" not in inspect.signature(safe_read).parameters:
+            return
+        network_error = client.NetworkError
+    except (ImportError, AttributeError):
+        return
+
+    def read(opener, req, body=None, **_):
+        for left in range(MB_TRIES - 1, -1, -1):
+            try:
+                return safe_read(opener, req, body, max_retries=1)
+            except network_error as exc:
+                # Out of its one try it says so in `message`; an error that
+                # it does not retry (no network) has only a cause.
+                if left == 0 or getattr(exc, "message", None) is None:
+                    raise
+            time.sleep(MB_RETRY_PAUSE_S)
+
+    client._safe_read = read
+
+
+def watch_musicbrainz():
+    """The MusicBrainz errors beets meets from now on, as a list that fills:
+    beets logs them and goes on as if nothing was found. Always empty when
+    MusicBrainz is not built into beets (>= 2.4)."""
+    errors = []
+    try:
+        from beets.autotag import mb
+
+        match_album, album_for_id, api_error = mb.match_album, mb.album_for_id, mb.MusicBrainzAPIError
+    except (ImportError, AttributeError):
+        return errors
+
+    def watched_match(*args, **kwargs):  # a generator, as match_album: it fails while it is read
+        try:
+            yield from match_album(*args, **kwargs)
+        except api_error as exc:
+            errors.append(exc)
+            raise
+
+    def watched_id(*args, **kwargs):
+        try:
+            return album_for_id(*args, **kwargs)
+        except api_error as exc:
+            errors.append(exc)
+            raise
+
+    mb.match_album, mb.album_for_id = watched_match, watched_id
+    return errors
 
 
 def album_candidates(autotag, items, search_ids=None):
@@ -334,15 +403,21 @@ def main():
         try:
             items = [Item.from_path(os.fsencode(os.path.join(release_dir, f))) for f in files]
             load_metadata_plugins(plugins)
+            retry_soon()
+            mb_errors = watch_musicbrainz()
             if release is None:
                 rel_of = {item.path: f for item, f in zip(items, files)}
                 doc = {"candidates": serialize(album_candidates(autotag, items), rel_of)}
             else:
                 doc = release_mode(autotag, items, files, release)
         except ReleaseNotFound:
-            fail(3, "mb_release_not_found")
+            doc = None
         except Exception as exc:  # network failures, beets internals
             fail(3, "beets_error: %s" % exc)
+    if mb_errors and (doc is None or doc.get("candidates") == []):
+        fail(3, "beets_error: %s" % (getattr(mb_errors[0], "reason", None) or mb_errors[0]))
+    if doc is None:
+        fail(3, "mb_release_not_found")
     emit(doc)
 
 

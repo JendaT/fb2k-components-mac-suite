@@ -375,8 +375,9 @@ behaviour as built; constants are named with their file under
   extra request: search results, the fetches already made, or, for a
   release by id, the identification's stored candidates.
 - **Issues** when a source gives nothing: `beets_unavailable` (shim or
-  beets missing), `mb_release_not_found` (beets does not tell "not found"
-  from "unreachable"), `shim_timeout`, `mb_offline_miss`, `mb_weak_match`,
+  beets missing), `mb_release_not_found` (beets 2.4+ does not tell "not
+  found" from "unreachable"; with an older one an outage is `beets_error:
+  MusicBrainz not reachable`), `shim_timeout`, `mb_offline_miss`, `mb_weak_match`,
   `discogs_token_missing`, `discogs_token_file_mode`, `discogs_unreachable`,
   `discogs_offline_miss`, `discogs_release_not_found`, `discogs_weak_match`.
   Any other shim error is passed on as named (`shim_bad_output`,

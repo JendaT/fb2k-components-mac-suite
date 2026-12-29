@@ -36,8 +36,9 @@
 //   still write); offline (read only; a miss is no MusicBrainz column and
 //   the issue `mb_offline_miss`). Errors are never cached.
 // - Issues: the shim not starting (`shim_unavailable`) or beets missing,
-//   `beets_unavailable`; `mb_release_not_found` (beets swallows network
-//   failures, so it means "not found or unreachable"); `shim_timeout`; any
+//   `beets_unavailable`; `mb_release_not_found` (beets 2.4+ swallows
+//   network failures, so there it means "not found or unreachable"; an
+//   older beets gives `beets_error: MusicBrainz not reachable`); `shim_timeout`; any
 //   other shim error as the shim or the CLI names it.
 // - Values: album artist credit, album, date, label, catno and the release
 //   MBID; per matched file title, artist credit, track and disc number and
