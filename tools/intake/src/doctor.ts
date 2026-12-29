@@ -6,6 +6,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import type { CommandResult } from "./commands.ts";
+import { configFile, readConfigToml, RulesError } from "./config.ts";
 import { discogsTokenFile, loadDiscogsToken } from "./discogs.ts";
 import { runTool, type ToolRun } from "./proc.ts";
 import { findInterpreter, type InterpreterOptions, type InterpreterSource } from "./python.ts";
@@ -77,7 +78,17 @@ export async function cmdDoctor(deps: DoctorDeps = {}): Promise<CommandResult<Do
     return found === null ? null : resolve(found);
   };
 
-  const { python, source } = findInterpreter(env, deps.interpreter);
+  // A config.toml the commands refuse (E_BAD_RULES) has no field in the
+  // report: a person gets a notice, and the next step names the interpreter.
+  const file = deps.interpreter?.configFile ?? configFile(env);
+  let broken: string | null = null;
+  try {
+    readConfigToml(file);
+  } catch (e) {
+    if (!(e instanceof RulesError)) throw e;
+    broken = e.message;
+  }
+  const { python, source } = findInterpreter(env, broken === null ? deps.interpreter : { ...deps.interpreter, configFile: "" });
   // A name is looked up on PATH, as at a spawn; anything else is a path.
   const found = python.includes("/") ? (existsSync(python) ? resolve(python) : null) : which(python);
   const probe = found === null ? ("not_found" as const) : await probePython(found, env, deps);
@@ -98,7 +109,7 @@ export async function cmdDoctor(deps: DoctorDeps = {}): Promise<CommandResult<Do
     discogs_token: tokenState(env),
     discogs_token_file: resolve(discogsTokenFile(env)),
   };
-  return { data, errors: [], exitCode: 0 };
+  return { data, errors: [], exitCode: 0, ...(broken === null ? {} : { notices: [`commands that read it fail: ${broken}`] }) };
 }
 
 /** The versions an interpreter reports, or why it reports none. Starts it at most once. */

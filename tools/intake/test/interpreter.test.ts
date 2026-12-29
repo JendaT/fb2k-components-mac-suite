@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { configFile, rulesDir } from "../src/config.ts";
+import { configFile, rulesDir, RulesError } from "../src/config.ts";
 import { shimCommand } from "../src/providers.ts";
 import { BEET_EXTRA_DIRS, findBeet, pythonInterpreter } from "../src/python.ts";
 
@@ -68,9 +68,15 @@ test("2. config.toml python wins over beet; ~/ is expanded", () => {
   expect(pythonInterpreter({ PATH: path }, opts('python = "~/venvs/beets/bin/python"\n'))).toBe(
     join(homedir(), "venvs/beets/bin/python"),
   );
-  // Unset, empty, not a string or not TOML: on to beet.
-  for (const content of ['rules_dir = "/r"\n', 'python = ""\n', "python = 3\n", "python = [\n"]) {
+  // Unset or empty: on to beet.
+  for (const content of ['rules_dir = "/r"\n', 'python = ""\n']) {
     expect(pythonInterpreter({ PATH: path }, opts(content))).toBe("/beet/python3.10");
+  }
+  // Not a string or not TOML: refused, never another Python without a word.
+  for (const content of ["python = 3\n", "python = [\n"]) {
+    const o = opts(content);
+    expect(() => pythonInterpreter({ PATH: path }, o)).toThrow(RulesError);
+    expect(pythonInterpreter({ INTAKE_PYTHON: "/env/python3", PATH: path }, o)).toBe("/env/python3");
   }
 });
 

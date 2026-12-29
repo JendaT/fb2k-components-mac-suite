@@ -22,21 +22,31 @@ export function configFile(env: Record<string, string | undefined> = process.env
   return env.INTAKE_CONFIG_FILE || DEFAULT_CONFIG_FILE;
 }
 
-/** config.toml parsed; null when it is missing, unreadable or not valid TOML. */
+/**
+ * config.toml parsed; null when there is none. A file that cannot be read or
+ * parsed, or whose `rules_dir` or `python` is not a string, throws a
+ * RulesError (E_BAD_RULES): taken as "no configuration" it would send the
+ * person looking for a missing file, and beets to another Python. Only what
+ * needs a value of it reads the file: not `version`, `init`, `bootstrap
+ * --out`, nor anything whose environment variable is set.
+ */
 export function readConfigToml(path: string = configFile()): Record<string, unknown> | null {
   if (!existsSync(path)) return null;
+  let doc: Record<string, unknown>;
   try {
-    const parsed = Bun.TOML.parse(readFileSync(path, "utf8"));
-    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : null;
-  } catch {
-    return null;
+    doc = Bun.TOML.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+  } catch (e) {
+    throw new RulesError(path, null, e instanceof Error ? e.message : String(e));
   }
+  for (const key of ["rules_dir", "python"])
+    if (doc[key] !== undefined && typeof doc[key] !== "string") throw new RulesError(path, key, `must be a path in quotes, got ${shown(doc[key])}`);
+  return doc;
 }
 
 /**
  * config.toml `python = "..."`: the Python interpreter for the beets shim and
  * tag_io (src/python.ts pythonInterpreter), a leading `~/` expanded. Null when
- * unset, empty or not a string.
+ * unset or empty.
  */
 export function configPython(path: string = configFile()): string | null {
   const python = readConfigToml(path)?.["python"];
@@ -82,7 +92,8 @@ export function rulesFilesIn(dir: string | null): string[] {
 
 /**
  * A rules file the CLI cannot use: a YAML syntax error, or a value the CLI
- * checks and refuses (income.yaml, structure.yaml, the maps' entries). The message names
+ * checks and refuses (income.yaml, structure.yaml, the maps' entries), or
+ * the same in config.toml (readConfigToml). The message names
  * the file and, when known, the key. cli.ts reports it as `E_BAD_RULES`
  * (exit 2, `path` = the file) for the command that loaded the file.
  */

@@ -100,6 +100,23 @@ test("path: INTAKE_RULES_DIR made absolute, else config.toml's rules_dir", () =>
   });
 });
 
+test("a config.toml that cannot be used is E_BAD_RULES naming it, not a missing configuration", () => {
+  const rules = w.mkdir("toml-ok");
+  for (const text of [`rules_dir = "${rules}\n`, "rules_dir = 3\n"]) {
+    const config = w.file("broken.toml", text);
+    const env = childEnv(w.dir, { INTAKE_CONFIG_FILE: config });
+    for (const args of [["status"], ["collections"], ["propose", "--all-resolved"]]) {
+      expect(runCli([...args, "--json"], env).json()).toMatchObject({ data: null, errors: [{ code: "E_BAD_RULES", path: config }] });
+    }
+    // What needs nothing of it still works.
+    expect(runCli(["version", "--json"], env).code).toBe(0);
+    expect(runCli(["doctor", "--json"], { ...env, INTAKE_PYTHON: "/nonexistent/python" }).code).toBe(0);
+    const spec = w.file("spec.json", "{}");
+    expect(runCli(["init", "--rules-dir", join(w.dir, "new"), "--spec", spec, "--json"], env).json().errors[0].code).toBe("E_BAD_ARGS");
+    expect(runCli(["status", "--json"], { ...env, INTAKE_RULES_DIR: rules }).json().errors[0].code).toBe("E_NO_RULES");
+  }
+});
+
 test("for a person: the message says so when no folder is configured", () => {
   const r = runCli(["status"], childEnv(w.dir));
   expect(r.code).toBe(2);

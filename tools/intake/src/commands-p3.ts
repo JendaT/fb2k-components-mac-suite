@@ -19,7 +19,9 @@ import { clearImmutableTree, immutablePaths, setImmutable } from "./fflags.ts";
 import { CLI_VERSION, type JsonError, type Status, type StructureSlot, type TagChoices, type TierDef } from "./types.ts";
 import { appendJournal, findPlacedRecord, findRecord, nextSeq, sameTarget } from "./journal.ts";
 import type { LockHandle } from "./lock.ts";
+import { buildProviders } from "./providers.ts";
 import { writeProvenance, type ProvenanceTags } from "./provenance.ts";
+import { pythonInterpreter } from "./python.ts";
 import { loadGenreMap, loadLabelMap, loadStyleMap, recordPlacement, updateGenreMap } from "./rules.ts";
 import { readSidecar } from "./sidecar.ts";
 import { expandChanges } from "./tagchoices.ts";
@@ -186,8 +188,10 @@ export async function cmdPropose(args: string[], opts: ProposeOpts, deps: P2Deps
   const shimErrors: string[] = [];
   // One library probe for the run: its listings are shared by every root.
   const library = deps.library ?? diskLibraryProbe();
-  const p2deps: P2Deps = { ...deps, library };
   const assignCfg = loadAssignConfig();
+  const p2deps: P2Deps = {
+    ...deps, library, providers: deps.providers ?? buildProviders({ shimTimeoutMs: assignCfg.shim_timeout_s * 1000 }),
+  };
   const rdir = rulesDir();
   // The maps assign reads, read before any root is touched: a malformed one
   // fails the command (E_BAD_RULES) before identify writes a sidecar or an
@@ -573,6 +577,7 @@ export async function cmdExecute(
   // Each placement then updates the file as it is at that moment.
   const rdir = rulesDir();
   if (rdir) loadGenreMap(rdir);
+  if (!deps.tagIo) pythonInterpreter(); // so does a config.toml that cannot be used
 
   for (const root of roots) {
     // The root's lock, held from before `placing` until its last write (the

@@ -115,6 +115,16 @@ describe("python.path and source: the first that names one", () => {
   });
 });
 
+test("a config.toml that cannot be used: the next step names the interpreter, and a person is told", async () => {
+  const python = fakePython("env/python3");
+  for (const text of ['rules_dir = "/r\n', "rules_dir = 3\n"]) {
+    w.file("config.toml", text);
+    const r = await cmdDoctor({ env: { ...env, INTAKE_PYTHON: python }, interpreter: { extraDirs: [] } });
+    expect(r).toMatchObject({ errors: [], exitCode: 0, data: { python: { path: python, source: "env" } } });
+    expect(r.notices).toEqual([expect.stringContaining(join(w.dir, "config.toml"))]);
+  }
+});
+
 describe("python.error", () => {
   const run = async (body: string, deps: DoctorDeps = {}) => doctor({ INTAKE_PYTHON: fakePython("py/python3", body) }, deps);
   const failed = { version: null, error: "failed" };

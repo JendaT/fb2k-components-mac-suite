@@ -70,7 +70,9 @@ income.yaml or structure.yaml, such as a decimal comma, a mistyped threshold
 or `{placeholder}`, or a tier without a root; the full list is under "Config"
 in doc 02) fails that command with `E_BAD_RULES`, exit 2, `path`
 the file, the message naming the file and, where known, the key. A key the CLI
-does not know is ignored; human mode says so.
+does not know is ignored; human mode says so. A `config.toml` that does not
+parse, or whose `rules_dir` or `python` is not a string, is `E_BAD_RULES` too,
+for a command that needs a value from it (`doctor` prints a notice instead).
 
 Concurrent runs (the per-album lock, `src/lock.ts`): every command that
 writes a sidecar (scan, resolve, identify, assign, propose, approve, reject,

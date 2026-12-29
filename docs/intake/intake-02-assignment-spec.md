@@ -212,7 +212,10 @@ music-rules/
 ├── overrides.log.yaml   # append-only feedback events
 └── docs/music.hq-structure.md
 ```
-CLI locates it via `INTAKE_RULES_DIR` env or `~/.config/intake/config.toml`.
+CLI locates it via `INTAKE_RULES_DIR` env or `~/.config/intake/config.toml`. A
+`config.toml` that does not parse, or whose `rules_dir` or `python` is not a
+string, is `E_BAD_RULES` (`path`: that file) for a command that needs a value
+from it.
 The public repo contains schema docs + fixtures only, never the real maps.
 
 ## Library layout and credit rules (amendment 003)
