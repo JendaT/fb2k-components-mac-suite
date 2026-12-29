@@ -1080,8 +1080,9 @@ are CLI commands on the mutation lane.
   view at its end: the scan's own sidecars reload it meanwhile). It is
   proposed like any written root, if it is resolved now. A `new` root that
   has either is kept and flagged: its tooltip reads "needs review: files
-  changed after the first scan", and only `intake resolve --force <id>` in
-  Terminal takes the new files in.
+  changed after the first scan", and only `intake resolve --force
+  "<album folder>"` in Terminal takes the new files in (it takes the folder,
+  not the id, and discards the identification and the proposal).
 - **End:** every path releases the lane once; a run in which a process
   ran is followed by one reload. Errors never open a sheet or alert.
 - **Log,** all Info, never an Error line: `auto-scan: scanning income

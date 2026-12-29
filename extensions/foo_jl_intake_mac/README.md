@@ -336,7 +336,8 @@ income folder is scanned without a menu item:
   tracks that reach a folder after its scan are not added to it. With CLI
   0.5.0 the next scan adds them to a release that is still new, or marks it
   as needing review if it has an identification or a proposal (then run
-  `intake resolve --force <id>` in Terminal).
+  `intake resolve --force "<album folder>"` in Terminal; it takes the folder,
+  not the id, and discards the identification and the proposal).
 
 The status bar shows the scan ("Scanning income local…") and its result
 ("Scanned local: 3 new albums", "Scanned local, proposed 2 albums", with
