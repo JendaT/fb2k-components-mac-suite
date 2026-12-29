@@ -17,7 +17,7 @@ import {
 import { loadAssignConfig, loadIncome, loadP3Config, rulesDir } from "./config.ts";
 import { clearImmutableTree, immutablePaths, setImmutable } from "./fflags.ts";
 import { CLI_VERSION, type JsonError, type Status, type StructureSlot, type TagChoices, type TierDef } from "./types.ts";
-import { appendJournal, findPlacedRecord, findRecord, nextSeq } from "./journal.ts";
+import { appendJournal, findPlacedRecord, findRecord, nextSeq, sameTarget } from "./journal.ts";
 import { writeProvenance, type ProvenanceTags } from "./provenance.ts";
 import { loadGenreMap, loadLabelMap, loadStyleMap, recordPlacement, saveGenreMap, type GenreMap } from "./rules.ts";
 import { readSidecar } from "./sidecar.ts";
@@ -811,7 +811,7 @@ async function resumeRoot(root: RootRef, journalPath: string, opts: CommonOpts, 
   const plan = planFiles(root);
   const choices = sc.tag_choices?.undo_id ? sc.tag_choices : null;
   if (target && existsSync(target) && (await verifyTree(target, plan.audio)) === null) {
-    let record = findPlacedRecord(journalPath, sc.id);
+    let record = findPlacedRecord(journalPath, sc.id, target);
     if (choices && !opts.dryRun && !undoRecordExists(journalPath, sc.id, choices.undo_id!)) {
       let files: UndoFile[];
       try {
@@ -844,7 +844,7 @@ async function resumeRoot(root: RootRef, journalPath: string, opts: CommonOpts, 
     writeSidecarWithEvent(root, "placed", opts.dryRun);
     return { id: sc.id, root_path: root.dir, resumed: "completed", target_path: target };
   }
-  if (target) removeTemp(join(dirname(target), `.intake-tmp-${sc.id}`));
+  if (target && !opts.dryRun) removeTemp(join(dirname(target), `.intake-tmp-${sc.id}`));
   if (choices) choices.undo_id = null;
   sc.status = "approved";
   writeSidecarWithEvent(root, "execute_reverted", opts.dryRun);
@@ -1275,7 +1275,7 @@ export async function cmdGc(args: string[], opts: GcOpts): Promise<CommandResult
       }
       // Re-verify against the journal before touching anything (doc 03).
       const record = findRecord(cfg.journal_path, placed.journal_seq);
-      if (!record || record.event !== "placed" || record.target_path !== placed.target_path) {
+      if (!record || record.event !== "placed" || !sameTarget(record.target_path, placed.target_path)) {
         errors.push({ code: "E_NO_JOURNAL", msg: "journal record missing or mismatched", path: root.dir });
         continue;
       }

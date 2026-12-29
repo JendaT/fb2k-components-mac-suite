@@ -81,14 +81,16 @@ test("a write from outside this process invalidates the cache", () => {
   expect(nextSeq(path)).toBe(1);
 });
 
-test("findPlacedRecord returns the latest placed record for an id", () => {
+test("findPlacedRecord returns the latest placed record for an id and target", () => {
   const path = tmpJournal();
   appendJournal(path, rec(1, { sidecar_id: "itk_a" }));
   appendJournal(path, rec(2, { sidecar_id: "itk_b" }));
   appendJournal(path, rec(3, { sidecar_id: "itk_a", target_path: "/library/x/replaced" }));
   appendJournal(path, rec(4, { sidecar_id: "itk_a", event: "gc_done" }));
-  expect(findPlacedRecord(path, "itk_a")?.target_path).toBe("/library/x/replaced");
-  expect(findPlacedRecord(path, "itk_c")).toBeNull();
+  appendJournal(path, rec(5, { sidecar_id: "itk_a", target_path: "/library/x/other" }));
+  expect(findPlacedRecord(path, "itk_a", "/library/x/replaced")?.seq).toBe(3);
+  expect(findPlacedRecord(path, "itk_a", "/library/x/unknown")).toBeNull();
+  expect(findPlacedRecord(path, "itk_c", "/library/x/replaced")).toBeNull();
 });
 
 test("a torn final line is tolerated, and the next append is not glued to it", () => {

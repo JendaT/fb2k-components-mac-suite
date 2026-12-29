@@ -100,8 +100,17 @@ export function findRecord(path: string, seq: number): JournalRecord | null {
   return records(path).find((r) => r.seq === seq) ?? null;
 }
 
-export function findPlacedRecord(path: string, sidecarId: string): JournalRecord | null {
+/** Whether two target paths are the same, whatever their Unicode form. */
+export const sameTarget = (a: string, b: string): boolean => a.normalize("NFC") === b.normalize("NFC");
+
+/**
+ * The latest `placed` record of `sidecarId` at `targetPath`. The id alone is
+ * not enough: it derives from the income folder's name and path, so an album
+ * downloaded into a folder of the same name has the same one.
+ */
+export function findPlacedRecord(path: string, sidecarId: string, targetPath: string): JournalRecord | null {
   let found: JournalRecord | null = null;
-  for (const r of records(path)) if (r.sidecar_id === sidecarId && r.event === "placed") found = r;
+  for (const r of records(path))
+    if (r.sidecar_id === sidecarId && r.event === "placed" && sameTarget(r.target_path, targetPath)) found = r;
   return found;
 }
