@@ -1,6 +1,6 @@
 // Fixtures of the library tag write tests (src/libwrite.ts; tag-apply on a
 // release in the library): fake FLAC files whose audio_hash key is their
-// STREAMINFO MD5 and whose "tags" are a JSON block after it, so a fake
+// STREAMINFO MD5 and whose "tags" are a JSON metadata block after it, so a fake
 // tag_io rewrites real bytes in place of mutagen while the key stays the
 // same; placed releases (a library dir, a sidecar or none, the journal's
 // placed record); file flags; snapshots for "nothing changed". Synthetic
@@ -19,28 +19,39 @@ export const OLD_MTIME_S = 1577934245.5;
 
 const MAGIC = "TAGS";
 const HEAD = 4 + 4 + 34;
+/** The "audio frames", the same length whatever the tags. */
+const FRAMES = Buffer.alloc(200, 0x5a);
 
-/** A fake FLAC: `fLaC`, one STREAMINFO block holding `md5`, then MAGIC and the tags as JSON. */
+/** What follows STREAMINFO: the last metadata block (MAGIC, the tags as JSON), then the frames. */
+function tagsAndFrames(tags: TagValues): Buffer {
+  const body = Buffer.from(MAGIC + JSON.stringify(tags), "utf8");
+  const head = Buffer.alloc(4);
+  head.writeUInt32BE(body.length);
+  head[0] = 0x80 | 2; // last metadata block, type 2 (APPLICATION)
+  return Buffer.concat([head, body, FRAMES]);
+}
+
+/** A fake FLAC: `fLaC`, one STREAMINFO block holding `md5`, the tags' block and the frames. */
 export function fakeFlac(md5: string, tags: TagValues): Buffer {
   const head = Buffer.alloc(HEAD);
   head.write("fLaC", 0, "latin1");
-  head[4] = 0x80; // last metadata block, type 0 (STREAMINFO)
   head[7] = 34;
   Buffer.from(md5, "hex").copy(head, 8 + 18);
-  return Buffer.concat([head, Buffer.from(MAGIC + JSON.stringify(tags), "utf8")]);
+  return Buffer.concat([head, tagsAndFrames(tags)]);
 }
 
 /** The tags of a fake FLAC. */
 export function fakeTags(path: string): TagValues {
   const b = readFileSync(path);
-  if (b.subarray(HEAD, HEAD + 4).toString("latin1") !== MAGIC) throw new Error(`not a fake FLAC: ${path}`);
-  return JSON.parse(b.subarray(HEAD + 4).toString("utf8"));
+  const start = HEAD + 4;
+  if (b.subarray(start, start + 4).toString("latin1") !== MAGIC) throw new Error(`not a fake FLAC: ${path}`);
+  return JSON.parse(b.subarray(start + 4, start + b.readUIntBE(HEAD + 1, 3)).toString("utf8"));
 }
 
 /** Rewrite a fake FLAC's tags (an edit made elsewhere, e.g. in foobar2000), keeping its STREAMINFO. */
 export function editFakeTags(path: string, tags: TagValues): void {
   const b = readFileSync(path);
-  writeFileSync(path, Buffer.concat([b.subarray(0, HEAD), Buffer.from(MAGIC + JSON.stringify(tags), "utf8")]));
+  writeFileSync(path, Buffer.concat([b.subarray(0, HEAD), tagsAndFrames(tags)]));
 }
 
 const nfcKey = (v: readonly string[] | undefined) => JSON.stringify((v ?? []).map((s) => s.normalize("NFC")));
@@ -98,7 +109,7 @@ export function fileTagIo(o: FileTagIoOptions = {}): FileTagIo {
         if (written.length > 0 || o.corrupt) {
           const b = readFileSync(path);
           if (o.corrupt) b[8 + 18] = b[8 + 18]! ^ 0xff;
-          writeFileSync(path, Buffer.concat([b.subarray(0, HEAD), Buffer.from(MAGIC + JSON.stringify(tags), "utf8")]));
+          writeFileSync(path, Buffer.concat([b.subarray(0, HEAD), tagsAndFrames(tags)]));
         }
         return { path: f.path, written, conflict, error: null, detail: null };
       });

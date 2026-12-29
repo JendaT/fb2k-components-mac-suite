@@ -367,7 +367,7 @@ export async function writeLibrary(w: LibraryWrite): Promise<LibraryWriteResult>
     }
     for (const f of files) fsyncFile(join(newDir, f.path));
     hook("verify", null);
-    const bad = await verifyTree(newDir, files.map((f) => ({ to: f.path, hash: f.audio_hash })));
+    const bad = await verifyTree(newDir, files.map((f) => ({ from: join(dir, f.path), to: f.path, hash: f.audio_hash })));
     if (bad) throw new WriteFailure("E_VERIFY", `verify failed: ${bad}`);
 
     // -- 2. write-ahead --

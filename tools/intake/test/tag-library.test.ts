@@ -17,7 +17,7 @@
 // (skipped when there is none). Synthetic names, temp dirs, no network.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { resolveReleases } from "../src/address.ts";
 import { audioHash } from "../src/audioHash.ts";
@@ -347,6 +347,25 @@ describe("an injected failure in each phase renames everything back", () => {
     const before = snapshot(rel.dir);
     const r = await apply([rel.id], { choices: choicesFile(CHOICES) }, fileTagIo({ corrupt: true }));
     expect(r.errors).toEqual([{ code: "E_VERIFY", msg: expect.stringContaining(`verify failed: hash mismatch: ${F1}`), path: rel.dir }]);
+    expect(snapshot(rel.dir)).toEqual(before);
+  });
+
+  test("a copy cut short by the write, its header intact: E_VERIFY, nothing changed", async () => {
+    const rel = placeRelease(w, TAGS);
+    const before = snapshot(rel.dir);
+    const io = fileTagIo();
+    const cut: TagIoClient = {
+      ...io,
+      read: (dir, paths) => io.read(dir, paths),
+      async write(job) {
+        const reply = await io.write(job);
+        const p = join(job.base_dir, F1);
+        truncateSync(p, statSync(p).size - 100);
+        return reply;
+      },
+    };
+    const r = await apply([rel.id], { choices: choicesFile(CHOICES) }, cut);
+    expect(r.errors).toEqual([{ code: "E_VERIFY", msg: expect.stringContaining(`truncated or damaged: ${F1}`), path: rel.dir }]);
     expect(snapshot(rel.dir)).toEqual(before);
   });
 
