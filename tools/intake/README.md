@@ -164,9 +164,11 @@ starts no new unpack once it has run for 10 minutes (`SCAN_UNPACK_BUDGET_MS`
 in `src/commands.ts`), counted from the start of the run and across every
 income folder of `--all`, `--dry-run` included. The archives it did not
 start are listed in the block's `deferred` (`[]` when none; in human output
-`deferred (scan budget used up; the next scan unpacks it): <path>`), their
+`deferred (not unpacked by this scan; the next one takes it up): <path>`), their
 roots are not resolved in this run, and the next scan takes them up. An
-archive already unpacked is never deferred.
+archive already unpacked is never deferred. An archive that another scan is
+unpacking right now (each unpack holds a lock, waited on for 5 s) is deferred
+the same way.
 
 An income folder is never a root: `scan` and `resolve` never write a
 sidecar into an income folder itself, and loose audio files or a disc image

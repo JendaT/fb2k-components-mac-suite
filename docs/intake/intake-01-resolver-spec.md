@@ -130,6 +130,8 @@ from a disc dir that has no disc tag gets the dir's disc number as `disc`.
   not start is listed in that income's block as `deferred` and its roots
   are not resolved in this run; the next scan takes it up. An archive whose
   `<name>.unpacked/` already exists is never deferred: no unpack is needed.
+  An archive another scan is unpacking (its lock stays busy for 5 s) is
+  deferred too, so two scans never extract into one partial dir.
 - Income folders (doc 3, "Scan"): an income folder is never a root.
   `scan` and `resolve` write no sidecar into the income folder itself
   (neither `.intake.json` nor a virtual `.intake.<id>.json`), so loose audio

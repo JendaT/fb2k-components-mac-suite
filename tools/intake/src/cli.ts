@@ -253,7 +253,7 @@ function printBlocks(blocks: (ScanBlock | ResolveData)[]): void {
     }
     for (const k of b.kept) console.log(`  kept: ${k}`);
     if ("deferred" in b) {
-      for (const d of b.deferred) console.log(`  deferred (scan budget used up; the next scan unpacks it): ${d}`);
+      for (const d of b.deferred) console.log(`  deferred (not unpacked by this scan; the next one takes it up): ${d}`);
     }
     if (b.dry_run) console.log("  (dry run: nothing written)");
   }

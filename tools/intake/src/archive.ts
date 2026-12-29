@@ -12,6 +12,10 @@
 // and the archive fails. While a tool runs, SIGTERM, SIGINT and SIGHUP kill
 // it and remove the partial dir before intake ends (runTool, src/proc.ts).
 //
+// The check for `<name>.unpacked/`, the extraction and the rename run under a
+// lock (src/lock.ts, named by the target dir), so two scans at once never
+// write into, or remove, one partial dir. A dry run takes none.
+//
 // rar is checked by intake itself, because bsdtar's exit code cannot be
 // trusted for it (src/rarheaders.ts): the headers are read before anything
 // is written, and a refused archive (multi-volume, encrypted, BLAKE2-only,
@@ -38,10 +42,11 @@
 // tool run, and before any partial dir is removed, the tree is made
 // owner-writable (makeOwnerWritable), user-immutable flags (uchg) included.
 
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { clearImmutableTree } from "./fflags.ts";
+import { acquireLock, lockNameForDir } from "./lock.ts";
 import { runTool } from "./proc.ts";
 import { readRarHeaders, verifyRarExtraction, type RarHeaders } from "./rarheaders.ts";
 import { ext, PARTIAL_UNPACK_SUFFIX } from "./util.ts";
@@ -347,7 +352,25 @@ export function unpackTarget(archivePath: string): string {
   return archivePath.slice(0, -(ext(archivePath).length + 1)) + ".unpacked";
 }
 
+/** The lock an unpack of `archivePath` holds: the same name before and after the target exists. */
+export function unpackLockName(archivePath: string): string {
+  return lockNameForDir(join(realpathSync(dirname(archivePath)), basename(unpackTarget(archivePath))));
+}
+
+/** Unpack one archive. Throws LockBusyError when another scan is unpacking it. */
 export async function unpackArchive(archivePath: string, dryRun: boolean, opts: UnpackOptions = {}): Promise<UnpackResult> {
+  const target = unpackTarget(archivePath);
+  if (existsSync(target)) return { archive: archivePath, target, action: "already_unpacked" };
+  if (dryRun) return unpackLocked(archivePath, true, opts);
+  const lock = acquireLock(unpackLockName(archivePath), { command: "scan" });
+  try {
+    return await unpackLocked(archivePath, false, opts);
+  } finally {
+    lock.release();
+  }
+}
+
+async function unpackLocked(archivePath: string, dryRun: boolean, opts: UnpackOptions): Promise<UnpackResult> {
   const x = ext(archivePath);
   const stem = archivePath.slice(0, -(x.length + 1));
   const target = unpackTarget(archivePath);

@@ -4,7 +4,7 @@ import { unpackArchive, unpackTarget, type UnpackResult } from "./archive.ts";
 import { ENGINE_VERSION } from "./assign.ts";
 import { incomeFor, isDirectory, loadConfig, loadIncome, loadIncomeConfig, rulesDir, rulesFilesIn } from "./config.ts";
 import { Resolver, type ResolveContext } from "./resolver.ts";
-import { lockedError } from "./lock.ts";
+import { LockBusyError, lockedError } from "./lock.ts";
 import { readSidecar, recordFilesChanged, summarize, writeRootLocked, type SidecarSummary } from "./sidecar.ts";
 import { statusContext } from "./summary.ts";
 import { CLI_VERSION, type IncomeFolder, type JsonError, type NoRulesError, type Sidecar } from "./types.ts";
@@ -273,7 +273,14 @@ export async function cmdScan(
         deferred.push(arc);
         continue;
       }
-      const r = await unpackArchive(arc, opts.dryRun, { codePages: archiveCodePages });
+      let r: UnpackResult;
+      try {
+        r = await unpackArchive(arc, opts.dryRun, { codePages: archiveCodePages });
+      } catch (e) {
+        if (!(e instanceof LockBusyError)) throw e;
+        deferred.push(arc); // another scan is unpacking it
+        continue;
+      }
       archives.push(r);
       if (r.action === "failed")
         errors.push({ code: "E_ARCHIVE", msg: r.error ?? "unpack failed", path: r.archive });
