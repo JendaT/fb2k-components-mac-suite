@@ -92,6 +92,7 @@ module Fb2kVersions
     "intake" => "INTAKE_VERSION",
     "shell" => "SHELL_VERSION",
     "bpm" => "BPM_VERSION",
+    "playlist_tabs" => "PLAYLIST_TABS_VERSION",
     "remote" => "REMOTE_VERSION"
   }
 

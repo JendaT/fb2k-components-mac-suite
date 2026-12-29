@@ -60,6 +60,8 @@ typeset -A COMPONENT_MAP=(
     ["playback-controls"]="foo_jl_playback_controls_ext"
     ["bpm"]="foo_jl_bpm_mac"
     ["jl_bpm"]="foo_jl_bpm_mac"
+    ["playlist-tabs"]="foo_jl_playlist_tabs_mac"
+    ["playlist_tabs"]="foo_jl_playlist_tabs_mac"
     ["remote"]="foo_jl_remote_mac"
     ["jl_remote"]="foo_jl_remote_mac"
     ["intake"]="foo_jl_intake_mac"
@@ -102,6 +104,8 @@ typeset -A VERSION_MAP=(
     ["playback-controls"]="PLAYBACK_CONTROLS_VERSION"
     ["bpm"]="BPM_VERSION"
     ["jl_bpm"]="BPM_VERSION"
+    ["playlist-tabs"]="PLAYLIST_TABS_VERSION"
+    ["playlist_tabs"]="PLAYLIST_TABS_VERSION"
     ["remote"]="REMOTE_VERSION"
     ["jl_remote"]="REMOTE_VERSION"
     ["intake"]="INTAKE_VERSION"
@@ -144,6 +148,8 @@ typeset -A DISPLAY_NAME_MAP=(
     ["playback-controls"]="Playback Controls"
     ["bpm"]="BPM Analyzer"
     ["jl_bpm"]="BPM Analyzer"
+    ["playlist-tabs"]="Playlist Tabs"
+    ["playlist_tabs"]="Playlist Tabs"
     ["remote"]="LAN Remote"
     ["jl_remote"]="LAN Remote"
     ["intake"]="Intake"
@@ -168,6 +174,7 @@ show_help() {
     echo "  shell         - JL Shell (experimental; never marked Latest)"
     echo "  playback-controls - Playback Controls (transport, volume and track info)"
     echo "  bpm           - BPM Analyzer (tempo analysis and BPM tagging)"
+    echo "  playlist-tabs - Playlist Tabs (one tab per playlist)"
     echo "  remote        - LAN Remote (phone web remote)"
     echo "  intake        - Intake (music intake status, with its command-line tool)"
     echo ""
@@ -343,6 +350,11 @@ fi
 if [ "$COMPONENT" = "bpm" ] || [ "$COMPONENT" = "jl_bpm" ]; then
     COMPONENT_FILE="foo_jl_bpm.fb2k-component"
     TAG_NAME="bpm-v${VERSION}"
+fi
+
+if [ "$COMPONENT" = "playlist-tabs" ] || [ "$COMPONENT" = "playlist_tabs" ]; then
+    COMPONENT_FILE="foo_jl_playlist_tabs.fb2k-component"
+    TAG_NAME="playlist-tabs-v${VERSION}"
 fi
 
 if [ "$COMPONENT" = "remote" ] || [ "$COMPONENT" = "jl_remote" ]; then

@@ -27,6 +27,7 @@ VERSION_MAP=(
     [levelmeter]="LEVELMETER_VERSION"
     [shell]="SHELL_VERSION"
     [bpm]="BPM_VERSION"
+    [playlist_tabs]="PLAYLIST_TABS_VERSION"
     [remote]="REMOTE_VERSION"
 )
 
@@ -44,6 +45,7 @@ DISPLAY_MAP=(
     [levelmeter]="Level Meter"
     [shell]="JL Shell"
     [bpm]="BPM Analyzer"
+    [playlist_tabs]="Playlist Tabs"
     [remote]="LAN Remote"
 )
 
