@@ -84,6 +84,7 @@ void PrefsModel::settingsWrittenBySetup() {
 
 void PrefsModel::statusChanged() {
     refreshStatus();
+    showPathNotes();  // with the version of the CLI that answers now
     refreshSetupProbes();
 }
 
@@ -265,14 +266,22 @@ void PrefsModel::refreshPathNotes() {
         [fields, bundled = host_.bundledCli().path, environment = host_.environment(), disk = disk_,
          style = host_.style] { return pathChecks(fields, bundled, environment, *disk, style); },
         [this](const PathChecks &checks) {
-            const PathNotes n = pathNotes(checks, host_.bundledCli().version, useBundledShown_, host_.style);
-            view_.setWords(PrefsPart::UseBundled, n.bundled);
-            view_.setWords(PrefsPart::CliPath, n.cli);
-            view_.setPrompt(PrefsPart::BunPath, n.bunPrompt);
-            view_.setWords(PrefsPart::BunPath, n.bun);
-            view_.setWords(PrefsPart::RulesFolder, n.rules);
+            pathChecks_ = checks;
+            showPathNotes();
         });
     refreshSetupProbes();
+}
+
+void PrefsModel::showPathNotes() {
+    if (!pathChecks_) return;
+    const LoaderStatus status = host_.status();
+    const std::string own = status.cliSource == CliSource::Override ? status.cliInfo.cli : std::string();
+    const PathNotes n = pathNotes(*pathChecks_, host_.bundledCli().version, own, useBundledShown_, host_.style);
+    view_.setWords(PrefsPart::UseBundled, n.bundled);
+    view_.setWords(PrefsPart::CliPath, n.cli);
+    view_.setPrompt(PrefsPart::BunPath, n.bunPrompt);
+    view_.setWords(PrefsPart::BunPath, n.bun);
+    view_.setWords(PrefsPart::RulesFolder, n.rules);
 }
 
 void PrefsModel::refreshSetupProbes() {

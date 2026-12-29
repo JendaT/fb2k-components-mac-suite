@@ -124,7 +124,7 @@ void testPathNotes() {
     PathChecks none;
     none.bundled = true;
     const auto notes = [](PathChecks c, bool used = false, const char *version = "0.6.0") {
-        return pathNotes(c, version, used, kPosix);
+        return pathNotes(c, version, "", used, kPosix);
     };
     const auto with = [&](auto change) {
         PathChecks c = none;
@@ -138,6 +138,15 @@ void testPathNotes() {
     CHECK(notes(none, true, "1\xff").bundled == words("Bundled CLI ."), "a version that is not UTF-8");
     const PathChecks own = with([](PathChecks &c) { c.cli = PathCheck::Missing; });
     CHECK(notes(own, true).bundled == words("Bundled CLI 0.6.0. Not used: a CLI path is set below."), "not used");
+    const auto beside = [&](const PathChecks &c, const char *version, const char *bundled = "0.6.0") {
+        return pathNotes(c, bundled, version, false, kPosix).bundled;
+    };
+    CHECK(beside(own, "0.3.0") == words("Bundled CLI 0.6.0. Not used: a CLI path is set below, and that CLI is older (0.3.0).",
+                                        PrefsTone::Warning),
+          "beside an older one");
+    for (const char *version : {"0.6.0", "0.10.0", "", "0.3"}) CHECK(beside(own, version) == notes(own).bundled, version);
+    CHECK(beside(own, "0.3.0", "") == notes(own, false, "").bundled, "the bundled one's version unknown");
+    CHECK(beside(none, "0.3.0") == notes(none).bundled, "the path was just cleared");
     const std::string missing = "Missing from this copy of Intake: reinstall it.";
     CHECK(notes(PathChecks(), true).bundled == words(missing, PrefsTone::Error), "missing and needed");
     CHECK(notes(PathChecks()).bundled == words(missing, PrefsTone::Warning), "missing, not needed");
@@ -171,7 +180,7 @@ void testPathNotes() {
     CHECK_EQ(notes(none).bun.all(), std::string("Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin."),
              "where it looks");
     CHECK(notes(none).bun.wholePaths && !notes(script).bun.wholePaths, "with its paths unbroken");
-    CHECK_EQ(pathNotes(none, "", false, kWindows).bun.all(), std::string("Empty: looks in %USERPROFILE%\\.bun\\bin."),
+    CHECK_EQ(pathNotes(none, "", "", false, kWindows).bun.all(), std::string("Empty: looks in %USERPROFILE%\\.bun\\bin."),
              "on Windows");
 
     // The rules folder

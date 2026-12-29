@@ -189,7 +189,9 @@ struct PathNotes {
     PrefsWords bundled, cli, bun, rules;
     std::string bunPrompt;
 };
-PathNotes pathNotes(const PathChecks &checks, const std::string &bundledVersion, bool useBundled, path::Style style);
+// `ownVersion`: of the CLI at the user's path, "" until it has answered.
+PathNotes pathNotes(const PathChecks &checks, const std::string &bundledVersion, const std::string &ownVersion, bool useBundled,
+                    path::Style style);
 
 // A line of a list to mark: bytes of its text.
 struct PrefsMark {

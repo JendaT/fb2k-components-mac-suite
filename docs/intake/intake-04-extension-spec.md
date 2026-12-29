@@ -1389,7 +1389,7 @@ pages); the pattern and its gotchas are in
 - **Cards,** 302 pt wide (274 pt of content), each setting's name above its
   field (Browse… right-aligned on the name's row), hints and check results
   under it: 1 Command-line tool (the bundled CLI's checkbox with its
-  version, Requirements; behind the disclosure "Use another CLI
+  version, and a warning beside a CLI path whose CLI is older, Requirements; behind the disclosure "Use another CLI
   (advanced)" the CLI path and bun, open at first when one of them is
   set), 2 Rules (rules folder, the setup section),
   3 Status (the four values, Test CLI with its spinner, Reload now, the

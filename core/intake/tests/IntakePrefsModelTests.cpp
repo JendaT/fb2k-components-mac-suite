@@ -435,6 +435,27 @@ void testTints() {
     CHECK(p.happened().empty(), "no such colour");
 }
 
+void testOlderCli() {
+    g_context = "an older CLI";
+    Player p;
+    p.there = {"/bundled", "/cli"};
+    p.put(config::kCliPath, "/cli");
+    p.status.cliInfo.cli = "";
+    p.status.cliSource = CliSource::Override;
+    p.open();
+    p.model->statusChanged();
+    p.settled();
+    CHECK_EQ(p.view.shown[PrefsPart::UseBundled], std::string("Bundled CLI 0.6.0. Not used: a CLI path is set below."), "not known yet");
+    p.status.cliInfo.cli = "0.3.0";
+    p.model->statusChanged();
+    CHECK_EQ(p.view.shown[PrefsPart::UseBundled],
+             std::string("Bundled CLI 0.6.0. Not used: a CLI path is set below, and that CLI is older (0.3.0)."), "said when it answers");
+    p.status.cliSource = CliSource::Bundled;
+    p.model->statusChanged();
+    CHECK_EQ(p.view.shown[PrefsPart::UseBundled], std::string("Bundled CLI 0.6.0. Not used: a CLI path is set below."),
+             "not of another CLI");
+}
+
 void testDoctor() {
     g_context = "doctor";
     Player p;
@@ -607,6 +628,7 @@ TEST(suite) {
     testLineEnds();
     testResetAll();
     testTints();
+    testOlderCli();
     testDoctor();
     testCliButtons();
     testSetupSettings();

@@ -174,6 +174,7 @@ private:
     void refreshAll();
     void refreshStatus();
     void refreshPathNotes();
+    void showPathNotes();
     void refreshSetupProbes();
     void refreshSetupSection();
     void refreshRequirements();
@@ -213,6 +214,7 @@ private:
     std::uint32_t pendingTintMask_ = 0;  // bit i: kTintSlots[i] isn't written yet
     TimerToken tintTimer_;
 
+    std::optional<PathChecks> pathChecks_;  // the last answer
     std::optional<SetupProbes> probes_;
     RulesCardState rulesState_;
     std::optional<std::string> doctorKey_;  // the CLI the last doctor ran for; none: run at the next refresh

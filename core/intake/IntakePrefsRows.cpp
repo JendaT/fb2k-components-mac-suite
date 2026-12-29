@@ -10,6 +10,7 @@
 
 #include "intake/IntakeCliSource.h"
 #include "intake/IntakePrefsLayout.h"
+#include "intake/IntakeSemver.h"
 #include "intake/IntakeSettings.h"
 #include "intake/IntakeTint.h"
 
@@ -252,7 +253,13 @@ std::string shownText(std::string_view stored) {
     return text::decodeLikeNSString(stored).value_or(std::string());
 }
 
-PathNotes pathNotes(const PathChecks &h, const std::string &bundledVersion, bool useBundled, path::Style style) {
+static bool isOlder(const std::string &version, const std::string &than) {
+    SemVer v, t;
+    return parseSemver(version, v) && parseSemver(than, t) && !semverAtLeast(version, t.major, t.minor, t.patch);
+}
+
+PathNotes pathNotes(const PathChecks &h, const std::string &bundledVersion, const std::string &ownVersion, bool useBundled,
+                    path::Style style) {
     PathNotes n;
     const bool bunAvailable = h.bun == PathCheck::Ok || (h.bun == PathCheck::Empty && !h.autoBun.empty());
 
@@ -263,12 +270,16 @@ PathNotes pathNotes(const PathChecks &h, const std::string &bundledVersion, bool
         std::string words = "Bundled CLI";
         if (!bundledVersion.empty()) words += " " + shownText(bundledVersion);
         words += ".";
-        if (h.cli != PathCheck::Empty) {
+        PrefsTone tone = PrefsTone::Secondary;
+        if (h.cli != PathCheck::Empty && isOlder(ownVersion, bundledVersion)) {
+            words += " Not used: a CLI path is set below, and that CLI is older (" + ownVersion + ").";
+            tone = PrefsTone::Warning;
+        } else if (h.cli != PathCheck::Empty) {
             words += " Not used: a CLI path is set below.";
         } else if (!useBundled) {
             words += " Not turned on: nothing runs and no row is tinted.";
         }
-        n.bundled = words;
+        n.bundled = {words, tone};
     }
 
     if (h.cli == PathCheck::Empty) {

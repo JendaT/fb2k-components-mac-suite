@@ -105,7 +105,7 @@ the field.
 |---|---|---|
 | Command-line tool | Use the bundled CLI | Runs the CLI that comes with Intake. Off by default: with no CLI path set, nothing runs and no row is tinted. |
 | | Requirements | The programs the CLI runs and the Discogs token, from `intake doctor`: "All found." or what is missing. Checked when the page opens and when the CLI changes; **Check Again** checks now. |
-| | CLI path | Under "Use another CLI (advanced)". Your own intake CLI: an executable, or its `cli.ts` (run through bun). Set, it runs instead of the bundled one. |
+| | CLI path | Under "Use another CLI (advanced)". Your own intake CLI: an executable, or its `cli.ts` (run through bun). Set, it runs instead of the bundled one; a warning by the bundled one says when yours is older. |
 | | bun | In the same place. The bun to run a `cli.ts` with. Empty: found in `~/.bun/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. |
 | Rules | Rules folder | Passed to the CLI as `INTAKE_RULES_DIR`. Empty: the CLI's own rules setting. |
 | | Set Up… / Build Maps… | Under the field while Intake has no rules, or no collection maps yet: why, with **Set Up…** (see [First setup](#first-setup)), **Build Maps…**, or **Show in Finder** for a rules file to fix by hand. |
