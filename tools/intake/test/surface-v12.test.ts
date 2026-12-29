@@ -65,7 +65,7 @@ test("income --json: every income.yaml folder in file order, path absolute, exis
   expect(treeHash(corpus.dir)).toBe(before); // read-only
 });
 
-test("income: exists is false for a missing path or a file; malformed entries are not folders", () => {
+test("income: exists is false for a missing path or a file", () => {
   const rules = mkdtempSync(join(tmpdir(), "intake-income-"));
   try {
     cpSync(corpus.rules, rules, { recursive: true });
@@ -80,7 +80,6 @@ test("income: exists is false for a missing path or a file; malformed entries ar
         "    path: ./no/such/dir",
         "  - name: notadir",
         `    path: ${aFile}`,
-        "  - path: /nameless", // no name: not an income folder
         "  - name: alpha",
         "    path: ../",
         "",

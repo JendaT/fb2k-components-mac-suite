@@ -59,7 +59,10 @@ up again, run `identify --force`, then `assign --force`. Roots are addressed by 
 sidecar id. A command on a root in a status it does not accept reports
 `E_BAD_STATUS` for that root (doc 03 "Legal source statuses"); the
 all-roots forms (`propose --all-resolved`, `execute --approved`,
-`execute --resume`, `gc --all`) skip such roots silently. `status --filter`
+`execute --resume`, `gc --all`) skip such roots silently. An income
+folder that is not there (a share that is not mounted) is skipped by `status`
+and the all-roots forms with a human-mode notice, and named in the error for
+an unknown id. `status --filter`
 keys: `id`, `status`, `needs_review`, `income_folder`, `source_type`, `tier`
 (alias `tier_eligible`), `virtual`, `singles`, `albumartist`, `album`,
 `root_path`; an unknown, malformed or repeated key is `E_BAD_ARGS`. A rules

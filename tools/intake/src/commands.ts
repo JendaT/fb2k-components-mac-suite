@@ -2,7 +2,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { unpackArchive, unpackTarget, type UnpackResult } from "./archive.ts";
 import { ENGINE_VERSION } from "./assign.ts";
-import { incomeFor, isDirectory, loadConfig, loadIncome, loadIncomeConfig, rulesDir, rulesFilesIn } from "./config.ts";
+import { availableIncome, incomeFor, isDirectory, loadConfig, loadIncome, loadIncomeConfig, rulesDir, rulesFilesIn } from "./config.ts";
 import { Resolver, type ResolveContext } from "./resolver.ts";
 import { LockBusyError, lockedError } from "./lock.ts";
 import { readSidecar, recordFilesChanged, summarize, writeRootLocked, type SidecarSummary } from "./sidecar.ts";
@@ -354,15 +354,13 @@ function compileFilters(filters: Record<string, string>): { tests: [(s: Sidecar,
 export function cmdStatus(_args: string[], opts: CommonOpts): CommandResult<SidecarSummary[] | null> {
   const filters = compileFilters(opts.filters);
   if (filters.errors.length > 0) return { data: null, errors: filters.errors, exitCode: 2 };
-  const income = loadIncome();
-  if (income.length === 0)
+  if (loadIncome().length === 0)
     return noRules("no income folders configured");
 
   const summaries: (SidecarSummary & { _sort: string })[] = [];
   const errors: JsonError[] = [];
   const ctx = statusContext(); // structure.yaml once per run; it never fails status
-  for (const inc of income) {
-    if (!existsSync(inc.path)) continue;
+  for (const inc of availableIncome()) {
     for (const e of walkDirs(inc.path)) {
       let names: string[];
       try {

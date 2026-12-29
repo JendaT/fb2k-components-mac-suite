@@ -6,7 +6,7 @@ import {
   cmdIncome, cmdResolve, cmdScan, cmdStatus, cmdVersion, finish,
   type CommandResult, type CommonOpts, type IncomeRow, type ResolveData, type ScanBlock,
 } from "./commands.ts";
-import { RulesError, rulesNotices } from "./config.ts";
+import { RulesError, runNotices } from "./config.ts";
 import type { SidecarSummary } from "./sidecar.ts";
 import { cmdAssign, cmdCollections, cmdIdentify } from "./commands-p2.ts";
 import { cmdApprove, cmdExecute, cmdGc, cmdPropose, cmdReject } from "./commands-p3.ts";
@@ -401,7 +401,7 @@ function printHuman(cmd: string, result: CommandResult): void {
     console.log(JSON.stringify(data, null, 2));
   }
   // Human mode only: the --json envelope never carries notices.
-  for (const n of [...rulesNotices, ...(result.notices ?? [])]) console.error(`notice: ${n}`);
+  for (const n of [...runNotices, ...(result.notices ?? [])]) console.error(`notice: ${n}`);
   for (const e of errors) console.error(`error ${e.code}: ${e.msg}${e.path ? ` (${e.path})` : ""}`);
 }
 

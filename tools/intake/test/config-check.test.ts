@@ -7,18 +7,18 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  DEFAULT_ASSIGN_CONFIG, DEFAULT_CONFIG, loadAssignConfig, loadConfig, loadIncome, loadP3Config, RulesError, rulesNotices,
+  DEFAULT_ASSIGN_CONFIG, DEFAULT_CONFIG, loadAssignConfig, loadConfig, loadIncome, loadP3Config, RulesError, runNotices,
 } from "../src/config.ts";
 import { runCli, childEnv } from "./setup-helpers.ts";
 
 let dir: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "intake-config-"));
-  rulesNotices.clear();
+  runNotices.clear();
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
-  rulesNotices.clear();
+  runNotices.clear();
 });
 
 const structure = (text: string) => writeFileSync(join(dir, "structure.yaml"), text);
@@ -108,7 +108,7 @@ describe("paths", () => {
     }
     structure("tiers:\n  music.hq: { root: /lib, gate: hires, growth: 7 }\n");
     expect(loadAssignConfig(dir).tiers).toEqual({ "music.hq": { root: "/lib" } });
-    expect([...rulesNotices]).toEqual([]);
+    expect([...runNotices]).toEqual([]);
   });
 
   test("dj_collections must be a list of names: [X] without quotes is a list in YAML", () => {
@@ -131,7 +131,7 @@ describe("income.yaml", () => {
     }
     income("income:\n  - { name: a, path: /in/a, source_type: tidal, trust: api, handling: promoted_only }\n");
     expect(loadIncome(dir)).toEqual([{ name: "a", path: "/in/a", source_type: "tidal" }]);
-    expect([...rulesNotices]).toEqual([]);
+    expect([...runNotices]).toEqual([]);
   });
 
   test("no usable entry at all stays E_NO_RULES (doc 03); a person is told why", () => {

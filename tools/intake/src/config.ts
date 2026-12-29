@@ -140,10 +140,11 @@ function rulesPath(dir: string, path: string): string {
 }
 
 /**
- * What a person should hear about the rules files loaded so far, without the
- * file being refused: a key nothing reads. cli.ts prints it in human mode.
+ * What a person should hear about this run's settings although nothing is
+ * refused: a key nothing reads, an income folder that is not there. cli.ts
+ * prints it in human mode; the `--json` envelope never carries it.
  */
-export const rulesNotices = new Set<string>();
+export const runNotices = new Set<string>();
 
 /** A value that must be a mapping, or absent (null: a key with nothing under it). */
 function mapping(v: unknown, file: string, key: string | null): Mapping | null {
@@ -160,7 +161,7 @@ function readSections(file: string, known: readonly string[]): Mapping | null {
 }
 
 function noteUnknown(m: Mapping, known: readonly string[], file: string, prefix: string): void {
-  for (const k of Object.keys(m)) if (!known.includes(k)) rulesNotices.add(`${file}: ${prefix}${k} is not a setting intake knows; it is ignored`);
+  for (const k of Object.keys(m)) if (!known.includes(k)) runNotices.add(`${file}: ${prefix}${k} is not a setting intake knows; it is ignored`);
 }
 
 /** Checks a finite number in `min`..`max`. */
@@ -368,7 +369,7 @@ export function loadIncomeConfig(dir: string | null = rulesDir()): IncomeConfig 
     }
   if (bad !== null) {
     if (out.length > 0) throw bad;
-    rulesNotices.add((bad as RulesError).message); // doc 03: no usable entry at all is E_NO_RULES
+    runNotices.add((bad as RulesError).message); // doc 03: no usable entry at all is E_NO_RULES
   }
   return { income: out, archiveCodePages: codePages };
 }
@@ -376,6 +377,18 @@ export function loadIncomeConfig(dir: string | null = rulesDir()): IncomeConfig 
 /** Load income folders from income.yaml. Relative paths resolve against the rules dir. */
 export function loadIncome(dir: string | null = rulesDir()): IncomeFolder[] {
   return loadIncomeConfig(dir).income;
+}
+
+/** "income folder <name> is not available: <path>" for each folder that is missing, such as one on a share not mounted. */
+export function missingIncome(income: readonly IncomeFolder[]): string[] {
+  return income.filter((i) => !existsSync(i.path)).map((i) => `income folder ${i.name} is not available: ${i.path}`);
+}
+
+/** The income folders for a command that looks at every root: a missing one is skipped, with a notice. */
+export function availableIncome(): IncomeFolder[] {
+  const income = loadIncome();
+  for (const m of missingIncome(income)) runNotices.add(m);
+  return income.filter((i) => existsSync(i.path));
 }
 
 /** Find the income folder containing the given absolute path, if any. */

@@ -14,7 +14,7 @@ import {
   assignRoots, diskLibraryProbe, identifyRoots, lockRoot, refreshTarget, rootsFromRefs, shimNotice, targetInput,
   writeSidecarWithEvent, type P2Deps, type RootRef,
 } from "./commands-p2.ts";
-import { loadAssignConfig, loadIncome, loadP3Config, RulesError, rulesDir } from "./config.ts";
+import { availableIncome, loadAssignConfig, loadP3Config, RulesError, rulesDir } from "./config.ts";
 import { clearImmutableTree, immutablePaths, setImmutable } from "./fflags.ts";
 import { CLI_VERSION, type JsonError, type Status, type StructureSlot, type TagChoices, type TierDef } from "./types.ts";
 import { appendJournal, findPlacedRecord, findRecord, nextSeq, sameTarget } from "./journal.ts";
@@ -57,8 +57,7 @@ function targetUnderTierRoot(target: string, tiers: Record<string, TierDef>): bo
 /** All sidecars across the configured income folders. */
 function allRoots(errors: JsonError[]): RootRef[] {
   const out: RootRef[] = [];
-  for (const inc of loadIncome()) {
-    if (!existsSync(inc.path)) continue;
+  for (const inc of availableIncome()) {
     for (const e of walkDirs(inc.path)) {
       let names: string[];
       try {

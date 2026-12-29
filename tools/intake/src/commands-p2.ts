@@ -4,7 +4,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { assign, assignInputOf, buildTargetPath, noTargetReason, type AssignInput, type AssignProviders } from "./assign.ts";
 import { finish, noRules, type CommandResult, type CommonOpts } from "./commands.ts";
-import { loadAssignConfig, loadIncome, rulesDir } from "./config.ts";
+import { loadAssignConfig, loadIncome, missingIncome, rulesDir } from "./config.ts";
 import { identifyRoot } from "./identify.ts";
 import type { LibraryProbe } from "./layout.ts";
 import { acquireLock, LockBusyError, lockedError, type LockHandle } from "./lock.ts";
@@ -83,7 +83,11 @@ export function rootsFromRefs(refs: string[], errors: JsonError[], missingIds?: 
       const hits = byId.get(ref) ?? [];
       if (hits.length === 0) {
         if (missingIds) missingIds.push(ref);
-        else errors.push({ code: "E_NOT_FOUND", msg: `no sidecar with id ${ref}`, path: null });
+        else {
+          // An album on a share that is not mounted is not gone.
+          const away = missingIncome(loadIncome()).map((m) => `; ${m}`).join("");
+          errors.push({ code: "E_NOT_FOUND", msg: `no sidecar with id ${ref}${away}`, path: null });
+        }
       }
       out.push(...hits);
     } else {
