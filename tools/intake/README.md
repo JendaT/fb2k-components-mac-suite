@@ -48,6 +48,9 @@ bun run src/cli.ts tag-apply <root> --choices <file> --json   # store or write t
 ```
 
 All commands accept `--json` (single envelope on stdout) and `--dry-run`.
+Without `--json`, identify, assign, propose, approve, reject, execute and gc
+print one line per album (id, what was done, folder, `->` target folder) and a
+count; `status` shows the target too. Parse the `--json` output only.
 Exit codes: 0 ok, 1 partial, 2 error. `--help` (or `help <command>`) prints
 the usage and runs nothing. Each command accepts only the options its usage
 lists: an unknown option, another command's option, a value option without a

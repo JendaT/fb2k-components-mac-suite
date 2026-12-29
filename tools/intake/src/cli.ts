@@ -8,8 +8,11 @@ import {
 } from "./commands.ts";
 import { RulesError, runNotices } from "./config.ts";
 import type { SidecarSummary } from "./sidecar.ts";
-import { cmdAssign, cmdCollections, cmdIdentify } from "./commands-p2.ts";
-import { cmdApprove, cmdExecute, cmdGc, cmdPropose, cmdReject } from "./commands-p3.ts";
+import { cmdAssign, cmdCollections, cmdIdentify, type AssignRow, type IdentifyRow } from "./commands-p2.ts";
+import {
+  cmdApprove, cmdExecute, cmdGc, cmdPropose, cmdReject,
+  type ApproveRow, type ExecuteRow, type GcPath, type GcRow, type ProposeRow, type RejectRow,
+} from "./commands-p3.ts";
 import { cmdBootstrap, cmdInit } from "./commands-setup.ts";
 import { cmdTagApply } from "./commands-tagapply.ts";
 import { cmdTags } from "./commands-tags.ts";
@@ -352,8 +355,9 @@ function printStatus(rows: SidecarSummary[]): void {
     const signals = s.review_signals.length > 0 ? `: ${s.review_signals.join(", ")}` : "";
     const flags = (s.needs_review ? ` [needs_review${signals}]` : "") +
       (s.placement_blocker ? ` [cannot be placed: ${s.placement_blocker}]` : "");
+    const target = s.proposal?.target_path ? ` -> ${s.proposal.target_path}` : "";
     console.log(
-      `${s.id}  ${s.status}${flags}  ${s.cluster.albumartist ?? "?"} — ${s.cluster.album ?? "?"}  (${s.root_path})`,
+      `${s.id}  ${s.status}${flags}  ${s.cluster.albumartist ?? "?"} — ${s.cluster.album ?? "?"}  (${s.root_path})${target}`,
     );
   }
   console.log(`${rows.length} sidecar(s)`);
@@ -387,7 +391,37 @@ function printBlocks(blocks: (ScanBlock | ResolveData)[]): void {
   }
 }
 
-function printHuman(cmd: string, result: CommandResult): void {
+/** What a command did to one album, in words. */
+const ROW_TEXT: Record<string, (row: never, dryRun: boolean) => string> = {
+  identify: (r: IdentifyRow) =>
+    r.kept ? `kept ${r.status}` : `${r.status}${r.needs_review ? " [needs_review]" : ""}  ${r.artist ?? "?"} — ${r.album ?? "?"}`,
+  assign: (r: AssignRow) =>
+    r.kept ? `kept ${r.target_collection}` : `assigned ${r.confidence}${r.needs_review ? " [needs_review]" : ""}  ${r.target_collection}`,
+  propose: (r: ProposeRow) => (r.skipped ? `skipped, ${r.skipped}` : `proposed ${r.confidence}`),
+  approve: (r: ApproveRow) => r.status,
+  reject: (r: RejectRow) => r.status,
+  execute: (r: ExecuteRow, dryRun) => r.resumed ? `resumed, ${r.resumed}` : `${dryRun ? "would place" : "placed"} ${r.files ?? 0} file(s)`,
+  gc: (r: GcRow, dryRun) =>
+    r.skipped
+      ? `skipped, ${r.skipped}`
+      : `${dryRun ? "would " : ""}${r.action === "relocate_dj" ? "relocate" : "delete"}${dryRun ? "" : "d"} ` +
+        (r.files === undefined ? "the local files" : `${r.files} file(s)`),
+};
+
+/** One line per album (`<id>  <what>  (<folder>) -> <target>`), its details below it, and a closing count. */
+function printRows(cmd: string, rows: Record<string, unknown>[], dryRun: boolean): void {
+  const text = ROW_TEXT[cmd] as (row: unknown, dryRun: boolean) => string;
+  for (const r of rows) {
+    const target = r.target_path ?? r.dj_dest;
+    console.log(`${r.id}  ${text(r, dryRun)}  (${r.root_path})${target ? ` -> ${target}` : ""}`);
+    for (const issue of (r.issues as string[] | undefined) ?? []) console.log(`  issue: ${issue}`);
+    for (const dir of (r.restructure_candidates as string[] | undefined) ?? []) console.log(`  now belongs in the artist folder: ${dir}`);
+    for (const p of (r.paths as GcPath[] | undefined) ?? []) console.log(`  ${p.kind}: ${p.path}${p.to ? ` -> ${p.to}` : ""}`);
+  }
+  console.log(`${rows.length} album(s)${dryRun ? " (dry run: nothing written)" : ""}`);
+}
+
+function printHuman(cmd: string, result: CommandResult, dryRun: boolean): void {
   const { data, errors } = result;
   if (cmd === "status" && Array.isArray(data)) {
     printStatus(data as SidecarSummary[]);
@@ -397,6 +431,8 @@ function printHuman(cmd: string, result: CommandResult): void {
     printBlocks(data as ScanBlock[]);
   } else if (cmd === "resolve" && data != null) {
     printBlocks([data as ResolveData]);
+  } else if (Object.hasOwn(ROW_TEXT, cmd) && Array.isArray(data)) {
+    printRows(cmd, data as Record<string, unknown>[], dryRun);
   } else if (data != null) {
     console.log(JSON.stringify(data, null, 2));
   }
@@ -486,7 +522,7 @@ async function main(): Promise<number> {
     const envelope: Envelope = { ok: result.errors.length === 0, data: result.data, errors: result.errors };
     console.log(JSON.stringify(envelope));
   } else {
-    printHuman(cmd, result);
+    printHuman(cmd, result, opts.dryRun);
   }
   return result.exitCode;
 }
