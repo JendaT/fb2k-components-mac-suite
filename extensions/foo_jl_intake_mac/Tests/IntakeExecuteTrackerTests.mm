@@ -66,7 +66,9 @@ static void testOutputWriter() {
     ProcessStartTime foundStart;
     int mine = ::open(out.c_str(), O_RDONLY);
     CHECK(mine >= 0 && !findOutputWriter(out, found, foundStart), "this process is never its own run's writer");
-    pid_t child = spawnSleepWritingTo(out, "10");
+    // Killed below; the look at every process takes long on a busy Mac, and
+    // the child must not end by itself before it.
+    pid_t child = spawnSleepWritingTo(out, "600");
     ProcessStartTime childStart;
     CHECK(child > 0 && readProcessStartTime(child, childStart), "a child writing the output");
     if (child > 0) mock::trackGroup(child, child);
