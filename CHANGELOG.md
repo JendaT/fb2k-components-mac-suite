@@ -1513,6 +1513,21 @@ First release, contributed by @Scannou (#56).
 - **Changes made on the NAS**: Need Refresh; FSEvents sees only changes made through this Mac.
 - **Fields outside playlists**: Library viewers do not update when a field value changes.
 - **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added (CLI 0.5.0: except to a release still new).
+
+#### Fixed
+- **Delete local copy**: Covers, booklets and other extra files stay in the income folder unless the library holds an identical copy.
+- **Copy check**: Placing, resuming, deleting and library tag writes refuse a FLAC copy that was cut short.
+- **Nested albums**: An album no longer takes the covers and cues of another album inside its folder.
+- **Crash safety**: Sidecars and the genre map are replaced atomically, parallel runs keep each other's changes, and a resume never links to an older album's record.
+- **Batches**: A file error on one album no longer stops the run or hides the albums already done.
+- **Command line**: A mistyped, misplaced or incomplete option is refused before anything runs; `--help` and `--version` work; people get one line per album instead of raw JSON.
+- **Settings files**: Wrong values in `structure.yaml`, `income.yaml` and `config.toml` are reported instead of silently dropped.
+- **Lookups**: MusicBrainz retries take seconds instead of up to a minute, and an outage (beets older than 2.4) is no longer reported as "album not found".
+- **Names and years**: A date tag of 0 is no longer the album's year; catalogue numbers, years and format blocks in folder names no longer end up in the artist, album or label.
+- **Archives**: A corrupt or password-protected archive is unpacked once, not on every scan; two scans no longer unpack the same one.
+- **Slow share**: The first load, a chunked propose, and the swap or delete after a placement are tried again when the status call times out.
+- **Preferences**: Income folders show Found or Missing correctly after a mount, and an older command-line tool at your path is pointed out.
+
 ## JL Shell
 
 ### [Unreleased]

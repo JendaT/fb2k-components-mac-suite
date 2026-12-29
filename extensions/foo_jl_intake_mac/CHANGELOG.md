@@ -63,6 +63,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Requirements**: The Command-line tool card and the setup sheet list missing programs (beets, flac, 7-Zip, unar) and the Discogs token, from `intake doctor`.
 - **No rules yet**: The Rules card says why Intake is inactive (no rules, folder not found, empty, no income folders) and offers Set Up… or Show in Finder.
 
+### Fixed
+- **Delete local copy**: Covers, booklets and other extra files stay in the income folder unless the library holds an identical copy.
+- **Copy check**: Placing, resuming, deleting and library tag writes refuse a FLAC copy that was cut short.
+- **Nested albums**: An album no longer takes the covers and cues of another album inside its folder.
+- **Crash safety**: Sidecars and the genre map are replaced atomically, parallel runs keep each other's changes, and a resume never links to an older album's record.
+- **Batches**: A file error on one album no longer stops the run or hides the albums already done.
+- **Command line**: A mistyped, misplaced or incomplete option is refused before anything runs; `--help` and `--version` work; people get one line per album instead of raw JSON.
+- **Settings files**: Wrong values in `structure.yaml`, `income.yaml` and `config.toml` are reported instead of silently dropped.
+- **Lookups**: MusicBrainz retries take seconds instead of up to a minute, and an outage (beets older than 2.4) is no longer reported as "album not found".
+- **Names and years**: A date tag of 0 is no longer the album's year; catalogue numbers, years and format blocks in folder names no longer end up in the artist, album or label.
+- **Archives**: A corrupt or password-protected archive is unpacked once, not on every scan; two scans no longer unpack the same one.
+- **Slow share**: The first load, a chunked propose, and the swap or delete after a placement are tried again when the status call times out.
+- **Preferences**: Income folders show Found or Missing correctly after a mount, and an older command-line tool at your path is pointed out.
+
+
 ### Notes
 - **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.
 - **Requirements**: macOS 13 and a SimPlaylist build with the row decorator API; the bundled CLI needs Apple silicon. Your own CLI must report schema 1; tag review needs CLI 0.4.0, the items marked CLI 0.5.0 need that.
