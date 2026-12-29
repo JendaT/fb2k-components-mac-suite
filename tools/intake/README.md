@@ -387,7 +387,13 @@ renames and on the dirs inside the root's dir it goes through (the root's
 dir, the files' dirs, a whole-dir root's disc dirs), with
 `/usr/bin/chflags` on those paths only: one `stat` spawn per root reads the
 flags, one `chflags` spawn clears them. The row's `issues` reports the files
-(`cleared_readonly_flag: <n> file(s)`). A failed gc sets uchg back on all of
+(`cleared_readonly_flag: <n> file(s)`). A whole-dir root's artifact (cover,
+cue, booklet, ...) is disposed of only when the library holds an identical
+file at the same path under the placed folder. Any other one, such as a file
+that arrived after execute or whose library copy was changed, stays in the
+income folder; the row's `issues` names it (`kept_local: <path> (...)`), as
+gc does not visit a `gc_done` folder again, and `--dry-run` leaves it out of
+`paths`. A failed gc sets uchg back on all of
 them; a successful one on the dirs that remain. Other files in the root's
 dir (a virtual root's neighbours), anything outside it, and the flags
 `uappnd`, `schg` and `sappnd` are never touched; a relocated file arrives in

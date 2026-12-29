@@ -4,7 +4,7 @@
 
 import {
   chmodSync, closeSync, constants, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync,
-  readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync,
+  readFileSync, readSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { noTargetReason } from "./assign.ts";
@@ -121,7 +121,7 @@ export interface GcRow {
   files?: number;
   skipped?: "too_young";
   dry_run?: true;
-  issues?: string[]; // on a delete/relocate row: `cleared_readonly_flag: <n> file(s)`
+  issues?: string[]; // on a delete/relocate row: `cleared_readonly_flag: <n> file(s)`, `kept_local: <path> (...)`
   /** `--dry-run` (doc 03 v1.3, amendment 004 item 16): every file gc would dispose of now, in sidecar order. */
   paths?: GcPath[];
 }
@@ -890,11 +890,17 @@ interface GcMove {
  * all local copies go), then a whole-dir root's artifacts. A file already
  * missing is left out. Audio goes to `destDir` when relocating, everything
  * else into the stage dir. The `gc --dry-run` `paths` list is this list.
+ *
+ * An artifact is disposed of only when `target` (the library dir) holds an
+ * identical file at the same path. Any other one (it arrived after execute,
+ * or its copy is missing, short or changed) would be lost: it stays, and is
+ * returned in `kept`.
  */
-function gcMoves(root: RootRef, plan: PlacePlan, destDir: string | null): GcMove[] {
+function gcMoves(root: RootRef, plan: PlacePlan, target: string, destDir: string | null): { moves: GcMove[]; kept: string[] } {
   const sc = root.sidecar;
   const stage = join(root.dir, `${GC_STAGE_PREFIX}${sc.id}`); // never walked (walkDirs)
   const moves: GcMove[] = [];
+  const kept: string[] = [];
   for (const f of sc.files) {
     const from = join(root.dir, f.path);
     if (present(from)) {
@@ -908,16 +914,53 @@ function gcMoves(root: RootRef, plan: PlacePlan, destDir: string | null): GcMove
     // Whole-dir root: its artifacts were copied at execute.
     for (const a of plan.artifacts) {
       const from = join(root.dir, a.to);
-      if (present(from)) moves.push({ from, to: join(stage, a.to), rel: a.to, relocated: false, kind: "artifact" });
+      if (!present(from)) continue;
+      if (sameContent(from, join(target, a.to))) {
+        moves.push({ from, to: join(stage, a.to), rel: a.to, relocated: false, kind: "artifact" });
+      } else {
+        kept.push(a.to);
+      }
     }
   }
-  return moves;
+  return { moves, kept };
 }
 
-function disposeLocal(root: RootRef, plan: PlacePlan, destDir: string | null): { error: JsonError } | { issues: string[] } {
+/** Whether both paths are regular files with the same bytes; false when either cannot be read. */
+function sameContent(a: string, b: string): boolean {
+  const fds: number[] = [];
+  try {
+    const st = lstatSync(a);
+    const other = lstatSync(b);
+    if (!st.isFile() || !other.isFile() || st.size !== other.size) return false;
+    fds.push(openSync(a, "r"), openSync(b, "r"));
+    const [x, y] = [Buffer.alloc(1 << 20), Buffer.alloc(1 << 20)];
+    for (let off = 0; off < st.size;) {
+      const want = Math.min(x.length, st.size - off);
+      if (!readFull(fds[0]!, x, want, off) || !readFull(fds[1]!, y, want, off)) return false;
+      if (x.compare(y, 0, want, 0, want) !== 0) return false;
+      off += want;
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    for (const fd of fds) closeSync(fd);
+  }
+}
+
+/** Read exactly `want` bytes at `off` (one read may return fewer); false at the end of the file. */
+function readFull(fd: number, buf: Buffer, want: number, off: number): boolean {
+  for (let got = 0; got < want;) {
+    const n = readSync(fd, buf, got, want - got, off + got);
+    if (n === 0) return false;
+    got += n;
+  }
+  return true;
+}
+
+function disposeLocal(root: RootRef, moves: GcMove[], destDir: string | null): { error: JsonError } | { issues: string[] } {
   const sc = root.sidecar;
   const stage = join(root.dir, `${GC_STAGE_PREFIX}${sc.id}`); // never walked (walkDirs)
-  const moves = gcMoves(root, plan, destDir);
 
   let rootReal: string;
   try {
@@ -1208,11 +1251,12 @@ export async function cmdGc(args: string[], opts: GcOpts): Promise<CommandResult
       const localAudio = sc.files.map((f) => join(root.dir, f.path)); // shadows included: all local copies go
       // Absolute (doc 03 `paths[].to`); a relative dj_zone is taken from the cwd, as a rename would.
       const destDir = relocate ? resolve(cfg.gc.dj_zone!, basename(placed.target_path)) : null;
+      const { moves, kept } = gcMoves(root, plan, placed.target_path, destDir);
       if (opts.dryRun) {
         data.push({
           id: sc.id, root_path: root.dir, dry_run: true,
           action: relocate ? "relocate_dj" : "delete", files: localAudio.length,
-          paths: gcMoves(root, plan, destDir).map((m) => ({ path: m.from, kind: m.kind, to: m.relocated ? m.to : null })),
+          paths: moves.map((m) => ({ path: m.from, kind: m.kind, to: m.relocated ? m.to : null })),
         });
         continue;
       }
@@ -1223,7 +1267,7 @@ export async function cmdGc(args: string[], opts: GcOpts): Promise<CommandResult
         continue;
       }
       try {
-        const disposal = disposeLocal(root, plan, destDir);
+        const disposal = disposeLocal(root, moves, destDir);
         if ("error" in disposal) {
           errors.push(disposal.error);
           continue;
@@ -1237,7 +1281,11 @@ export async function cmdGc(args: string[], opts: GcOpts): Promise<CommandResult
         writeSidecarWithEvent(root, event, false);
         data.push({
           id: sc.id, root_path: root.dir, action: relocate ? "relocate_dj" : "delete", dj_dest: destDir,
-          issues: disposal.issues,
+          issues: [
+            ...disposal.issues,
+            ...kept.map((rel) =>
+              `kept_local: ${rel} (no identical copy in the library; gc does not visit this folder again, so move or delete it by hand)`),
+          ],
         });
       } finally {
         // The sidecar's flag and mode back: after the tombstone, or at once on failure.
