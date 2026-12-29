@@ -3,7 +3,7 @@
 //
 // Names are validated: a sidecar id (itk_<8 hex>), a brand-new root's
 // `root_<sha1 of its NFC real path>` (lockNameForDir), or a fixed internal
-// name (the Discogs rate limiter's). Never a path.
+// name (the Discogs rate limiter's, the genre map's). Never a path.
 //
 // The file holds one JSON line: host, the machine's hardware UUID
 // (IOPlatformUUID from ioreg), pid, the process start time (`ps -o lstart=`),
@@ -60,7 +60,10 @@ export const lockHooks: { beforeBreak?: () => void; machineId?: () => string | n
 /** The Discogs rate limiter's state file lock (src/discogs.ts). */
 export const DISCOGS_LIMITER_LOCK = "discogs-limiter";
 
-const INTERNAL_NAMES: ReadonlySet<string> = new Set([DISCOGS_LIMITER_LOCK]);
+/** The lock around a read-change-write of genre-map.yaml (src/rules.ts updateGenreMap). */
+export const GENRE_MAP_LOCK = "genre-map";
+
+const INTERNAL_NAMES: ReadonlySet<string> = new Set([DISCOGS_LIMITER_LOCK, GENRE_MAP_LOCK]);
 const DIR_NAME_RE = /^root_[0-9a-f]{40}$/;
 
 /** Whether `name` may name a lock: a sidecar id, a lockNameForDir() name or an internal name. */

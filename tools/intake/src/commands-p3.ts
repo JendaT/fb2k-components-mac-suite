@@ -20,7 +20,7 @@ import { CLI_VERSION, type JsonError, type Status, type StructureSlot, type TagC
 import { appendJournal, findPlacedRecord, findRecord, nextSeq, sameTarget } from "./journal.ts";
 import type { LockHandle } from "./lock.ts";
 import { writeProvenance, type ProvenanceTags } from "./provenance.ts";
-import { loadGenreMap, loadLabelMap, loadStyleMap, recordPlacement, saveGenreMap, type GenreMap } from "./rules.ts";
+import { loadGenreMap, loadLabelMap, loadStyleMap, recordPlacement, updateGenreMap } from "./rules.ts";
 import { readSidecar } from "./sidecar.ts";
 import { expandChanges } from "./tagchoices.ts";
 import { subprocessTagIo, TagIoError, type TagIoClient, type TagReadFile, type TagValues } from "./tagio.ts";
@@ -569,12 +569,10 @@ export async function cmdExecute(
 
   const batch = "b" + sha1Hex(isoLocal() + ":" + process.pid).slice(0, 10);
   const data: ExecuteRow[] = [];
-  // Read the genre map once per command, before anything is placed (it was
-  // re-read and re-parsed for every placed root, and a malformed map then
-  // failed a root after its commit point); still saved per placement, so a
-  // crash mid-batch cannot lose the counts of releases already in the library.
+  // A malformed genre map fails the command here, before anything is placed.
+  // Each placement then updates the file as it is at that moment.
   const rdir = rulesDir();
-  const genre: GenreMap | null = rdir ? loadGenreMap(rdir) : null;
+  if (rdir) loadGenreMap(rdir);
 
   for (const root of roots) {
     // The root's lock, held from before `placing` until its last write (the
@@ -724,9 +722,14 @@ export async function cmdExecute(
         // No count for a Various Artists credit (doc 02, amendment 003): it would
         // build the artist prior that assign ignores for VA, as assign's
         // feedback does not record one either.
-        if (rdir && genre && artist && !isVariousArtists(artist) && sc.proposal) {
-          recordPlacement(genre, artist, sc.proposal.target_collection);
-          saveGenreMap(rdir, genre);
+        if (rdir && artist && !isVariousArtists(artist) && sc.proposal) {
+          const { target_collection } = sc.proposal;
+          try {
+            updateGenreMap(rdir, "execute", (map) => recordPlacement(map, artist, target_collection));
+          } catch (e) {
+            // The release is in the library and journaled; only its count is missing.
+            issues.push(`genre_map_not_updated: ${e instanceof Error ? e.message : String(e)}`);
+          }
         }
         if (choices) choices.applied_at = isoLocal();
         sc.placed = { target_path: target, verified: true, journal_seq: seq };
@@ -740,8 +743,8 @@ export async function cmdExecute(
       } catch (e) {
         const msg = String(e instanceof Error ? e.message : e);
         if (committed) {
-          // Past the commit point (journal append, genre-map write or the sidecar
-          // flip failed). The release is in the library, so the target is left
+          // Past the commit point (journal append or the sidecar flip
+          // failed). The release is in the library, so the target is left
           // alone and the sidecar stays `placing` — exactly the state
           // `execute --resume` is built to finish. Reverting to `approved` here
           // would strand a placed release behind E_TARGET_EXISTS forever.

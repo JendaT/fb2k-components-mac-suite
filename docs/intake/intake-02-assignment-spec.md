@@ -710,7 +710,8 @@ the bundle's `Resources/intake/shim`, else `shim/` beside the program
 - One lock file per album in `<cache dir>/locks/<name>.lock`, never in an
   income folder or a library dir. The name is the sidecar id, or
   `root_<SHA1 of the NFC real path>` for a root without a sidecar, or an
-  internal name (`discogs-limiter`).
+  internal name (`discogs-limiter`; `genre-map`, held for each reload,
+  change and rename of genre-map.yaml by assign and execute).
 - Taken by every command that writes a sidecar (scan, resolve, identify,
   assign, propose, approve, reject, execute including `--resume`, gc) and
   by every `tag-apply` form but `--dry-run`, held across a library write.
@@ -751,7 +752,12 @@ given.
   `beets_error: <text>`).
 - `tag-apply` `issues`: `recovery_pending`, `write_in_progress` (dry runs
   only).
-- `execute` row `issues` from stored choices: `tag_conflict:<path>:<field>`.
+- `execute` row `issues` from stored choices: `tag_conflict:<path>:<field>`;
+  from the placement count: `genre_map_not_updated: <reason>` (placed and
+  journaled, only the count is missing).
+- `gc` row `issues`: `cleared_readonly_flag: <n> file(s)`,
+  `kept_local: <path> (...)` (an artifact the library has no identical copy
+  of; it stays in the income folder).
 - Status summary `placement_blocker` (doc 03 v1.3, amendment 004 item 20),
   given only for a root in `new`, `resolved`, `proposed` or `approved`
   (`src/summary.ts`, `placementBlocker`):

@@ -100,7 +100,13 @@ must map to `{collection: count}` with counts that are finite numbers of 0
 or more, `aliases:` values and `exceptions:` items must be strings, and each
 section must have its type (`null` is refused). Such a command changes
 nothing. A rewrite keeps top-level keys the CLI does not know, in place, and
-keeps zero counts and empty distributions, which carry no evidence.
+keeps zero counts and empty distributions, which carry no evidence. assign
+and execute reload genre-map.yaml under a short lock (`genre-map` in the same
+locks dir) right before each write, change only their own entry, and replace
+the file by a rename, so parallel runs keep each other's counts. A write that
+fails costs only that count: assign reports `E_INTERNAL` beside the stored
+proposal, execute the row issue `genre_map_not_updated: <reason>` on the
+placed root. `bootstrap --force` takes no lock.
 
 Identify/assign run fully offline by default; network evidence is opt-in via
 a Discogs token (below) and `LASTFM_API_KEY` (similar-artist cache under

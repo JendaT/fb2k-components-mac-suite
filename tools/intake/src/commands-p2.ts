@@ -12,7 +12,8 @@ import type { MountFs } from "./tierroot.ts";
 import { buildProviders, type Providers } from "./providers.ts";
 import {
   appendOverride, loadGenreMap, loadLabelMap, loadStyleMap, recordFeedback,
-  saveGenreMap,
+  updateGenreMap,
+  type GenreMap,
 } from "./rules.ts";
 import { IS_COMPILED, requirementsHint } from "./shimdir.ts";
 import { readSidecar, writeSidecarFile } from "./sidecar.ts";
@@ -386,7 +387,18 @@ export async function assignRoots(
   };
 
   const data: AssignRow[] = [];
-  let genreDirty = false;
+  // What a root teaches goes into this run's map (later roots see it) and,
+  // at once, into the file as it is then (updateGenreMap). A failed write
+  // loses that one lesson, not the root's proposal or the rest of the batch.
+  const learn = (root: RootRef, change: (map: GenreMap) => void): void => {
+    change(genre);
+    if (opts.dryRun) return;
+    try {
+      updateGenreMap(rdir, via, change);
+    } catch (e) {
+      errors.push({ code: "E_INTERNAL", msg: `genre-map.yaml was not updated: ${e instanceof Error ? e.message : String(e)}`, path: root.dir });
+    }
+  };
   for (const root of roots) {
     const lock = lockRoot(root, "assign", opts.dryRun, errors);
     if (!lock) continue;
@@ -433,8 +445,9 @@ export async function assignRoots(
           // No feedback for a VA credit: it would rebuild, under feedback:, the
           // artist prior that assign() ignores for Various Artists.
           if (input.artist && !isVariousArtists(input.artist)) {
-            recordFeedback(genre, input.artist, opts.collection);
-            genreDirty = true;
+            const { artist } = input;
+            const { collection } = opts;
+            learn(root, (map) => recordFeedback(map, artist, collection));
           }
         }
         data.push({
@@ -453,10 +466,8 @@ export async function assignRoots(
         continue;
       }
       const outcome = await assign(input, rules, assignProviders);
-      for (const [alias, canonical] of Object.entries(outcome.learned_aliases)) {
-        genre.aliases[alias] = canonical;
-        genreDirty = true;
-      }
+      const aliases = outcome.learned_aliases;
+      if (Object.keys(aliases).length > 0) learn(root, (map) => void Object.assign(map.aliases, aliases));
       if (!outcome.proposal) {
         errors.push({ code: "E_NO_EVIDENCE", msg: `no assignment evidence for ${input.artist ?? "?"}`, path: root.dir });
         // Doc 03 v1.3 placement_blocker `no_collection`: recorded on a root
@@ -493,7 +504,6 @@ export async function assignRoots(
       lock.release();
     }
   }
-  if (genreDirty && !opts.dryRun) saveGenreMap(rdir, genre);
   return { data, errors, notices };
 }
 

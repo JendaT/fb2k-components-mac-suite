@@ -7,11 +7,12 @@
 // the two maps are checked on load: a malformed entry is refused, never
 // dropped, and a save keeps the top-level keys the CLI does not know.
 
-import { appendFileSync, chmodSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseRulesYaml, RulesError, shown } from "./config.ts";
 import { atomicWrite } from "./discogs.ts";
 import { fold } from "./fold.ts";
+import { GENRE_MAP_LOCK, withLock } from "./lock.ts";
 import { normKey } from "./util.ts";
 
 export type FolderCounts = Record<string, number>; // collection -> count
@@ -161,9 +162,42 @@ export function loadGenreMap(rulesDir: string): GenreMap {
   return map;
 }
 
+/** Write the map through a temp file and a rename; an existing file keeps its mode, a symlink stays one. */
 export function saveGenreMap(rulesDir: string, map: GenreMap): void {
-  writeFileSync(join(rulesDir, "genre-map.yaml"), genreMapText(map));
+  let file = join(rulesDir, "genre-map.yaml");
+  try {
+    file = realpathSync(file);
+  } catch {
+    // a new file
+  }
+  atomicWrite(file, genreMapText(map), keepModeOf(file));
 }
+
+/**
+ * Apply `change` to the map as it is on disk now and save it, under a lock:
+ * a copy loaded earlier would overwrite what another run recorded since.
+ * Throws a RulesError when the file is malformed now, a LockBusyError when
+ * another run holds the lock past the wait; nothing is written then.
+ */
+export function updateGenreMap(rulesDir: string, command: string, change: (map: GenreMap) => void): void {
+  withLock(GENRE_MAP_LOCK, { command }, () => {
+    const map = loadGenreMap(rulesDir);
+    change(map);
+    saveGenreMap(rulesDir, map);
+  });
+}
+
+/** An atomicWrite `writeTemp` that gives the temp file `file`'s mode, when it exists. */
+const keepModeOf = (file: string) => (tmp: string, text: string): void => {
+  let mode: number | null = null;
+  try {
+    mode = statSync(file).mode & 0o777;
+  } catch {
+    // a new file: the default mode
+  }
+  writeFileSync(tmp, text);
+  if (mode !== null) chmodSync(tmp, mode);
+};
 
 /** genre-map.yaml's text for `map`. */
 export function genreMapText(map: GenreMap): string {
@@ -286,18 +320,8 @@ export function saveArtistSpelling(
   writeTemp?: (path: string, text: string) => void,
 ): void {
   const file = join(rulesDir, ARTIST_SPELLING_FILE);
-  const keepMode = (tmp: string, text: string): void => {
-    let mode: number | null = null;
-    try {
-      mode = statSync(file).mode & 0o777;
-    } catch {
-      // a new file: the default mode
-    }
-    writeFileSync(tmp, text);
-    if (mode !== null) chmodSync(tmp, mode);
-  };
   const doc = docToWrite(list, { canonical: list.canonical });
-  atomicWrite(file, Bun.YAML.stringify(doc, null, 2) + "\n", writeTemp ?? keepMode);
+  atomicWrite(file, Bun.YAML.stringify(doc, null, 2) + "\n", writeTemp ?? keepModeOf(file));
 }
 
 export function loadStyleMap(rulesDir: string): StyleMap {

@@ -77,6 +77,7 @@ function writeLock(name: string, h: Partial<LockHolder>): void {
 test("names: sidecar ids, dir names and internal names only, never a path", () => {
   expect(isLockName(ID)).toBe(true);
   expect(isLockName("discogs-limiter")).toBe(true);
+  expect(isLockName("genre-map")).toBe(true);
   expect(isLockName(lockNameForDir(base))).toBe(true);
   for (const bad of ["", "../itk_0a1b2c3d", "itk_0A1B2C3D", "itk_0a1b2c3d/x", "/tmp/x", "locks", "root_xyz"]) {
     expect(isLockName(bad)).toBe(false);

@@ -1,5 +1,5 @@
 // The rename in execute step 4 is the commit point. Anything that fails after
-// it (journal append, genre-map write, sidecar flip) must leave the release in
+// it (journal append, sidecar flip) must leave the release in
 // the library and the sidecar in `placing`, so `--resume` can finish the
 // bookkeeping. Reverting to `approved` would strand it: the files are there, so
 // every retry dies on E_TARGET_EXISTS.
