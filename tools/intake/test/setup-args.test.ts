@@ -103,15 +103,6 @@ describe("through the CLI", () => {
     expect(r.code).toBe(0);
     expect(r.json().ok).toBe(true);
   });
-
-  test("the other commands still ignore what they do not know", () => {
-    for (const args of [["version", "--force", "--offline", "stray", "--unknown", "--json"], ["version", "--rules-dir", "/x", "--spec", "y", "--json"]]) {
-      const r = cli(args);
-      expect({ args, code: r.code }).toEqual({ args, code: 0 });
-    }
-    // and --tree still takes the next argument whatever it is.
-    expect(cli(["version", "--tree", "--json"]).stdout.startsWith('{"ok"')).toBe(false);
-  });
 });
 
 /** `<tree>/<Collection>/<Artist>/<release>` -> `<tree>`. */

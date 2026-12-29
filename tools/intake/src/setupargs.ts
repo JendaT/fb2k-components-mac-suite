@@ -1,7 +1,6 @@
 // The arguments of the setup commands, `init`, `bootstrap` and `doctor`
 // (doc 03 "Setup commands", Arguments): each accepts only its own options,
-// and anything else is E_BAD_ARGS. Every other command keeps the one lenient
-// parser in src/cli.ts.
+// and anything else is E_BAD_ARGS. src/cli.ts parses every other command's.
 
 import { round2 } from "./util.ts";
 import type { TreeSpec } from "./bootstrap.ts";
@@ -38,7 +37,7 @@ export function isSetupCommand(cmd: string): cmd is SetupCommand {
 }
 
 /** A decimal number, as a whole: `parseFloat` would take "2x" as 2. */
-const NUMBER_RE = /^\d*\.?\d+(e[+-]?\d+)?$/i;
+export const NUMBER_RE = /^\d*\.?\d+(e[+-]?\d+)?$/i;
 
 /** Parse a setup command's arguments, `argv` without the command name. */
 export function parseSetupArgs(cmd: SetupCommand, argv: readonly string[]): { opts: SetupOpts; errors: JsonError[] } {

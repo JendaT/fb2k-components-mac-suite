@@ -48,7 +48,14 @@ bun run src/cli.ts tag-apply <root> --choices <file> --json   # store or write t
 ```
 
 All commands accept `--json` (single envelope on stdout) and `--dry-run`.
-Exit codes: 0 ok, 1 partial, 2 error. Roots are addressed by path or
+Exit codes: 0 ok, 1 partial, 2 error. `--help` (or `help <command>`) prints
+the usage and runs nothing. Each command accepts only the options its usage
+lists: an unknown option, another command's option, a value option without a
+value or given twice, a bad `--age` and a surplus argument are `E_BAD_ARGS`
+before anything runs. Write a path that starts with `-` as `./-name`; a
+`--reason` may start with `--`, unless it is exactly an option of `reject`.
+`propose` keeps an identification or a proposal that exists; to look an album
+up again, run `identify --force`, then `assign --force`. Roots are addressed by path or
 sidecar id. A command on a root in a status it does not accept reports
 `E_BAD_STATUS` for that root (doc 03 "Legal source statuses"); the
 all-roots forms (`propose --all-resolved`, `execute --approved`,

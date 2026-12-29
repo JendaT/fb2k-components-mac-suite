@@ -15,50 +15,89 @@ import { cmdTagApply } from "./commands-tagapply.ts";
 import { cmdTags } from "./commands-tags.ts";
 import type { TreeSpec } from "./bootstrap.ts";
 import { cmdDoctor } from "./doctor.ts";
-import { isSetupCommand, parseSetupArgs } from "./setupargs.ts";
+import { isSetupCommand, NUMBER_RE, parseSetupArgs } from "./setupargs.ts";
 import type { Envelope, JsonError } from "./types.ts";
 
-const USAGE = `usage: intake <command> [options]
-
-commands:
-  scan       [<income>|--all]                    discover, unpack archives, then resolve
+/** The usage text of each command, in the order it is listed: `intake help <command>` prints one of them. */
+const HELP: Record<string, string> = {
+  scan: `
+  scan       [<income>|--all] [--force]          discover, unpack archives, then resolve
+                                                 --force: rebuild existing sidecars, as resolve does`,
+  resolve: `
   resolve    <path> [--force]                    (re)detect release roots, write sidecars
+                                                 --force: rebuild existing sidecars; identification,
+                                                 proposal and approval are discarded`,
+  identify: `
   identify   <root...> [--force]                 establish what each release is
-  assign     <root...> [--collection <name>] [--by user|engine]
-                                                 rank genre-collection folders
+                                                 --force: look up again a root already identified`,
+  assign: `
+  assign     <root...> [--force]                 rank genre-collection folders
+                                                 --force: rank again a root that has a proposal
+  assign     <root...> --collection <name> [--by user]
+                                                 put it in this collection (your choice, remembered)`,
+  propose: `
   propose    <root...>|--all-resolved            identify+assign+naming, flip to proposed
+                                                 keeps an identification or proposal that exists; to
+                                                 redo them, run identify --force, then assign --force`,
+  approve: `
   approve    <root...>|--batch <file>            proposed -> approved
+                                                 <file>: one id or path per line`,
+  reject: `
   reject     <root...>|--batch <file> [--reason "<text>"]
                                                  new/resolved/proposed/approved -> rejected
-                                                 (state change only; local files kept)
+                                                 (state change only; local files kept)`,
+  execute: `
   execute    <root...>|--approved [--resume]     copy to target, verify, journal, place
+                                                 --resume: finish interrupted (placing) roots`,
+  gc: `
   gc         <root...>|--all [--age <days>] [--relocate-dj]
                                                  re-verify + delete local originals of placed roots
-  collections                                    genre map folder list (picker)
-  income                                         income folders from income.yaml {name, path, exists}
+                                                 --age: only roots placed at least <days> days ago;
+                                                 without it there is no age limit, so --all deletes
+                                                 the originals of every placed root`,
+  collections: `
+  collections                                    genre map folder list (picker)`,
+  income: `
+  income                                         income folders from income.yaml {name, path, exists}`,
+  bootstrap: `
   bootstrap  --tree <path> [--prior-weight <w>] [--tree ...] [--out <dir>] [--force]
                                                  build genre/label maps from library trees
-  init       --rules-dir <abs> --spec <file>     write a new rules folder from a spec file (JSON)
-  doctor                                         what the CLI needs: Python, beets, tools, Discogs token
+                                                 --force: replace existing maps`,
+  init: `
+  init       --rules-dir <abs> --spec <file>     write a new rules folder from a spec file (JSON)`,
+  doctor: `
+  doctor                                         what the CLI needs: Python, beets, tools, Discogs token`,
+  status: `
   status     [--filter k=v ...]                  sidecar inventory; filters on different keys all match
                                                  keys: id status needs_review income_folder source_type
                                                  tier (alias tier_eligible) virtual singles albumartist
-                                                 album root_path
-  version                                        {cli, schema, engine, commands, features}
+                                                 album root_path`,
+  version: `
+  version                                        {cli, schema, engine, commands, features}`,
+  tags: `
   tags       (<root...>|--release-dir <abs>) [--offline|--refresh] [--mb <mbid>] [--discogs <id>]
-                                                 compare tags with MusicBrainz, Discogs, spelling list
+                                                 compare tags with MusicBrainz, Discogs, spelling list`,
+  "tag-apply": `
   tag-apply  (<root>|--release-dir <abs>) (--choices <file>
              | --all-better [--fields F,...] [--mb <mbid>] [--discogs <id>] [--files-from income|library]
              | --clear | --undo <undo_id> | --recover) [--remember-artist] [--offline]
                                                  store tag choices before placement; in the library,
-                                                 write them (with undo), undo a write, or recover
+                                                 write them (with undo), undo a write, or recover`,
+};
 
-options:
+const COMMON_HELP = `
+options of every command:
   --json      machine output (single JSON envelope on stdout)
   --dry-run   compute without writing anything
-  --force     redo work that already has output (sidecars/identification/proposal/maps)
-  init, bootstrap and doctor accept only their own options.
+  --help      this text, or one command's; nothing is run
+  Each command accepts only the options listed for it. <root> is a sidecar id or
+  the album's folder; a path that starts with "-" is written ./-name.
 `;
+
+const USAGE = `usage: intake <command> [options]
+
+commands:${Object.values(HELP).join("")}
+${COMMON_HELP}`;
 
 interface AllOpts extends CommonOpts {
   all: boolean;
@@ -90,8 +129,33 @@ interface AllOpts extends CommonOpts {
   spec: string | null;
 }
 
-/** The options of `tags` and `tag-apply` that take one value, given once. */
-const VALUE_OPTIONS: Record<string, "mb" | "discogs" | "releaseDir" | "choices" | "fields" | "undo" | "filesFrom"> = {
+type Flag =
+  | "all" | "force" | "allResolved" | "approved" | "resume" | "relocateDj" | "offline" | "refresh" | "allBetter" | "clear"
+  | "rememberArtist" | "recover";
+
+const FLAGS: Record<string, Flag> = {
+  "--all": "all",
+  "--force": "force",
+  "--all-resolved": "allResolved",
+  "--approved": "approved",
+  "--resume": "resume",
+  "--relocate-dj": "relocateDj",
+  "--offline": "offline",
+  "--refresh": "refresh",
+  "--all-better": "allBetter",
+  "--clear": "clear",
+  "--remember-artist": "rememberArtist",
+  "--recover": "recover",
+};
+
+/** The options that take one value, given once. */
+const VALUE_OPTIONS: Record<
+  string,
+  "collection" | "by" | "batch" | "mb" | "discogs" | "releaseDir" | "choices" | "fields" | "undo" | "filesFrom"
+> = {
+  "--collection": "collection",
+  "--by": "by",
+  "--batch": "batch",
   "--mb": "mb",
   "--discogs": "discogs",
   "--release-dir": "releaseDir",
@@ -101,21 +165,65 @@ const VALUE_OPTIONS: Record<string, "mb" | "discogs" | "releaseDir" | "choices" 
   "--files-from": "filesFrom",
 };
 
+/** The setup commands' value options (src/setupargs.ts parses them): here only their values are skipped. */
+const SETUP_VALUE_OPTIONS: ReadonlySet<string> = new Set(["--rules-dir", "--spec", "--out", "--tree", "--prior-weight"]);
+
+/**
+ * What each command but the setup ones accepts, besides `--json` and
+ * `--dry-run` (which a read-only command ignores). `args`: the most
+ * positional arguments it takes; absent, any number.
+ */
+const ACCEPTED: Record<string, { options: readonly string[]; args?: number }> = {
+  scan: { options: ["--all", "--force"], args: 1 },
+  resolve: { options: ["--force"], args: 1 },
+  identify: { options: ["--force"] },
+  assign: { options: ["--force", "--collection", "--by"] },
+  propose: { options: ["--all-resolved"] },
+  approve: { options: ["--batch"] },
+  reject: { options: ["--batch", "--reason"] },
+  execute: { options: ["--approved", "--resume"] },
+  gc: { options: ["--all", "--age", "--relocate-dj"] },
+  status: { options: ["--filter"], args: 0 },
+  collections: { options: [], args: 0 },
+  income: { options: [], args: 0 },
+  version: { options: [], args: 0 },
+  tags: { options: ["--release-dir", "--offline", "--refresh", "--mb", "--discogs"] },
+  "tag-apply": {
+    options: [
+      "--release-dir", "--choices", "--all-better", "--fields", "--mb", "--discogs", "--files-from", "--clear", "--undo",
+      "--recover", "--remember-artist", "--offline",
+    ],
+  },
+};
+
+const REJECT_OPTIONS: ReadonlySet<string> = new Set(["--json", "--dry-run", "--help", ...ACCEPTED.reject!.options]);
+
 /**
  * Parse argv; `errors` holds malformed options (E_BAD_ARGS, reported before
  * dispatch). The setup commands have their own, strict arguments
  * (src/setupargs.ts).
  */
-function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts; errors: JsonError[] } {
+function parseArgs(argv: string[]): Parsed {
   const parsed = parseCommonArgs(argv);
   const { cmd, cmdAt, opts } = parsed;
   if (!isSetupCommand(cmd)) return parsed;
   const setup = parseSetupArgs(cmd, argv.toSpliced(cmdAt, 1));
-  return { cmd, args: [], opts: { ...opts, ...setup.opts }, errors: setup.errors };
+  return { ...parsed, args: [], opts: { ...opts, ...setup.opts }, errors: setup.errors };
 }
 
-/** Every other command's arguments. `cmdAt`: where in argv the command is, -1 without one. */
-function parseCommonArgs(argv: string[]): { cmd: string; cmdAt: number; args: string[]; opts: AllOpts; errors: JsonError[] } {
+interface Parsed {
+  cmd: string;
+  /** Where in argv the command is, -1 without one. */
+  cmdAt: number;
+  args: string[];
+  opts: AllOpts;
+  /** `--help` or `-h` was given. */
+  help: boolean;
+  errors: JsonError[];
+}
+
+/** Every other command's arguments. */
+function parseCommonArgs(argv: string[]): Parsed {
   const opts: AllOpts = {
     json: false,
     dryRun: false,
@@ -152,71 +260,91 @@ function parseCommonArgs(argv: string[]): { cmd: string; cmdAt: number; args: st
   const args: string[] = [];
   const errors: JsonError[] = [];
   const badArgs = (msg: string) => errors.push({ code: "E_BAD_ARGS", msg, path: null });
+  const used: string[] = []; // every option but --json and --dry-run, known or not
+  let help = false;
   let cmd = "";
   let cmdAt = -1;
-  for (let i = 0; i < argv.length; i++) {
+  let i = 0;
+  /**
+   * The value of option `name`, null when there is none. An option in its
+   * place is not a value, so `--mb --json` still answers with an envelope and
+   * `--batch --dry-run` stays a dry run.
+   */
+  const value = (name: string): string | null => {
+    const v = argv[i + 1];
+    if (v === undefined || v === "" || v.startsWith("--")) {
+      if (v === "") i++;
+      badArgs(`${name} needs an argument`);
+      return null;
+    }
+    i++;
+    return v;
+  };
+  for (; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--json") opts.json = true;
     else if (a === "--dry-run") opts.dryRun = true;
-    else if (a === "--force") opts.force = true;
-    else if (a === "--all") opts.all = true;
-    else if (a === "--filter") {
-      // Doc 03: one value per key. A malformed or repeated filter is an error,
-      // never silently dropped or overwritten. An option after --filter is not
-      // its argument (no filter key starts with "--"), so `--filter --json`
-      // still answers with an envelope.
-      const kv = argv[i + 1];
-      if (kv === undefined || kv.startsWith("--")) {
-        badArgs("--filter needs an argument: k=v");
-        continue;
-      }
-      i++;
-      const eq = kv.indexOf("=");
-      if (eq <= 0) badArgs(`malformed --filter "${kv}": expected k=v`);
-      else if (Object.hasOwn(opts.filters, kv.slice(0, eq))) badArgs(`--filter key given twice: ${kv.slice(0, eq)}`);
-      else opts.filters[kv.slice(0, eq)] = kv.slice(eq + 1);
-    } else if (a === "--collection") opts.collection = argv[++i] ?? null;
-    else if (a === "--by") opts.by = argv[++i] ?? null;
-    else if (a === "--tree") {
-      const p = argv[++i];
-      if (p) opts.trees.push({ path: p, weight: 1 });
-    } else if (a === "--prior-weight") {
-      const w = parseFloat(argv[++i] ?? "");
-      const last = opts.trees.at(-1);
-      if (last && !Number.isNaN(w)) last.weight = w;
-    } else if (a === "--out") opts.out = argv[++i] ?? null;
-    else if (a === "--all-resolved") opts.allResolved = true;
-    else if (a === "--batch") opts.batch = argv[++i] ?? null;
-    else if (a === "--reason") opts.reason = argv[++i] ?? null;
-    else if (a === "--approved") opts.approved = true;
-    else if (a === "--resume") opts.resume = true;
-    else if (a === "--age") {
-      const days = parseFloat(argv[++i] ?? "");
-      if (!Number.isNaN(days)) opts.age = days;
-    } else if (a === "--relocate-dj") opts.relocateDj = true;
-    else if (a === "--offline") opts.offline = true;
-    else if (a === "--refresh") opts.refresh = true;
-    else if (a === "--all-better") opts.allBetter = true;
-    else if (a === "--clear") opts.clear = true;
-    else if (a === "--remember-artist") opts.rememberArtist = true;
-    else if (a === "--recover") opts.recover = true;
-    else if (Object.hasOwn(VALUE_OPTIONS, a)) {
-      // `tags`, `tag-apply`: one value each, given once. An option after it
-      // is not its value, so `--mb --json` still answers with an envelope.
-      const key = VALUE_OPTIONS[a]!;
-      const v = argv[i + 1];
-      if (v === undefined || v.startsWith("--")) badArgs(`${a} needs an argument`);
-      else {
-        i++;
-        if (opts[key] !== null) badArgs(`${a} given twice`);
-        else opts[key] = v;
-      }
-    } else if (!cmd) {
-      cmd = a;
+    else if (a === "--help" || a === "-h") help = true;
+    else if (a === "--version" && !cmd) {
+      cmd = "version";
       cmdAt = i;
-    } else args.push(a);
+    } else if (!a.startsWith("-")) {
+      if (cmd) args.push(a);
+      else {
+        cmd = a;
+        cmdAt = i;
+      }
+    } else {
+      if (!used.includes(a)) used.push(a);
+      if (Object.hasOwn(FLAGS, a)) opts[FLAGS[a]!] = true;
+      else if (Object.hasOwn(VALUE_OPTIONS, a)) {
+        const v = value(a);
+        const key = VALUE_OPTIONS[a]!;
+        if (v !== null && opts[key] !== null) badArgs(`${a} given twice`);
+        else if (v !== null) opts[key] = v;
+      } else if (a === "--filter") {
+        // Doc 03: one value per key. A malformed or repeated filter is an
+        // error, never silently dropped or overwritten.
+        const kv = argv[i + 1];
+        if (kv === undefined || kv.startsWith("--")) {
+          badArgs("--filter needs an argument: k=v");
+          continue;
+        }
+        i++;
+        const eq = kv.indexOf("=");
+        if (eq <= 0) badArgs(`malformed --filter "${kv}": expected k=v`);
+        else if (Object.hasOwn(opts.filters, kv.slice(0, eq))) badArgs(`--filter key given twice: ${kv.slice(0, eq)}`);
+        else opts.filters[kv.slice(0, eq)] = kv.slice(eq + 1);
+      } else if (a === "--reason") {
+        // Free text, which may start with "--" (the component passes on what
+        // was typed); only an option `reject` itself takes is not a reason.
+        const v = argv[i + 1];
+        if (v === undefined || REJECT_OPTIONS.has(v)) {
+          badArgs("--reason needs an argument");
+          continue;
+        }
+        i++;
+        if (opts.reason !== null) badArgs("--reason given twice");
+        else opts.reason = v;
+      } else if (a === "--age") {
+        const v = value(a);
+        if (v === null) continue;
+        const days = NUMBER_RE.test(v) ? Number(v) : NaN;
+        if (!Number.isFinite(days)) badArgs(`--age must be a number of days, 0 or more, got ${v}`);
+        else if (opts.age !== null) badArgs("--age given twice");
+        else opts.age = days;
+      } else if (SETUP_VALUE_OPTIONS.has(a)) {
+        const next = argv[i + 1];
+        if (next !== undefined && !next.startsWith("--")) i++;
+      }
+    }
   }
-  return { cmd, cmdAt, args, opts, errors };
+  const accepted = Object.hasOwn(ACCEPTED, cmd) ? ACCEPTED[cmd]! : null;
+  if (accepted) {
+    for (const o of used) if (!accepted.options.includes(o)) badArgs(`unknown option for ${cmd}: ${o}`);
+    for (const extra of args.slice(accepted.args ?? args.length)) badArgs(`unexpected argument for ${cmd}: ${extra}`);
+  }
+  return { cmd, cmdAt, args, opts, help, errors };
 }
 
 function printStatus(rows: SidecarSummary[]): void {
@@ -315,8 +443,26 @@ const COMMANDS: Record<string, Handler> = {
  */
 const FEATURES: readonly string[] = ["bootstrap-safe"];
 
+/** `help [<command>]`, `--help` and `-h`: text for a person, on stdout; nothing is run. */
+function printHelp(cmd: string, json: boolean): number {
+  if (json) {
+    const msg = "help is text for a person and has no --json form";
+    const envelope: Envelope = { ok: false, data: null, errors: [{ code: "E_BAD_ARGS", msg, path: null }] };
+    console.log(JSON.stringify(envelope));
+    return 2;
+  }
+  if (cmd === "") console.log(USAGE);
+  else if (Object.hasOwn(HELP, cmd)) console.log(`usage: intake <command> [options]\n${HELP[cmd]}\n${COMMON_HELP}`);
+  else {
+    console.error(`unknown command: ${cmd}\n\n${USAGE}`);
+    return 2;
+  }
+  return 0;
+}
+
 async function main(): Promise<number> {
-  const { cmd, args, opts, errors: argErrors } = parseArgs(process.argv.slice(2));
+  const { cmd, args, opts, help, errors: argErrors } = parseArgs(process.argv.slice(2));
+  if (help || cmd === "help") return printHelp(cmd === "help" ? args[0] ?? "" : cmd, opts.json);
   let result: CommandResult;
   const handler = Object.hasOwn(COMMANDS, cmd) ? COMMANDS[cmd] : undefined;
   if (handler && argErrors.length > 0) {
