@@ -748,7 +748,7 @@ static void testMountAliases() {
     CHECK(h->lastPublished().reason == PublishReason::Remount && !h->lastPublished().invalidate,
           "and does not invalidate either");
     CHECK(logCount("mount aliases changed under no intake root") == 2, "one Debug line each");
-    CHECK(callsAre(state, {kVersion, kIncome, kStatus, kStatus}), "no CLI call for either");
+    CHECK(callsAre(state, {kVersion, kIncome, kStatus, kIncome, kStatus}), "no CLI call for either");
 
     // B11: with no share links configured, neither relink() nor a load's
     // start reads the mount table for the aliases: a mount whose
@@ -770,7 +770,8 @@ static void testMountAliases() {
     CHECK(h->lastPublished().reason == PublishReason::Remount && h->lastPublished().view &&
               h->lastPublished().view->aliases().aliasCount() == 2,
           "and maps the new mount");
-    CHECK(callsAre(state, {kVersion, kIncome, kStatus, kStatus, kStatus}), "one status for the reload, none else");
+    CHECK(callsAre(state, {kVersion, kIncome, kStatus, kIncome, kStatus, kIncome, kStatus}),
+          "one income and status for the reload, none else");
 }
 
 static void testShutdown() {
@@ -1064,8 +1065,8 @@ static void testIncrementalMembers() {
     CHECK(waitFinished(*h, 11) && h->lastFinished().state == LoaderState::Ready, "recovers");
     CHECK_EQ(files.listsOf(loose), 8, "the failed load's changed folder is listed by the next load");
     CHECK(callsAre(state, {kVersion, kIncome, kStatus, kStatus, kStatus, kStatus, kStatus, kStatus, kVersion, kIncome,
-                           kStatus, kStatus, kStatus, kStatus, kStatus}),
-          "every trigger is one full status (never --filter); version and income only on reload(true)");
+                           kStatus, kIncome, kStatus, kStatus, kStatus, kStatus}),
+          "every trigger is one full status (never --filter); version only on reload(true), income there and after a remount");
 }
 
 static void testUnreadableSidecar() {
@@ -1525,8 +1526,6 @@ static void testWatchEventIds() {
           "a set changed between loads goes over with the latest status call's id");
 
     g_context = "watch-event-ids-restart-idle";
-    // IntakeService on a mount event: remount, reload(false), restartWatch.
-    loader.remount();
     loader.reload(false);
     loader.restartWatch();
     CHECK(waitFinished(*h, 3), "the reload finishes");
@@ -1542,6 +1541,7 @@ static void testWatchEventIds() {
     mock::setMode(state, "status", "slow 1");
     loader.reload(false);
     CHECK(mock::waitUntil([&] { return calls(state).size() >= 6; }, 10), "a slow status runs (id 1003)");
+    // IntakeService on a mount event: remount, reload(false), restartWatch.
     loader.remount();
     loader.reload(false);  // queued behind the running load
     loader.restartWatch();
@@ -1552,7 +1552,7 @@ static void testWatchEventIds() {
     clearMode(state, "status");
     CHECK(waitFinished(*h, 5), "the running load and the reload finish");
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
-    CHECK(callsAre(state, {kVersion, kIncome, kStatus, kStatus, kStatus, kStatus, kStatus}),
+    CHECK(callsAre(state, {kVersion, kIncome, kStatus, kStatus, kStatus, kStatus, kIncome, kStatus}),
           "one status each; none for the restart");
     CHECK_EQ(w->count(), 4, "nothing more handed over");
 
