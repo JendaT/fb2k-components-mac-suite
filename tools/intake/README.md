@@ -371,7 +371,10 @@ blocking for good.
 Execute/gc need `journal.path` in structure.yaml (the NAS location is
 pending confirmation; nothing runs without it). Execute copies and verifies —
 income originals are only ever removed by `gc`, which re-verifies both the
-journal record and the placed files' audio hashes first. A FLAC's hash is
+journal record and the placed files' audio hashes first. A subfolder that is
+a root of its own (a sidecar in it, and none of this root's files) is left
+alone by both: its files are neither copied nor deleted with the album around
+it. A FLAC's hash is
 read from its header, so execute, `--resume` and gc also compare the length
 of its audio frames (file size minus tags and metadata) with the income
 original: a truncated copy is refused (`truncated or damaged`), and so is a

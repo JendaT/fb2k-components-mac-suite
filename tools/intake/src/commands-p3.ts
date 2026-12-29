@@ -390,7 +390,10 @@ function planFiles(root: RootRef): PlacePlan {
   if (!root.sidecar.virtual) {
     // Whole-dir roots bring their artifacts (covers, cues, logs, ...).
     const audioSet = new Set(root.sidecar.files.map((f) => f.path));
-    for (const e of walkDirs(root.dir)) {
+    const entries = walkDirs(root.dir);
+    const nested = nestedRootDirs(root, entries.map((e) => e.path));
+    for (const e of entries) {
+      if (nested.some((d) => e.path === d || e.path.startsWith(d + "/"))) continue;
       const relBase = e.path === root.dir ? "" : e.path.slice(root.dir.length + 1) + "/";
       for (const n of e.otherFiles) {
         if (isJunkFile(n) || isSidecarName(n)) continue;
@@ -400,6 +403,20 @@ function planFiles(root: RootRef): PlacePlan {
     }
   }
   return plan;
+}
+
+/**
+ * The subfolders of a whole-dir root that are roots of their own: they hold a
+ * sidecar, and none of this root's files (a disc folder with a leftover
+ * sidecar stays part of the album). What is in them belongs to that root.
+ */
+function nestedRootDirs(root: RootRef, dirs: string[]): string[] {
+  const own = root.sidecar.files.map((f) => join(root.dir, f.path).normalize("NFC"));
+  return dirs.filter((d) => {
+    if (d === root.dir || !readdirSync(d).some(isSidecarName)) return false;
+    const prefix = d.normalize("NFC") + "/";
+    return !own.some((p) => p.startsWith(prefix));
+  });
 }
 
 /**
