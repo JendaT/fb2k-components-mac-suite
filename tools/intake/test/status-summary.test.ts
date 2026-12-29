@@ -29,8 +29,8 @@ const GOLDEN: Record<string, Sidecar> = JSON.parse(
 );
 const POLLEN_KEY = "downloads/Aes Dana [2012] Pollen (Ultimae Records; inre042)/.intake.json";
 const TIERS: SummaryContext["tiers"] = {
-  "music.hq": { root: "/library/music.hq", gate: "lossless-first", growth: "primary" },
-  "music.uhq": { root: "/library/music.uhq", gate: "hires", growth: "active" },
+  "music.hq": { root: "/library/music.hq" },
+  "music.uhq": { root: "/library/music.uhq" },
 };
 const CTX: SummaryContext = { ...DEFAULT_SUMMARY_CONTEXT, tiers: TIERS };
 

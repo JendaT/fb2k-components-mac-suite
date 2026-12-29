@@ -84,10 +84,18 @@ Tiers are first-class in `structure.yaml`:
 
 ```yaml
 tiers:
-  music.uhq: { root: /volume1/music/music.uhq, gate: hires, growth: active }
-  music.hq:  { root: /volume1/music/music.hq,  gate: lossless-first, growth: primary }
-  music:     { root: /volume1/music/music,     gate: none, growth: frozen }  # never a target
+  music.uhq: { root: /volume1/music/music.uhq }
+  music.hq:  { root: /volume1/music/music.hq }
+  music:     { root: /volume1/music/music }  # never a placement target; library tag edits are allowed in it
 ```
+
+A release goes to `music.uhq` or `music.hq`, and nowhere else. Which of the
+two is decided by `resolver.hires` in the same file (`bit_depth_over`,
+`sample_rate_over`), not by a setting of the tier. Any other tier listed only
+says that its folder is part of the library (`tags` and `tag-apply` accept a
+`--release-dir` in it). The keys `gate` and `growth` of older files are
+ignored. A `root` may start with `~/`; a relative one is relative to the
+rules folder, as are `journal.path` and `gc.dj_zone`.
 
 `assign` receives `tier_eligible` from the sidecar (doc 1) and resolves the
 tier root first; the collection scorer then picks the genre folder **within**
@@ -200,7 +208,7 @@ music-rules/
 ├── label-map.yaml       # label → {collection: count}
 ├── styles.yaml          # discogs style/genre → collection hints
 ├── income.yaml          # income folders: path, source_type, trust, handling (doc 5)
-├── structure.yaml       # naming templates, tier gates, thresholds, weights
+├── structure.yaml       # naming templates, tier roots, thresholds, weights
 ├── overrides.log.yaml   # append-only feedback events
 └── docs/music.hq-structure.md
 ```
@@ -990,7 +998,17 @@ Decisions made during implementation; normative for schema v1 consumers.
   default 180; anything but a number above 0 is `E_BAD_RULES`; a root whose
   run passes it is identified without the shim, `needs_review` and issue
   `shim_timeout`), `naming.release`/`naming.release_no_label` templates,
-  `tiers.*` as specced. The shim's command, time limit and process handling
+  `tiers.*` as specced. `structure.yaml` and `income.yaml` are checked on
+  load, and what cannot be used is `E_BAD_RULES` naming the key: a value of
+  the wrong type (a decimal comma: `0,6`), a confidence, weight or distance
+  outside 0 to 1, an unknown key in `weights`, `thresholds`, `hires`,
+  `short_circuit` or `needs_review`, an unknown `{placeholder}` in a naming
+  template, a tier without a `root`, an income entry without a `name` or
+  `path` or with a name used twice (no usable entry at all stays
+  `E_NO_RULES`), and a `gc.dj_collections` item that is not a string. An
+  unknown key elsewhere in these files is ignored with a human-mode notice;
+  extra keys of a tier or of an income entry (doc 05) give none. The shim's
+  command, time limit and process handling
   are documented in `tools/intake/README.md`, "beets hard path".
 - **Providers**: Discogs via `DISCOGS_TOKEN` or the token file, through
   the shared rate limiter and cache ("Tag comparison and merge", Discogs

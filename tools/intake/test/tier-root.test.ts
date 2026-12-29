@@ -43,7 +43,7 @@ function fakeShare(root: string, mounted: boolean): MountFs {
   };
 }
 
-const tier = (root: string): TierDef => ({ root, gate: "none", growth: "primary" });
+const tier = (root: string): TierDef => ({ root });
 
 describe("tierRootProblem / tierOf", () => {
   test("a missing root: not found, naming the tier and the path", () => {

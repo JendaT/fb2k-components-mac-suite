@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import type { AssignConfig, IncomeFolder, P3Config, ResolverConfig, TierDef } from "./types.ts";
+import type { AssignConfig, IncomeFolder, P3Config, ResolverConfig } from "./types.ts";
 import { codePageName, DEFAULT_CODE_PAGE_ORDER, parseCodePageName, type CodePage } from "./zipnames.ts";
 
 export const DEFAULT_CONFIG: ResolverConfig = {
@@ -82,8 +82,7 @@ export function rulesFilesIn(dir: string | null): string[] {
 
 /**
  * A rules file the CLI cannot use: a YAML syntax error, or a value the CLI
- * checks and refuses (income.yaml `archive_code_pages`, structure.yaml
- * `assign.shim_timeout_s`, the maps' entries). The message names
+ * checks and refuses (income.yaml, structure.yaml, the maps' entries). The message names
  * the file and, when known, the key. cli.ts reports it as `E_BAD_RULES`
  * (exit 2, `path` = the file) for the command that loaded the file.
  */
@@ -121,25 +120,85 @@ export function parseRulesYaml(path: string): unknown {
   }
 }
 
-function readYaml(path: string): Record<string, unknown> | null {
-  const parsed = parseRulesYaml(path);
-  return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : null;
+type Mapping = Record<string, unknown>;
+
+/** A leading `~/` expanded; a relative path is relative to the rules dir. */
+function rulesPath(dir: string, path: string): string {
+  const p = path.replace(/^~(?=\/)/, homedir());
+  return isAbsolute(p) ? p : resolve(dir, p);
 }
 
-/** Load resolver config: structure.yaml `resolver:` section merged over defaults. */
+/**
+ * What a person should hear about the rules files loaded so far, without the
+ * file being refused: a key nothing reads. cli.ts prints it in human mode.
+ */
+export const rulesNotices = new Set<string>();
+
+/** A value that must be a mapping, or absent (null: a key with nothing under it). */
+function mapping(v: unknown, file: string, key: string | null): Mapping | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "object" || Array.isArray(v)) throw new RulesError(file, key, `must be a mapping, got ${shown(v)}`);
+  return v as Mapping;
+}
+
+/** Load a rules file's top-level mapping, noting the keys that are not in `known`. */
+function readSections(file: string, known: readonly string[]): Mapping | null {
+  const doc = mapping(parseRulesYaml(file), file, null);
+  if (doc) noteUnknown(doc, known, file, "");
+  return doc;
+}
+
+function noteUnknown(m: Mapping, known: readonly string[], file: string, prefix: string): void {
+  for (const k of Object.keys(m)) if (!known.includes(k)) rulesNotices.add(`${file}: ${prefix}${k} is not a setting intake knows; it is ignored`);
+}
+
+/** Checks a finite number in `min`..`max`. */
+function numberIn(v: unknown, file: string, key: string, min: number, max: number): number {
+  if (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max) return v;
+  const range = max === Infinity ? `of ${min} or more` : `from ${min} to ${max}`;
+  const comma = typeof v === "string" && /^\d+,\d+$/.test(v) ? "; write a decimal with a point" : "";
+  throw new RulesError(file, key, `must be a number ${range}, got ${shown(v)}${comma}`);
+}
+
+/**
+ * Merge a mapping of numbers over its defaults, `into`. `max` is each key's
+ * upper limit (the lower one is 0). A key it does not list is refused: Bun
+ * reads the inline `{ confidence: 0,6 }` as confidence 0 and a key "6".
+ */
+function mergeNumbers<T extends { [K in keyof T]: number }>(
+  into: T, v: unknown, file: string, key: string, max: Record<keyof T & string, number>,
+): void {
+  const m = mapping(v, file, key);
+  if (!m) return;
+  for (const k of Object.keys(m)) {
+    if (Object.hasOwn(max, k)) continue;
+    const comma = /^\d+$/.test(k) ? "; write a decimal with a point, not a comma" : "";
+    throw new RulesError(file, `${key}.${k}`, `unknown key (allowed: ${Object.keys(max).join(", ")})${comma}`);
+  }
+  for (const [k, limit] of Object.entries(max) as [keyof T & string, number][])
+    if (m[k] !== undefined) into[k] = numberIn(m[k], file, `${key}.${k}`, 0, limit) as T[typeof k];
+}
+
+const STRUCTURE_SECTIONS = ["resolver", "tiers", "assign", "naming", "journal", "gc"];
+
+const readStructure = (file: string): Mapping | null => readSections(file, STRUCTURE_SECTIONS);
+
+/**
+ * Load resolver config: structure.yaml `resolver:` section merged over
+ * defaults. A value of the wrong type or out of range is a RulesError.
+ */
 export function loadConfig(dir: string | null = rulesDir()): ResolverConfig {
   const cfg: ResolverConfig = structuredClone(DEFAULT_CONFIG);
   if (!dir) return cfg;
-  const doc = readYaml(join(dir, "structure.yaml"));
-  const r = doc?.["resolver"] as Record<string, unknown> | undefined;
+  const file = join(dir, "structure.yaml");
+  const r = mapping(readStructure(file)?.["resolver"], file, "resolver");
   if (!r) return cfg;
-  const weights = r["weights"] as Partial<ResolverConfig["weights"]> | undefined;
-  if (weights) Object.assign(cfg.weights, weights);
-  const thresholds = r["thresholds"] as Partial<ResolverConfig["thresholds"]> | undefined;
-  if (thresholds) Object.assign(cfg.thresholds, thresholds);
-  if (typeof r["lossy_tolerance_kbps"] === "number") cfg.lossy_tolerance_kbps = r["lossy_tolerance_kbps"];
-  const hires = r["hires"] as Partial<ResolverConfig["hires"]> | undefined;
-  if (hires) Object.assign(cfg.hires, hires);
+  noteUnknown(r, ["weights", "thresholds", "lossy_tolerance_kbps", "hires"], file, "resolver.");
+  mergeNumbers(cfg.weights, r["weights"], file, "resolver.weights", { purity: 1, seq: 1, artifacts: 1, name_parse: 1, quality_homog: 1 });
+  mergeNumbers(cfg.thresholds, r["thresholds"], file, "resolver.thresholds", { resolved: 1, review: 1 });
+  if (r["lossy_tolerance_kbps"] !== undefined)
+    cfg.lossy_tolerance_kbps = numberIn(r["lossy_tolerance_kbps"], file, "resolver.lossy_tolerance_kbps", 0, Infinity);
+  mergeNumbers(cfg.hires, r["hires"], file, "resolver.hires", { bit_depth_over: Infinity, sample_rate_over: Infinity });
   return cfg;
 }
 
@@ -156,26 +215,37 @@ export const DEFAULT_ASSIGN_CONFIG: AssignConfig = {
   tiers: {},
 };
 
+/** The placeholders of the `naming:` templates (assign.ts buildTargetPath). */
+const PLACEHOLDERS = ["artist", "year", "album", "label", "catno"];
+
+function namingTemplate(v: unknown, file: string, key: string): string {
+  if (typeof v !== "string" || v.trim() === "") throw new RulesError(file, key, `must be a folder name template, got ${shown(v)}`);
+  for (const [whole, name] of v.matchAll(/\{([^{}]*)\}/g))
+    if (!PLACEHOLDERS.includes(name!))
+      throw new RulesError(file, key, `unknown placeholder ${whole} (allowed: ${PLACEHOLDERS.map((p) => `{${p}}`).join(", ")})`);
+  return v;
+}
+
 /**
  * Load assign config: structure.yaml `assign:`/`naming:`/`tiers:` over
- * defaults. `assign.shim_timeout_s` is checked: anything but a finite number
- * above 0 throws a RulesError (E_BAD_RULES).
+ * defaults. A value of the wrong type or out of range, an unknown naming
+ * placeholder and a tier without a root throw a RulesError (E_BAD_RULES).
+ * Other keys of a tier (the `gate` and `growth` of older files) are ignored.
  */
 export function loadAssignConfig(dir: string | null = rulesDir()): AssignConfig {
   const cfg: AssignConfig = structuredClone(DEFAULT_ASSIGN_CONFIG);
   if (!dir) return cfg;
   const file = join(dir, "structure.yaml");
-  const doc = readYaml(file);
+  const doc = readStructure(file);
   if (!doc) return cfg;
-  const a = doc["assign"] as Record<string, unknown> | undefined;
+  const a = mapping(doc["assign"], file, "assign");
   if (a) {
-    const weights = a["weights"] as Partial<AssignConfig["weights"]> | undefined;
-    if (weights) Object.assign(cfg.weights, weights);
-    const sc = a["short_circuit"] as Partial<AssignConfig["short_circuit"]> | undefined;
-    if (sc) Object.assign(cfg.short_circuit, sc);
-    const nr = a["needs_review"] as Partial<AssignConfig["needs_review"]> | undefined;
-    if (nr) Object.assign(cfg.needs_review, nr);
-    if (typeof a["shim_accept_distance"] === "number") cfg.shim_accept_distance = a["shim_accept_distance"];
+    noteUnknown(a, ["weights", "short_circuit", "needs_review", "shim_accept_distance", "shim_timeout_s"], file, "assign.");
+    mergeNumbers(cfg.weights, a["weights"], file, "assign.weights", { artist: 1, label: 1, similar: 1, style: 1 });
+    mergeNumbers(cfg.short_circuit, a["short_circuit"], file, "assign.short_circuit", { min_releases: Infinity, confidence: 1 });
+    mergeNumbers(cfg.needs_review, a["needs_review"], file, "assign.needs_review", { confidence: 1, margin: 1 });
+    if (a["shim_accept_distance"] !== undefined)
+      cfg.shim_accept_distance = numberIn(a["shim_accept_distance"], file, "assign.shim_accept_distance", 0, 1);
     const timeout = a["shim_timeout_s"];
     if (timeout !== undefined) {
       if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout <= 0)
@@ -183,40 +253,48 @@ export function loadAssignConfig(dir: string | null = rulesDir()): AssignConfig 
       cfg.shim_timeout_s = timeout;
     }
   }
-  const naming = doc["naming"] as Partial<AssignConfig["naming"]> | undefined;
-  if (naming) Object.assign(cfg.naming, naming);
-  const tiers = doc["tiers"] as Record<string, unknown> | undefined;
-  if (tiers) {
-    for (const [name, def] of Object.entries(tiers)) {
-      if (typeof def !== "object" || def === null) continue;
-      const { root, gate, growth } = def as Record<string, unknown>;
-      if (typeof root !== "string") continue;
-      cfg.tiers[name] = {
-        root,
-        gate: typeof gate === "string" ? gate : "none",
-        growth: typeof growth === "string" ? growth : "primary",
-      } satisfies TierDef;
-    }
+  const naming = mapping(doc["naming"], file, "naming");
+  if (naming) {
+    noteUnknown(naming, ["release", "release_no_label"], file, "naming.");
+    for (const k of ["release", "release_no_label"] as const)
+      if (naming[k] !== undefined) cfg.naming[k] = namingTemplate(naming[k], file, `naming.${k}`);
+  }
+  for (const [name, def] of Object.entries(mapping(doc["tiers"], file, "tiers") ?? {})) {
+    const root = mapping(def, file, `tiers.${name}`)?.["root"];
+    if (typeof root !== "string" || root.trim() === "")
+      throw new RulesError(file, `tiers.${name}.root`, `must be the path of the library folder, got ${shown(root)}`);
+    cfg.tiers[name] = { root: rulesPath(dir, root) };
   }
   return cfg;
 }
 
-/** Load execute/gc config: structure.yaml `journal:` and `gc:` sections. */
+/** Load execute/gc config: structure.yaml `journal:` and `gc:` sections. A null or empty path is an unset one. */
 export function loadP3Config(dir: string | null = rulesDir()): P3Config {
   const cfg: P3Config = { journal_path: null, gc: { dj_zone: null, dj_collections: [] } };
   if (!dir) return cfg;
-  const doc = readYaml(join(dir, "structure.yaml"));
+  const file = join(dir, "structure.yaml");
+  const doc = readStructure(file);
   if (!doc) return cfg;
-  const journal = doc["journal"] as Record<string, unknown> | undefined;
-  if (typeof journal?.["path"] === "string") {
-    const p = journal["path"].replace(/^~(?=\/)/, homedir());
-    cfg.journal_path = isAbsolute(p) ? p : resolve(dir, p);
+  const path = (v: unknown, key: string): string | null => {
+    if (v === undefined || v === null || v === "") return null;
+    if (typeof v !== "string") throw new RulesError(file, key, `must be a path, got ${shown(v)}`);
+    return rulesPath(dir, v);
+  };
+  const journal = mapping(doc["journal"], file, "journal");
+  if (journal) {
+    noteUnknown(journal, ["path"], file, "journal.");
+    cfg.journal_path = path(journal["path"], "journal.path");
   }
-  const gc = doc["gc"] as Record<string, unknown> | undefined;
+  const gc = mapping(doc["gc"], file, "gc");
   if (gc) {
-    if (typeof gc["dj_zone"] === "string") cfg.gc.dj_zone = gc["dj_zone"];
-    if (Array.isArray(gc["dj_collections"]))
-      cfg.gc.dj_collections = gc["dj_collections"].filter((x): x is string => typeof x === "string");
+    noteUnknown(gc, ["dj_zone", "dj_collections"], file, "gc.");
+    cfg.gc.dj_zone = path(gc["dj_zone"], "gc.dj_zone");
+    const list = gc["dj_collections"] ?? [];
+    if (!Array.isArray(list)) throw new RulesError(file, "gc.dj_collections", `must be a list of collection names, got ${shown(list)}`);
+    cfg.gc.dj_collections = list.map((x, i) => {
+      if (typeof x !== "string") throw new RulesError(file, `gc.dj_collections[${i}]`, `must be a collection name in quotes, got ${shown(x)}`);
+      return x;
+    });
   }
   return cfg;
 }
@@ -254,26 +332,32 @@ function archiveCodePages(value: unknown, file: string): CodePage[] {
 
 /**
  * Load income.yaml: the income folders (relative paths resolve against the
- * rules dir) and the top-level settings beside them.
+ * rules dir) and the top-level settings beside them. An entry without a name or
+ * a path, or with the name of another one, throws a RulesError, unless no
+ * entry is usable: then the list is empty (E_NO_RULES).
  */
 export function loadIncomeConfig(dir: string | null = rulesDir()): IncomeConfig {
   if (!dir) return { income: [], archiveCodePages: [] };
   const file = join(dir, "income.yaml");
-  const doc = readYaml(file);
+  const doc = readSections(file, ["income", "archive_code_pages"]);
   const codePages = archiveCodePages(doc?.["archive_code_pages"], file);
-  const list = doc?.["income"];
-  if (!Array.isArray(list)) return { income: [], archiveCodePages: codePages };
+  const list = doc?.["income"] ?? [];
   const out: IncomeFolder[] = [];
-  for (const item of list) {
-    if (typeof item !== "object" || item === null) continue;
-    const { name, path, source_type } = item as Record<string, unknown>;
-    if (typeof name !== "string" || typeof path !== "string") continue;
-    const p = path.replace(/^~(?=\/)/, homedir());
-    out.push({
-      name,
-      path: isAbsolute(p) ? p : resolve(dir, p),
-      source_type: typeof source_type === "string" ? source_type : "unknown",
-    });
+  let bad: RulesError | null = null; // the first entry that cannot be used
+  const refuse = (key: string, detail: string) => void (bad ??= new RulesError(file, key, detail));
+  if (!Array.isArray(list)) refuse("income", `must be a list of folders, got ${shown(list)}`);
+  else
+    for (const [i, item] of list.entries()) {
+      const { name, path, source_type } = (typeof item === "object" && item !== null ? item : {}) as Mapping;
+      // Other keys (doc 05 `trust`, `handling`) are the producer's.
+      if (typeof name !== "string" || name === "") refuse(`income[${i}].name`, `must be text, got ${shown(name)}`);
+      else if (typeof path !== "string" || path === "") refuse(`income[${i}].path`, `must be a path, got ${shown(path)}`);
+      else if (out.some((f) => f.name === name)) refuse(`income[${i}].name`, `${shown(name)} is used twice`);
+      else out.push({ name, path: rulesPath(dir, path), source_type: typeof source_type === "string" ? source_type : "unknown" });
+    }
+  if (bad !== null) {
+    if (out.length > 0) throw bad;
+    rulesNotices.add((bad as RulesError).message); // doc 03: no usable entry at all is E_NO_RULES
   }
   return { income: out, archiveCodePages: codePages };
 }

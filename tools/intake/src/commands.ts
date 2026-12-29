@@ -244,6 +244,7 @@ export async function cmdScan(
   const { income, archiveCodePages } = loadIncomeConfig();
   if (income.length === 0)
     return noRules("no income folders configured");
+  loadConfig(); // a structure.yaml that cannot be used fails the scan before it unpacks anything
 
   let targets: IncomeFolder[];
   if (opts.all) {

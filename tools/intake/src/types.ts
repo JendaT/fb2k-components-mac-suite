@@ -369,9 +369,7 @@ export interface ResolverConfig {
 }
 
 export interface TierDef {
-  root: string;
-  gate: string;
-  growth: string;
+  root: string; // absolute
 }
 
 export interface AssignConfig {

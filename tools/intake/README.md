@@ -65,10 +65,12 @@ keys: `id`, `status`, `needs_review`, `income_folder`, `source_type`, `tier`
 `root_path`; an unknown, malformed or repeated key is `E_BAD_ARGS`. A rules
 file the command loads that it cannot use (a YAML syntax error in
 income.yaml, structure.yaml, genre-map.yaml, label-map.yaml or styles.yaml,
-a malformed genre-map.yaml or label-map.yaml entry, a bad
-`archive_code_pages` or a bad `assign.shim_timeout_s`) fails that command
-with `E_BAD_RULES`, exit 2, `path`
-the file, the message naming the file and, where known, the key.
+a malformed genre-map.yaml or label-map.yaml entry, or a wrong value in
+income.yaml or structure.yaml, such as a decimal comma, a mistyped threshold
+or `{placeholder}`, or a tier without a root; the full list is under "Config"
+in doc 02) fails that command with `E_BAD_RULES`, exit 2, `path`
+the file, the message naming the file and, where known, the key. A key the CLI
+does not know is ignored; human mode says so.
 
 Concurrent runs (the per-album lock, `src/lock.ts`): every command that
 writes a sidecar (scan, resolve, identify, assign, propose, approve, reject,

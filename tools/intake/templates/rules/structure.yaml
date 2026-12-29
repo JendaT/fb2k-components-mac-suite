@@ -3,7 +3,8 @@
 # the "#" to change it.
 
 # Library folders. A lossless release goes to music.hq; one with a file above
-# 16 bit or 48 kHz goes to music.uhq. Both may be the same folder.
+# 16 bit or 48 kHz goes to music.uhq ("hires" below sets these limits). Both
+# may be the same folder.
 tiers:
   music.hq:
     root: {{library}}
