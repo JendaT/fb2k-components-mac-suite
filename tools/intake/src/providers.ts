@@ -67,9 +67,14 @@ const SIMILAR_TTL_MS = 90 * 24 * 3600 * 1000; // 90 days per doc 02
 
 export { cacheDir };
 
-/** Wrap any similar-source with the on-disk cache (deterministic in tests). */
+/**
+ * Wrap any similar-source with the on-disk cache (deterministic in tests).
+ * The name is composed (NFC) for the key and the source: one read from an SMB
+ * share comes decomposed.
+ */
 export function cachedSimilar(fetcher: SimilarProvider, dir: string = cacheDir()): SimilarProvider {
-  return async (artist) => {
+  return async (name) => {
+    const artist = name.normalize("NFC");
     const file = join(dir, "similar", sha1Hex(artist.toLowerCase()) + ".json");
     if (existsSync(file)) {
       try {

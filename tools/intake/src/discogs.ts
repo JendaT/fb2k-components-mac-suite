@@ -583,8 +583,8 @@ export function discogsClient(opts: DiscogsClientOptions): DiscogsClient {
 
   return {
     async search(q) {
-      // Composed (NFC): names read from an SMB share come decomposed, and
-      // Discogs finds nothing for decomposed Hangul, for one.
+      // Composed (NFC), as in artistAliases: names read from an SMB share
+      // come decomposed, and Discogs finds nothing for decomposed Hangul.
       const params: Record<string, string> = { type: "release", per_page: "5" };
       if (q.artist) params.artist = q.artist.normalize("NFC");
       if (q.album) params.release_title = q.album.normalize("NFC");
@@ -603,7 +603,7 @@ export function discogsClient(opts: DiscogsClientOptions): DiscogsClient {
     },
 
     async artistAliases(name) {
-      const s = await search({ type: "artist", q: name, per_page: "1" });
+      const s = await search({ type: "artist", q: name.normalize("NFC"), per_page: "1" });
       if (s.status !== "ok") return s;
       const first = arr((s.value as Record<string, unknown> | null)?.results)[0];
       // Discogs ids are positive integers; anything else never reaches the URL path.

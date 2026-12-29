@@ -16,7 +16,7 @@ import {
   atomicWrite, cleanArtistName, cleanCatno, cleanLabel, creditName, DEFAULT_TOKEN_FILE, discogsClient,
   discogsTokenFile, httpDiscogs, loadDiscogsToken, type DiscogsClientOptions, type DiscogsCredit, type DiscogsFetch,
 } from "../src/discogs.ts";
-import { buildProviders } from "../src/providers.ts";
+import { buildProviders, cachedSimilar } from "../src/providers.ts";
 import { CLI_VERSION } from "../src/types.ts";
 import { setupCorpus, type Corpus } from "./helpers.ts";
 
@@ -225,6 +225,21 @@ test("search sends composed (NFC) text: an SMB share's names come decomposed", a
   const params = new URL(s.calls[0]!.url).searchParams;
   expect(params.get("artist")).toBe("El B\u00faho");
   expect(params.get("release_title")).toBe("Gangnam Style (\uac15\ub0a8\uc2a4\ud0c0\uc77c)");
+});
+
+test("artist aliases and the similar-artist cache use composed (NFC) names too", async () => {
+  const name = "El B\u00faho";
+  const s = stub(() => json({ results: [] }));
+  await httpDiscogs(TOKEN, { fetch: s.fetch, baseUrl: BASE, cacheDir: freshDir() }).artistAliases(name.normalize("NFD"));
+  expect(new URL(s.calls[0]!.url).searchParams.get("q")).toBe(name);
+
+  const asked: string[] = [];
+  const similar = cachedSimilar(async (artist) => {
+    asked.push(artist);
+    return [{ name: "Example Artist", match: 1 }];
+  }, freshDir());
+  for (const form of ["NFD", "NFC"]) expect(await similar(name.normalize(form))).toHaveLength(1);
+  expect(asked).toEqual([name]);
 });
 
 // ---- limiter --------------------------------------------------------------------
