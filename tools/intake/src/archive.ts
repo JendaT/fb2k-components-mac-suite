@@ -16,6 +16,11 @@
 // lock (src/lock.ts, named by the target dir), so two scans at once never
 // write into, or remove, one partial dir. A dry run takes none.
 //
+// A failure that the archive itself causes (corrupt, password, unsupported) is
+// remembered in <cacheDir()>/unpack-failed/, and later scans report it again
+// without running the tool, until the archive, the tool or the code page
+// rules change (rememberFailure).
+//
 // rar is checked by intake itself, because bsdtar's exit code cannot be
 // trusted for it (src/rarheaders.ts): the headers are read before anything
 // is written, and a refused archive (multi-volume, encrypted, BLAKE2-only,
@@ -42,14 +47,17 @@
 // tool run, and before any partial dir is removed, the tree is made
 // owner-writable (makeOwnerWritable), user-immutable flags (uchg) included.
 
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync } from "node:fs";
+import {
+  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { atomicWrite } from "./discogs.ts";
 import { clearImmutableTree } from "./fflags.ts";
 import { acquireLock, lockNameForDir } from "./lock.ts";
 import { runTool } from "./proc.ts";
 import { readRarHeaders, verifyRarExtraction, type RarHeaders } from "./rarheaders.ts";
-import { ext, PARTIAL_UNPACK_SUFFIX } from "./util.ts";
+import { cacheDir, ext, isoLocal, PARTIAL_UNPACK_SUFFIX, sha1Hex } from "./util.ts";
 import {
   chooseCodePage, needsCodePage, readCentralDirectory, undecodableNames, writeUtf8NamedCopy, type CentralDirectory,
   type CodePage, type CodePageChoice,
@@ -352,6 +360,72 @@ export function unpackTarget(archivePath: string): string {
   return archivePath.slice(0, -(ext(archivePath).length + 1)) + ".unpacked";
 }
 
+/** What the outcome of an extraction depends on; `ctimeMs` also catches a replacement that kept size and mtime. */
+interface UnpackKey {
+  size: number;
+  mtimeMs: number;
+  ctimeMs: number;
+  /** Real path of the tool: Homebrew's holds its version. */
+  tool: string;
+  codePages: readonly CodePage[];
+}
+
+const failureFile = (archivePath: string): string =>
+  join(cacheDir(), "unpack-failed", `${sha1Hex(realpathSync(archivePath).normalize("NFC"))}.json`);
+
+/** The key of an extraction about to run, or null when the archive or the tool cannot be stat'ed. */
+function unpackKey(archivePath: string, tool: string, codePages: readonly CodePage[]): UnpackKey | null {
+  try {
+    const { size, mtimeMs, ctimeMs } = statSync(archivePath);
+    return { size, mtimeMs, ctimeMs, tool: realpathSync(tool), codePages };
+  } catch {
+    return null;
+  }
+}
+
+/** The remembered failure of the same archive, tool and rules, as an error message, or null. */
+function rememberedFailure(archivePath: string, key: UnpackKey): string | null {
+  try {
+    const rec = JSON.parse(readFileSync(failureFile(archivePath), "utf8")) as { key: UnpackKey; error: string; at: string };
+    if (JSON.stringify(rec.key) !== JSON.stringify(key) || typeof rec.error !== "string") return null;
+    return `${rec.error} (since ${rec.at}; not tried again until the archive changes)`;
+  } catch {
+    return null; // none, or unreadable: extract
+  }
+}
+
+/** Best effort: without the record the next scan tries again. */
+function rememberFailure(archivePath: string, key: UnpackKey, error: string): void {
+  try {
+    atomicWrite(failureFile(archivePath), JSON.stringify({ key, error, at: isoLocal() }) + "\n");
+  } catch {
+    // the cache dir is not writable
+  }
+}
+
+/** Whole phrases of unzip, 7-Zip, bsdtar and unar: a member's name is in the output too, and must not match. */
+const ARCHIVE_FAULT = new RegExp([
+  "bad crc", "crc (?:failed|error)", "checksum error", "wrong checksum",
+  "wrong password", "incorrect password", "requires a password", "unsupported (?:compression )?method",
+  "data error", "headers? error", "unexpected end of", "truncated (?:rar|zip|7-zip)",
+  "unrecognized archive format", "cannot find zipfile directory", "cannot open the file as",
+].join("|"), "i");
+const MAY_PASS =
+  /no space|disk full|not enough|input\/output|i\/o error|read error|write error|timed? ?out|permission|not permitted|read-only|stale|not configured|too many open|cannot allocate|memory/i;
+/** unzip exits that say it without a message: not a zip, unexpected end, unsupported method, wrong password. */
+const UNZIP_FAULT_CODES = new Set([9, 51, 81, 82]);
+
+/**
+ * Whether a tool's failure is the archive's own, so that running the tool
+ * again gives the same. Only what is known to be: anything else is tried
+ * again, as a passing failure taken for a lasting one would hide a good
+ * archive.
+ */
+function isArchiveFault(tool: string, code: number, stderr: string): boolean {
+  if (MAY_PASS.test(stderr)) return false;
+  return ARCHIVE_FAULT.test(stderr) || (basename(tool) === "unzip" && UNZIP_FAULT_CODES.has(code));
+}
+
 /** The lock an unpack of `archivePath` holds: the same name before and after the target exists. */
 export function unpackLockName(archivePath: string): string {
   return lockNameForDir(join(realpathSync(dirname(archivePath)), basename(unpackTarget(archivePath))));
@@ -396,6 +470,10 @@ async function unpackLocked(archivePath: string, dryRun: boolean, opts: UnpackOp
   const args = sevenZipZip === null ? extractArgv(x, archivePath, partial, rar, unar) : null;
   if (sevenZipZip === null && args === null)
     return { archive: archivePath, target, action: "tool_missing", error: `no tool for .${x}`, ...cpField };
+  const tool = sevenZipZip?.sevenZip ?? args![0]!;
+  const key = unpackKey(archivePath, tool, prefer);
+  const known = key === null ? null : rememberedFailure(archivePath, key);
+  if (known !== null) return { archive: archivePath, target, action: "failed", error: known, ...cpField };
   if (dryRun) return { archive: archivePath, target, action: "unpacked", ...cpField };
 
   const failed = (error: string): UnpackResult => {
@@ -437,7 +515,11 @@ async function unpackLocked(archivePath: string, dryRun: boolean, opts: UnpackOp
     if (run.timedOut) return failed(`${basename(argv[0]!)} timed out after ${formatDuration(timeoutMs)}`);
     // Any non-zero exit is a failure, even when files appeared (7-Zip exits 1
     // or 2 after writing the members it could): the partial dir goes.
-    if (run.code !== 0) return failed(run.stderr.trim().slice(0, 200) || `${argv[0]} exited ${run.code}`);
+    if (run.code !== 0) {
+      const error = run.stderr.trim().slice(0, 200) || `${argv[0]} exited ${run.code}`;
+      if (key !== null && isArchiveFault(tool, run.code, run.stderr)) rememberFailure(archivePath, key, error);
+      return failed(error);
+    }
     stripSymlinks(partial);
     if (rar !== null) {
       const problem = await verifyRarExtraction(partial, rar);

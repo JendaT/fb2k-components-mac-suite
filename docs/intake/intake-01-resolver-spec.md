@@ -132,6 +132,11 @@ from a disc dir that has no disc tag gets the dir's disc number as `disc`.
   `<name>.unpacked/` already exists is never deferred: no unpack is needed.
   An archive another scan is unpacking (its lock stays busy for 5 s) is
   deferred too, so two scans never extract into one partial dir.
+- Archives that cannot be extracted (corrupt, password-protected,
+  unsupported): the tool runs once; later scans report the stored
+  `E_ARCHIVE` until the archive, the tool or the code page rules change.
+  Failures that may pass (timeout, full disk, unknown) are tried again on
+  every scan.
 - Income folders (doc 3, "Scan"): an income folder is never a root.
   `scan` and `resolve` write no sidecar into the income folder itself
   (neither `.intake.json` nor a virtual `.intake.<id>.json`), so loose audio

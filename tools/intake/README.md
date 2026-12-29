@@ -176,6 +176,13 @@ archive already unpacked is never deferred. An archive that another scan is
 unpacking right now (each unpack holds a lock, waited on for 5 s) is deferred
 the same way.
 
+A corrupt, password-protected or unsupported archive is extracted once. Its
+error is remembered in `<cache dir>/unpack-failed/` and reported on every
+scan without running the tool, until the archive (size, mtime, ctime), the
+extraction tool or `archive_code_pages` changes; `touch` the archive, or
+delete that dir, to force a retry. A timeout, a full disk and any error not
+known to be the archive's own are not remembered.
+
 An income folder is never a root: `scan` and `resolve` never write a
 sidecar into an income folder itself, and loose audio files or a disc image
 at its top level are not resolved. Give such a release a dir of its own.
