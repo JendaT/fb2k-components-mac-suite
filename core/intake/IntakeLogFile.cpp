@@ -17,9 +17,11 @@ void LogFile::append(LogLevel level, const char *message) {
     line += message;
     line += '\n';
     const std::lock_guard lock(mutex_);
-    if (!folderMade_) {
+    if (!begun_) {
         (void)place_.files->makeFolder(std::string(path::parent(place_.path, place_.style)), true);
-        folderMade_ = true;
+        const auto old = place_.files->stat(place_.path);
+        if (old && old.value().size > kLogFileMaxBytes) (void)place_.files->rename(place_.path, place_.path + ".1", true);
+        begun_ = true;
     }
     (void)place_.files->append(place_.path, ByteView(reinterpret_cast<const std::uint8_t *>(line.data()), line.size()));
 }

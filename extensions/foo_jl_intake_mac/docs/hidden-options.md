@@ -359,8 +359,9 @@ sqlite3 ~/Library/foobar2000-v2/config.sqlite \
 `configInts`, default `0`. When `1`, every `[intake]` line that reaches the
 console (after the `log_level` filter, plus the `decor_stats` lines) is also
 appended, timestamped, to `~/Library/Logs/foobar2000/jl_intake.log`. For
-in-app checks that cannot open the console window. The file is never
-truncated or rotated; delete it by hand.
+in-app checks that cannot open the console window. When foobar2000 starts
+with the file above 5 MB, the file is renamed to `jl_intake.log.1`, replacing
+the one there, and a new one begins.
 
 ## foo_jl_intake.recent_collections
 
