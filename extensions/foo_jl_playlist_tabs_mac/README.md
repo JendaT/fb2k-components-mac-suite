@@ -10,6 +10,8 @@ A row of tabs, one per playlist, like the playlist tabs of foobar2000 for Window
 
 Contributed by [meegle84](https://github.com/meegle84).
 
+![Playlist Tabs in light and dark mode: one tab per playlist, the active one highlighted and the playing one marked](../../docs/images/playlisttabs-overview.png)
+
 - Click a tab to switch to its playlist, double-click it to rename it, middle-click it to delete it
 - Drag a tab to move its playlist
 - Drop tracks from SimPlaylist, Album List or ReFacets, or files from Finder, on a tab to add them to its playlist

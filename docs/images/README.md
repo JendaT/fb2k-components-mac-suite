@@ -12,6 +12,9 @@ Place screenshots in this directory with the following filenames:
 - `plorg-path-mapping.png` - Path mapping dialog
 - `plorg-settings.png` - Preferences page
 
+## Playlist Tabs
+- `playlisttabs-overview.png` - The tabs in light and dark mode, drawn by the view itself with sample playlists
+
 ## Waveform Seekbar
 - `waveform-layered-split.png` - Layered style with Split channels, hover readout and loudness summary
 - `waveform-twotone-split.png`, `waveform-glow-split.png`, `waveform-heat-split.png` - Two-tone (P31 green), Glow and Heat styles with Split channels
