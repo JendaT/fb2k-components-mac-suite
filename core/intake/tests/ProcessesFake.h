@@ -51,6 +51,17 @@ struct ProcessesFake final : jl::intake::ProcessService {
         end(i, std::move(result));
     }
 
+    // Killed at its budget; `abandoned`: it didn't die of that.
+    void timeOut(size_t i, bool abandoned = false) {
+        jl::intake::ProcessResult result;
+        result.end = abandoned ? jl::intake::ProcessEnd::Abandoned : jl::intake::ProcessEnd::Signaled;
+        result.termSignal = 15;
+        result.budgetExceeded = result.killedForTimeout = true;
+        end(i, std::move(result));
+        abandoned_ += abandoned ? 1 : 0;
+    }
+    void abandonedEnds() { abandoned_--; }
+
     uint64_t start(jl::intake::ProcessSpec spec, std::shared_ptr<jl::Lane> callbacks,
                    jl::intake::ProcessSpawnHandler onSpawn, jl::intake::ProcessBudgetHandler onBudget,
                    jl::intake::ProcessCompletion onComplete) override {
@@ -61,7 +72,7 @@ struct ProcessesFake final : jl::intake::ProcessService {
     size_t cancelReadLane() override { return static_cast<size_t>(++cancels); }
     size_t closeReadLane() override { return static_cast<size_t>(++closes); }
     size_t runningCount() const override {
-        return static_cast<size_t>(std::count_if(calls.begin(), calls.end(), [](const Call &c) { return !c.ended; }));
+        return abandoned_ + static_cast<size_t>(std::count_if(calls.begin(), calls.end(), [](const Call &c) { return !c.ended; }));
     }
 
 private:
@@ -70,4 +81,5 @@ private:
         else executor_->postMain(std::move(task));
     }
     std::shared_ptr<jl::ManualExecutor> executor_;
+    size_t abandoned_ = 0;
 };

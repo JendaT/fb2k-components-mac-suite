@@ -27,6 +27,9 @@ namespace {
 
 using TimePoint = std::chrono::steady_clock::time_point;
 
+// Before the tries after a first load that timed out; the last one repeats.
+constexpr Millis kFirstLoadRetries[] = {Millis(15000), Millis(60000), Millis(300000)};
+
 std::string secondsText(double seconds) {
     return num::fixed(seconds, 2) + " s";
 }
@@ -125,6 +128,10 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
     std::vector<std::string> parseRetryKeys;  // folders of the unreadable sidecars, as match keys
     bool pendingParseRetry = false;           // the next load is that retry
     bool inFlightParseRetry = false;          // the running load is
+    bool timedOut = false;                    // LoaderStatus::timedOut: how the last load attempt ended
+    size_t firstLoadTimeouts = 0;             // in a row, before the first good load
+    TimerToken firstLoadRetry;                // the next try after one of them
+    bool inFlightRetry = false;               // the running load is that try
     CliVersionInfo cliInfo;                   // the last passing `version` (B6), for the status
     std::optional<CliError> rulesError;       // LoaderStatus::rulesError: the last `status` envelope's
     WatchEventId statusEventId = kWatchSinceNow; // taken before the latest `status` call
@@ -156,6 +163,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         s.roots = lastGood ? lastGood->size() : 0;
         s.error = std::move(error);
         s.partialErrors = partialErrors;
+        s.timedOut = timedOut;
         s.incomeOffered = incomeOffered;
         s.incomeFolders = incomeFolders;
         s.incomeError = incomeError;
@@ -229,7 +237,10 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         startLoad();
     }
 
-    void startLoad() {
+    void startLoad(bool firstLoadTry = false) {
+        firstLoadRetry.reset();  // this load is the next try
+        inFlightRetry = firstLoadTry;
+        timedOut = false;
         // B11: the relink, before any CLI call (see the header). A changed
         // table is published at once (the last load's keys, rebuilt): a
         // silent swap would leave stale tints, since the load's own diff
@@ -506,6 +517,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         const bool wasInert = published && published->isInert();
         const bool changed = first || wasInert || !lastGood || !rendersAlike(*lastGood, *snapshot);
         everLoaded = true;
+        firstLoadTimeouts = 0;
         lastGood = snapshot;
         rebuildLibrary();
         publish(viewOf(snapshot, std::string()), changed, PublishReason::Load);
@@ -667,7 +679,33 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         });
     }
 
+    // Before the first good load nothing else would ask again: the share may
+    // have been asleep. One call at a time: while a killed one still hangs in
+    // the kernel, none is started beside it.
+    void armFirstLoadRetry() {
+        const Millis wait = kFirstLoadRetries[std::min(firstLoadTimeouts, std::size(kFirstLoadRetries)) - 1];
+        const std::string line = "no answer yet; trying again in " + std::to_string(wait.count() / 1000) + " s";
+        if (firstLoadTimeouts == 1) {
+            logInfo(line);
+        } else {
+            logDebug(line);
+        }
+        std::weak_ptr<Impl> weak = shared_from_this();
+        firstLoadRetry = lane->after(wait, [weak] {
+            std::shared_ptr<Impl> self = weak.lock();
+            if (!self || self->stopped) return;
+            if (self->settings.processes->runningCount() > 0) {
+                self->firstLoadTimeouts++;
+                self->armFirstLoadRetry();
+                return;
+            }
+            self->startLoad(true);
+        });
+    }
+
     void failLoad(LoadStep step, const EnvelopeResult &result) {
+        timedOut = result.outcome == CliOutcome::Timeout;
+        if (!timedOut) firstLoadTimeouts = 0;
         const char *command = step == LoadStep::Version ? "version" : "status";
         if (step == LoadStep::Version) needVersion = true;
         const std::string text = loadErrorText(result);
@@ -694,7 +732,12 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             logError(std::string(command) + " failed; keeping the last loaded data: " + text);
             setStatus(LoaderState::Stale, std::string(command) + ": " + text);
         }
+        const bool retry = timedOut && !everLoaded;
         finishLoad(true);
+        // Not when a load asked for meanwhile has just started.
+        if (!retry || loading || stopped) return;
+        firstLoadTimeouts++;
+        armFirstLoadRetry();
     }
 
     void failGate(const VersionGateResult &gate) {
@@ -716,7 +759,12 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         const bool sameAsShown = published && published->isInert() && published->inertReason() == reason;
         publish(viewOf(snapshot, reason), !snapshot->isEmpty() && !sameAsShown,
                 PublishReason::Inert);
-        logError("inactive: " + reason);
+        // A retry that ends as the load before it is no news.
+        if (inFlightRetry && sameAsShown) {
+            logDebug("inactive: " + reason);
+        } else {
+            logError("inactive: " + reason);
+        }
         setStatus(LoaderState::Inert, reason);
     }
 
@@ -765,6 +813,8 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         needVersion = true;
         gateFailed = false;
         everLoaded = false;
+        firstLoadRetry.reset();
+        firstLoadTimeouts = 0;
         notConfiguredLogged = false;
         incomeOffered = false;
         incomeFolders.clear();

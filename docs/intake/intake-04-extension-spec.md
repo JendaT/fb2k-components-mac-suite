@@ -316,6 +316,12 @@ the roots it resolved (B12, see Automatic income scan).
   at once.
   FSEvents sees only changes made through this Mac (Terminal runs
   included); changes made on the NAS need Refresh. No polling.
+  The one load retried on a timer: before the first good load, one that
+  ended with `E_CLI_TIMEOUT` (a share still asleep at the start) runs again
+  after 15 s, then 60 s, then every 5 min. The provider stays inert between
+  the tries, only the first failure gets an Error line, any other load takes
+  the place of the next try, and none starts while a killed call is still
+  alive.
 - **Invalidation:** per-root fingerprints (match key, members, row visual,
   group badge) are diffed; any change or the first successful load fires one
   invalidate-all, never from inside `decorate()`. A colour change rebuilds

@@ -448,3 +448,125 @@ TEST(aDiskThatTakesTooLong) {
     t.answer(envelope(rows));
     CHECK(t.disk.listed == (Texts{"/m/income/A", "/m/income/B"}), "the next load lists all of them");
 }
+
+// The share slept: nothing else asks again before the first good load.
+static void testTheFirstLoadTimesOut(jl::path::Style style) {
+    Load t(style);
+    const std::string context = g_context, album = t.in(t.income, "Album");
+    const auto timesOut = [&](bool abandoned = false) {
+        t.processes->timeOut(t.calls() - 1, abandoned);
+        t.run();
+    };
+    const auto errors = [] { return std::ranges::count_if(g_log, [](const std::string &l) { return l.starts_with("inactive: "); }); };
+    t.toStatus();
+    timesOut();
+    CHECK(t.loader->status().state == LoaderState::Inert && t.loader->status().timedOut, "inactive");
+    CHECK(logged("no answer yet; trying again in 15 s"), "said");
+    size_t calls = t.calls();
+    t.after(14999);
+    CHECK_EQ(t.calls(), calls, "not yet");
+    t.after(1);
+    CHECK(t.calls() == calls + 1 && t.last() == "status", "asked again after 15 s");
+    CHECK(t.published.back().view->isInert(), "inactive until it answers");
+    timesOut();
+    t.after(59999);
+    CHECK_EQ(t.calls(), calls + 1, "longer the second time");
+    t.after(1);
+    CHECK_EQ(t.calls(), calls + 2, "60 s");
+    for (size_t i = 3; i < 5; i++) {
+        timesOut();
+        t.after(299999);
+        CHECK_EQ(t.calls(), calls + i - 1, "then 5 minutes");
+        t.after(1);
+        CHECK_EQ(t.calls(), calls + i, "each time");
+    }
+    CHECK_EQ(errors(), 1, "one Error line for all of them");
+    t.answer(envelope("[" + t.row("itk_0000000a", album) + "]"));
+    CHECK(t.loader->status().state == LoaderState::Ready && !t.loader->status().timedOut, "awake");
+    CHECK(t.recordFor(t.in(album, "01.flac")) != nullptr && t.published.back().invalidate, "the rows show");
+    CHECK(t.finished.back().state == LoaderState::Ready && t.finished.back().autoScanIncomes.size() == 1, "the auto-scan hears of it");
+    calls = t.calls();
+    t.after(900000);
+    CHECK_EQ(t.calls(), calls, "no more of them");
+
+    g_context = context + "-later";
+    t.toStatus(false);
+    timesOut();
+    CHECK(t.loader->status().state == LoaderState::Stale && t.loader->status().timedOut, "after a good load the last one stays");
+    calls = t.calls();
+    t.after(900000);
+    CHECK_EQ(t.calls(), calls, "and nothing is retried");
+}
+
+static void testWhatEndsTheRetry() {
+    const auto timedOut = [](Load &t) {
+        t.toStatus();
+        t.processes->timeOut(t.calls() - 1);
+        t.run();
+    };
+    {
+        Load t(kPosix);
+        g_context = "another load";
+        timedOut(t);
+        t.after(5000);
+        t.toStatus(false);
+        const size_t calls = t.calls();
+        t.after(60000);
+        CHECK_EQ(t.calls(), calls, "is the next try itself");
+        t.answer(envelope("null", "{\"code\":\"E_BAD_RULES\",\"msg\":\"no rules\",\"path\":null}"), 2);
+        t.after(900000);
+        CHECK_EQ(t.calls(), calls, "another error is not retried");
+    }
+    {
+        Load t(kPosix);
+        g_context = "a load asked for meanwhile";
+        t.toStatus();
+        t.loader->reload(false);
+        t.run();
+        t.processes->timeOut(t.calls() - 1);
+        t.run();
+        const size_t calls = t.calls();
+        CHECK(!logged("trying again"), "it runs at once");
+        t.after(60000);
+        CHECK_EQ(t.calls(), calls, "and alone");
+    }
+    {
+        Load t(kPosix);
+        g_context = "new settings";
+        timedOut(t);
+        t.loader->reconfigure(CliConfig());
+        t.run();
+        const size_t calls = t.calls();
+        t.after(900000);
+        CHECK_EQ(t.calls(), calls, "no CLI, no retry");
+    }
+    {
+        Load t(kPosix);
+        g_context = "the end";
+        timedOut(t);
+        t.loader->shutdown();
+        const size_t calls = t.calls();
+        t.after(900000);
+        CHECK_EQ(t.calls(), calls, "no retry");
+    }
+    {
+        Load t(kPosix);
+        g_context = "a call that can't be killed";
+        t.toStatus();
+        t.processes->timeOut(t.calls() - 1, true);
+        t.run();
+        const size_t calls = t.calls();
+        t.after(15000);
+        t.after(60000);
+        CHECK_EQ(t.calls(), calls, "none starts beside it");
+        t.processes->abandonedEnds();
+        t.after(300000);
+        CHECK_EQ(t.calls(), calls + 1, "but when it has gone");
+    }
+}
+
+TEST(theFirstLoadTimesOut) {
+    testTheFirstLoadTimesOut(kPosix);
+    testTheFirstLoadTimesOut(kWindows);
+    testWhatEndsTheRetry();
+}

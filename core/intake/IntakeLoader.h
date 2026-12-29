@@ -33,6 +33,11 @@
 //  "Inert state"): an inert view, or the last data kept with one log line.
 //  A gate failure's inert view lasts while the gate fails: once `version`
 //  passes again, a failed `status` shows the last load (Stale).
+//  A first load that timed out (E_CLI_TIMEOUT, no good load yet) is tried
+//  again after 15 s, 60 s, then every 5 min, the inert view kept meanwhile;
+//  any other load takes the place of the next try, and reconfigure() and
+//  shutdown() end them. While a killed call is still alive (a hung share),
+//  no try starts one beside it.
 //
 //  Income (B4): when the CLI lists `income` (cliSupportsCommand), a load
 //  that ran `version` (the first load, reload(true), a retry after a

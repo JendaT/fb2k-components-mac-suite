@@ -160,6 +160,7 @@ struct LoaderStatus {
     size_t roots = 0;         // in the snapshot in use
     std::string error;        // Inert, Stale, Failed: why; Ready: a partial load's errors
     size_t partialErrors = 0; // Ready: errors reported by a partial (exit 1) status
+    bool timedOut = false;    // Inert, Stale: `version` or `status` was killed at its budget
     // B5, for the preferences page's income folder list (incomeDisplay):
     bool incomeOffered = false;             // the last passing `version` listed `income`
     std::vector<IncomeFolder> incomeFolders; // the last good `income` call (CLI order)
