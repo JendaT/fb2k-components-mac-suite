@@ -87,6 +87,11 @@ Bonjour rename to `-2`) does not strand a lock; when either side has no
 UUID (ioreg missing or failed), the hostname decides. The lock covers
 intake processes on one machine.
 
+A sidecar is replaced through a temp file beside it
+(`.intake-tmp-<pid>-<hex>.json`, ignored everywhere if a killed run leaves
+one) and a rename, so a crash or a full disk leaves the old sidecar or the
+new one. Only in a folder that takes no new file is it rewritten in place.
+
 genre-map.yaml and label-map.yaml are rewritten whole by assign (user
 feedback, learned aliases), execute (placement counts) and bootstrap; hand
 comments do not survive. So their entries are checked on load, and anything
@@ -373,7 +378,7 @@ pending confirmation; nothing runs without it). Execute copies and verifies —
 income originals are only ever removed by `gc`, which re-verifies both the
 journal record and the placed files' audio hashes first. A subfolder that is
 a root of its own (a sidecar in it, and none of this root's files) is left
-alone by both: its files are neither copied nor deleted with the album around
+alone by execute and gc: its files are neither copied nor deleted with the album around
 it. A FLAC's hash is
 read from its header, so execute, `--resume` and gc also compare the length
 of its audio frames (file size minus tags and metadata) with the income

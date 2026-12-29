@@ -41,9 +41,17 @@ export async function mapLimit<T, R>(
   return out;
 }
 
+/**
+ * Prefix of the temp file a sidecar is written to before the rename
+ * (`.intake-tmp-<pid>-<hex>.json`, src/sidecar.ts). One left by a killed run
+ * is junk. foo_jl_intake's income watcher ignores `.intake*.json`.
+ */
+export const SIDECAR_TEMP_PREFIX = ".intake-tmp-";
+
 export function isJunkFile(name: string): boolean {
   const lower = name.toLowerCase();
-  return JUNK_FILES.has(lower) || name.startsWith("._");
+  return JUNK_FILES.has(lower) || name.startsWith("._") ||
+    (name.startsWith(SIDECAR_TEMP_PREFIX) && name.endsWith(".json"));
 }
 
 export function isJunkDir(name: string): boolean {

@@ -1,5 +1,7 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  chmodSync, closeSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { acquireLock, LockBusyError, lockNameForDir } from "./lock.ts";
 import type { FilesChange } from "./resolver.ts";
 import { tagsSummary, type TagsSummary } from "./tagchoices.ts";
@@ -10,7 +12,7 @@ import {
   CLI_VERSION, NO_REBUILD_STATUSES, type Identification, type Proposal, type ResolvedRoot, type Sidecar, type Status,
   type StructureSlot, type Tier,
 } from "./types.ts";
-import { fileSetChange, isoLocal, isSafeRelPath, isSidecarName, sameList } from "./util.ts";
+import { fileSetChange, isoLocal, isSafeRelPath, isSidecarName, sameList, SIDECAR_TEMP_PREFIX } from "./util.ts";
 
 export function readSidecar(path: string): Sidecar | null {
   try {
@@ -34,6 +36,49 @@ export function serializeSidecar(s: Sidecar): string {
   return JSON.stringify(s, null, 2) + "\n";
 }
 
+/** What a folder or file that must not be changed answers; the in-place write may still work. */
+const NOT_WRITABLE = new Set(["EACCES", "EPERM", "EROFS"]);
+
+/**
+ * Write `sidecar` to `path` through a temp file in the same folder and a
+ * rename, so a kill or a full disk leaves the old sidecar or the new one,
+ * never part of it. The temp name is one that no walk takes for an artifact
+ * or a sidecar (isJunkFile). An existing file keeps its mode. A folder that
+ * takes no new file (read-only, uchg: gc's tombstone) and a symlinked
+ * sidecar are written in place.
+ */
+export function writeSidecarFile(path: string, sidecar: Sidecar): void {
+  const text = serializeSidecar(sidecar);
+  let mode: number | null = null;
+  try {
+    const st = lstatSync(path);
+    if (st.isSymbolicLink()) return writeFileSync(path, text);
+    mode = st.mode & 0o7777;
+  } catch {
+    // a new sidecar: the default mode
+  }
+  const tmp = join(dirname(path), `${SIDECAR_TEMP_PREFIX}${process.pid}-${Math.random().toString(16).slice(2)}.json`);
+  try {
+    const fd = openSync(tmp, "wx");
+    try {
+      writeFileSync(fd, text);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd); // a share may report a failed write only here
+    }
+    if (mode !== null) chmodSync(tmp, mode);
+    renameSync(tmp, path);
+  } catch (e) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      // the write's own error matters more
+    }
+    if (!NOT_WRITABLE.has((e as NodeJS.ErrnoException).code ?? "")) throw e;
+    writeFileSync(path, text);
+  }
+}
+
 /**
  * Write a resolved root's sidecar. If one already exists (--force re-resolve),
  * its id and history are preserved and a re-resolved event is appended.
@@ -54,7 +99,7 @@ export function writeRoot(root: ResolvedRoot): { path: string; updated: boolean;
       target = join(root.dir, `.intake.${existing.id}.json`);
     }
   }
-  writeFileSync(target, serializeSidecar(sidecar));
+  writeSidecarFile(target, sidecar);
   return { path: target, updated: existing !== null, id: sidecar.id };
 }
 
@@ -175,7 +220,7 @@ export function recordFilesChanged(
         sc.history.push({ ts, event: "files_changed", by: `intake@${CLI_VERSION}` });
       }
     }
-    writeFileSync(change.sidecar_path, serializeSidecar(sc));
+    writeSidecarFile(change.sidecar_path, sc);
     return { written: true };
   } finally {
     lock.release();

@@ -1136,9 +1136,10 @@ function disposeLocal(root: RootRef, moves: GcMove[], destDir: string | null): {
       }
     }
     // After the modes: a uchg dir cannot be chmodded. The tombstone write
-    // that follows a success is unaffected: it rewrites the existing sidecar
-    // in place, which neither the root dir's mode nor its uchg blocks (the
-    // sidecar's own uchg and mode: prepareGcBookkeeping).
+    // that follows a success is unaffected: in a dir that takes no new file
+    // it rewrites the existing sidecar in place (writeSidecarFile), which
+    // neither the root dir's mode nor its uchg blocks (the sidecar's own uchg
+    // and mode: prepareGcBookkeeping).
     setImmutable((disposed ? flaggedDirs : [...flaggedFiles, ...flaggedDirs]).filter(present), true);
   }
 }
@@ -1149,7 +1150,7 @@ const errCode = (e: unknown): string =>
 /**
  * Check, before disposeLocal moves anything, that gc can write what follows
  * a disposal: the journal line and the gc_done tombstone, which rewrites the
- * sidecar in place. Either failing after the files are gone would leave a
+ * sidecar (in place, in a read-only dir). Either failing after the files are gone would leave a
  * disposal with no journal line, or a journal and a sidecar that disagree.
  *
  * The sidecar is inside the root's dir, so gc's scope rules apply: a regular

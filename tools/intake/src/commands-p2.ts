@@ -1,6 +1,6 @@
 // P2 commands: identify, assign, collections (doc 02).
 
-import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { assign, assignInputOf, buildTargetPath, noTargetReason, type AssignInput, type AssignProviders } from "./assign.ts";
 import { finish, noRules, type CommandResult, type CommonOpts } from "./commands.ts";
@@ -15,7 +15,7 @@ import {
   saveGenreMap,
 } from "./rules.ts";
 import { IS_COMPILED, requirementsHint } from "./shimdir.ts";
-import { readSidecar, serializeSidecar } from "./sidecar.ts";
+import { readSidecar, writeSidecarFile } from "./sidecar.ts";
 import { folderNameInput, sameFolderName } from "./tagchoices.ts";
 import type { AssignConfig, HistoryEvent, Identification, JsonError, Proposal, Sidecar, StructureSlot } from "./types.ts";
 import { CLI_VERSION, PRE_LIBRARY_STATUSES } from "./types.ts";
@@ -96,7 +96,7 @@ export function writeSidecarWithEvent(root: RootRef, event: string, dryRun: bool
   const entry: HistoryEvent = { ts: isoLocal(), event, by: `intake@${CLI_VERSION}` };
   if (reason) entry.reason = reason;
   root.sidecar.history.push(entry);
-  if (!dryRun) writeFileSync(root.sidecarPath, serializeSidecar(root.sidecar));
+  if (!dryRun) writeSidecarFile(root.sidecarPath, root.sidecar);
 }
 
 /**
