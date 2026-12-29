@@ -503,10 +503,6 @@ bool swapStart(t_size playlist, std::vector<SwapRow> rows, std::shared_ptr<const
     return true;
 }
 
-bool swapRunning() {
-    return swapState().running;
-}
-
 void swapReadPlacedFiles(std::vector<IntakeRecord> records,
                          std::function<void(std::vector<PlacedFilesReply> replies)> done) {
     SwapState &st = swapState();

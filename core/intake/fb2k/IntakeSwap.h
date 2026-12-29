@@ -154,9 +154,6 @@ bool swapStart(t_size playlist, std::vector<SwapRow> rows, std::shared_ptr<const
 // The playlists for IntakeIncomeSwap: the functions above.
 IncomeSwapHost incomeSwapHost();
 
-// A swap is running (its queue part or its apply).
-bool swapRunning();
-
 // The sidecar files of `records`, read afresh on a serial queue of their
 // own (readPlacedRootFiles; not the swap's queue); `done` gets them on the
 // main thread, in order, never after on_quit.

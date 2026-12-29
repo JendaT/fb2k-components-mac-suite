@@ -270,7 +270,7 @@ TEST(swap) {
     g_context = "swap";
     setUp();
     std::string why;
-    CHECK(startSwap(why) && swapRunning(), "starts");
+    CHECK(startSwap(why), "starts");
     CHECK(!startSwap(why) && why == "another swap is still running", "one at a time");
     CHECK_EQ(activityHub().model().runningCount(), 1u, "in the status bar");
     // The playlists change before the lane is done.
@@ -281,7 +281,7 @@ TEST(swap) {
     CHECK(rows == Strings({"file://D:\\Other\\new.flac", kPlaced, "file://Z:\\Library\\Else\\01.flac", kPlaced, "file://D:\\Income\\One\\02.flac"}),
           "both rows, where they are now");
     CHECK_EQ(playlists().all[0].tracks[1], kIncome, "no other playlist");
-    CHECK(playlists().undo == "First" && g_swaps == 1 && !swapRunning(), "one undo step, one answer");
+    CHECK(playlists().undo == "First" && g_swaps == 1, "one undo step, one answer");
     CHECK_EQ(g_result.line, "swap: 2 row(s) swapped to library paths, 1 skipped (1 library file missing)", "the line");
     CHECK(reader().asked.ends_with(" " + kPlaced) && std::ranges::count(reader().asked, ' ') == 1, "its tags are read, once");
     CHECK(activityHub().model().runningCount() == 0, "the status bar");

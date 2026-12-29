@@ -3,7 +3,7 @@
 //  foo_jl_intake
 //
 //  A hash map keyed by normalized paths (IntakePath match keys), with the
-//  nearest-ancestor lookup that IntakeRootIndex and IntakeSnapshot share.
+//  nearest-ancestor lookup of IntakeSnapshot.
 //
 //  Keys must already be normalized (IntakePath: absolute, no "//", "." or
 //  "..", no trailing '/' but a root's, NFC), and so must every query. find() is an exact

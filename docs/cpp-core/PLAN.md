@@ -1587,8 +1587,6 @@ Stays Mac, not in a step: MirrorSelfTest, PlorgVolumeSyncLogic, TraktorSelfTest,
 | 14 | Actions in four commits: lane and propose; collections and reject; execute and resume; delete | IntakeActions | 4122 | tests first for each part; it has none today |
 | 15 | Presenters | IntakeTagReviewWindow, IntakeSetupFlow, IntakeSetupSheet, IntakePreferencesController, IntakePrefsCards, IntakePrefsPage, IntakePrefsSetup | 7819 | offscreen AppKit tests |
 
-Stays Mac, not in a step: IntakeRootIndex (199 lines).
-
 #### `simplaylist` (foo_jl_simplaylist_mac, 109,285 lines; map: simplaylist-core-1.md, -core-2.md, -integration.md, -ui-1.md, -ui-2.md)
 
 | Step | What | Files (name without extension) | Lines today | Extra gate |
@@ -1748,7 +1746,7 @@ Not part of the extraction, but it decides the order. Each component is a DLL fr
 4. **Defects listed in the maps:** they're moved as they are. Some should be decided before their step, not after: lost offline scrobbles (Scrobble, before step 5), Album Art 1, 8, 9 and 10 (wrong image saved, or saving blocked; before step 10) and 3, 5, 6, 12 (footer; before step 9), the shared fetcher in Biography, the cache lock-up in Waveform Seekbar, and in Effects DSP the echo after a seek, the errors above 192 kHz and SoundTouch's asserts. The asserts can stop foobar2000 today: with exactly 16 channels, and in Tempo Shift on arm64 when the filter holds exactly 64 frames. Turned off, the same input runs on past a failed check. Recommended: fix those in the Mac code first; for the asserts, turn them off for SoundTouch in both builds and pass more than 15 channels through unprocessed, before Effects DSP step 5. Until then they stay on in both.
 5. **Shell on Windows:** its frame solver would be new code for Windows only, an exception to one implementation. Recommended: decide after the other components, or leave Shell on the Mac.
 6. **Queue Manager and Playback Controls** use placeholder GUIDs. They stay on the Mac. Recommended: proper new ones on Windows, where nothing is stored yet.
-7. **Unused code:** `SearchableBrowserController`, `JLConstraintDebugger`, `IntakeRootIndex`, and the self-tests in Plorg. Recommended: delete in separate commits.
+7. **Unused code:** `SearchableBrowserController`, `JLConstraintDebugger`, and the self-tests in Plorg. Recommended: delete in separate commits.
 8. **BPM Analyzer on Windows:** without the neural network at first? Recommended: yes; the network needs a converted model, which is untested.
 9. **Requests between components on Windows:** SimPlaylist asks for the search page, and Shell opens it, through a notification name that works across components only on the Mac; `ObserverList` stays inside one component. Recommended: leave it Mac only until question 5 is decided, and make it an SDK service if Shell comes to Windows. The other way is an SDK service in wave 0 step 12, for both platforms.
 

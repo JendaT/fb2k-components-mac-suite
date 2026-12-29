@@ -11,9 +11,8 @@
 //  Lookup of a row path:
 //   1. The member map: an exact match on root_path + "/" + files[].path of
 //      a virtual root or single (MemberKind::Members).
-//   2. The directory map, by the ancestor walk (IntakePathMap.h, shared with
-//      IntakeRootIndex): the path itself, then each parent, over the
-//      directories of whole-directory roots. The deepest root wins, so a
+//   2. The directory map, by the ancestor walk (IntakePathMap.h): the
+//      path itself, then each parent, over the directories of whole-directory roots. The deepest root wins, so a
 //      nested root beats its parent.
 //  Roots of kind None are in neither map; they match nothing. A file in a
 //  directory of singles that no sidecar lists falls through to an ancestor
