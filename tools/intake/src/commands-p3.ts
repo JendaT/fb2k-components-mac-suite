@@ -147,15 +147,16 @@ export interface ProposeOpts extends CommonOpts {
 }
 
 /**
- * Human-mode notices for a propose run: the beets shim failures (shimNotice),
+ * Human-mode notices for a propose run: a genre map assign could not update
+ * (`mapErrors`, each text once), the beets shim failures (shimNotice),
  * and in auto mode the resolved roots skipped for review. `reviewSkipped`
  * counts both kinds: roots flagged before the run (never picked up) and roots
  * whose identify/assign raised the flag during it (`skipped` rows). Only clean
  * resolved roots are auto-eligible (doc 01 "Thresholds"), so these wait for an
  * explicit `propose <id>`.
  */
-function proposeNotices(shimErrors: string[], reviewSkipped: number): string[] | undefined {
-  const notices: string[] = [];
+function proposeNotices(shimErrors: string[], reviewSkipped: number, mapErrors: string[] = []): string[] | undefined {
+  const notices: string[] = [...new Set(mapErrors)];
   const shim = shimNotice(shimErrors);
   if (shim) notices.push(shim);
   if (reviewSkipped > 0) notices.push(`skipped ${reviewSkipped} resolved root(s) that need review; propose them by id`);
@@ -185,6 +186,7 @@ export async function cmdPropose(args: string[], opts: ProposeOpts, deps: P2Deps
 
   const data: ProposeRow[] = [];
   const shimErrors: string[] = [];
+  const mapErrors: string[] = [];
   // One library probe for the run: its listings are shared by every root.
   const library = deps.library ?? diskLibraryProbe();
   const assignCfg = loadAssignConfig();
@@ -226,7 +228,8 @@ export async function cmdPropose(args: string[], opts: ProposeOpts, deps: P2Deps
       if (!root.sidecar.identification || !root.sidecar.proposal) {
         if (!root.sidecar.identification) shimErrors.push(...(await identifyRoots([root], opts, p2deps)).shimErrors);
         if (!root.sidecar.proposal && rdir) {
-          await assignRoots([root], { ...opts, collection: null, by: null }, rdir, p2deps, "propose");
+          const assigned = await assignRoots([root], { ...opts, collection: null, by: null }, rdir, p2deps, "propose");
+          mapErrors.push(...assigned.errors.filter((e) => e.code === "E_INTERNAL").map((e) => e.msg));
         }
       }
       // The layout is read at propose time (doc 02), also for a proposal that an
@@ -277,7 +280,7 @@ export async function cmdPropose(args: string[], opts: ProposeOpts, deps: P2Deps
   }
   const result: CommandResult<ProposeRow[] | null> = finish(data, errors);
   const skippedRows = data.filter((r) => r.skipped === "needs_review").length;
-  const notices = proposeNotices(shimErrors, flaggedBefore + skippedRows);
+  const notices = proposeNotices(shimErrors, flaggedBefore + skippedRows, mapErrors);
   if (notices) result.notices = notices;
   return result;
 }
@@ -1331,7 +1334,7 @@ export async function cmdGc(args: string[], opts: GcOpts): Promise<CommandResult
         opts.relocateDj && cfg.gc.dj_zone !== null &&
         sc.proposal !== null && cfg.gc.dj_collections.includes(sc.proposal.target_collection);
       const localAudio = sc.files.map((f) => join(root.dir, f.path)); // shadows included: all local copies go
-      // Absolute (doc 03 `paths[].to`); a relative dj_zone is taken from the cwd, as a rename would.
+      // Absolute (doc 03 `paths[].to`): loadP3Config resolves dj_zone against the rules folder.
       const destDir = relocate ? resolve(cfg.gc.dj_zone!, basename(placed.target_path)) : null;
       const { moves, kept } = gcMoves(root, plan, placed.target_path, destDir);
       if (opts.dryRun) {

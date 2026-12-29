@@ -7,8 +7,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmodSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cmdResolve } from "../src/commands.ts";
-import { cmdAssign, diskLibraryProbe, type P2Deps } from "../src/commands-p2.ts";
-import { cmdExecute } from "../src/commands-p3.ts";
+import { cmdAssign, cmdIdentify, diskLibraryProbe, type P2Deps } from "../src/commands-p2.ts";
+import { cmdExecute, cmdPropose } from "../src/commands-p3.ts";
 import { GENRE_MAP_LOCK, lockDefaults, lockHooks, lockPath } from "../src/lock.ts";
 import { loadGenreMap, recordFeedback, updateGenreMap } from "../src/rules.ts";
 import { DISK_MOUNT_FS } from "../src/tierroot.ts";
@@ -115,5 +115,24 @@ test("while another run holds the map, assign stores the proposal and reports th
     rmSync(lock);
     lockDefaults.waitMs = waitMs;
     delete lockHooks.machineId;
+  }
+});
+
+test("propose says when the genre map could not take what it learned, and still proposes", async () => {
+  const dir = makeAlbum(b, "Artist Alias - Album P", "Artist Alias", "Album P", 1);
+  expect((await cmdResolve([dir], OPTS)).errors).toEqual([]);
+  expect((await cmdIdentify([dir], OPTS, OFFLINE)).errors).toEqual([]);
+  updateGenreMap(b.rules, "assign", (m) => recordFeedback(m, "Artist P", COLLECTION));
+  chmodSync(b.rules, 0o500); // no temp file, no rename
+  chmodSync(file, 0o400);
+  try {
+    const discogs = { artistAliases: async () => ["Artist P"] };
+    const providers = { ...OFFLINE.providers!, discogs: discogs as unknown as NonNullable<P2Deps["providers"]>["discogs"] };
+    const r = await cmdPropose([dir], { ...OPTS, allResolved: false }, { ...OFFLINE, providers });
+    expect(r.errors).toEqual([]);
+    expect(r.notices?.join("\n")).toContain("genre-map.yaml was not updated");
+  } finally {
+    chmodSync(b.rules, 0o700);
+    chmodSync(file, 0o600);
   }
 });
