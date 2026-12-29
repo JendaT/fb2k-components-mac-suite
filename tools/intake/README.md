@@ -417,7 +417,9 @@ added if needed, both put back after the tombstone write) must open
 read-write and the journal must open for append (never chmodded or
 unflagged). If either fails nothing is disposed, the root stays `placed`
 with no journal line, and the root gets `E_VERIFY` (sidecar) or
-`E_NO_JOURNAL` (journal). A stage dir left by a gc that died is never
+`E_NO_JOURNAL` (journal). In a batch, a file error of one root (a read-only
+folder, a file that cannot be read) is that root's `E_VERIFY`; execute and gc
+go on with the others. A stage dir left by a gc that died is never
 walked or resolved; a gc rerun deletes it. `gc --dry-run --json` rows
 carry `paths: [{path, kind, to}]` (doc 03): every file gc would dispose of
 now, in sidecar order, files already missing left out; `kind` is `audio`,

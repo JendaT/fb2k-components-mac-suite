@@ -14,10 +14,11 @@ import {
   assignRoots, diskLibraryProbe, identifyRoots, lockRoot, refreshTarget, rootsFromRefs, shimNotice, targetInput,
   writeSidecarWithEvent, type P2Deps, type RootRef,
 } from "./commands-p2.ts";
-import { loadAssignConfig, loadIncome, loadP3Config, rulesDir } from "./config.ts";
+import { loadAssignConfig, loadIncome, loadP3Config, RulesError, rulesDir } from "./config.ts";
 import { clearImmutableTree, immutablePaths, setImmutable } from "./fflags.ts";
 import { CLI_VERSION, type JsonError, type Status, type StructureSlot, type TagChoices, type TierDef } from "./types.ts";
 import { appendJournal, findPlacedRecord, findRecord, nextSeq, sameTarget } from "./journal.ts";
+import type { LockHandle } from "./lock.ts";
 import { writeProvenance, type ProvenanceTags } from "./provenance.ts";
 import { loadGenreMap, loadLabelMap, loadStyleMap, recordPlacement, saveGenreMap, type GenreMap } from "./rules.ts";
 import { readSidecar } from "./sidecar.ts";
@@ -255,6 +256,12 @@ export async function cmdPropose(args: string[], opts: ProposeOpts, deps: P2Deps
       const restructure = root.sidecar.proposal!.restructure_candidates;
       if (restructure && restructure.length > 0) row.restructure_candidates = restructure;
       data.push(row);
+    } catch (e) {
+      // A library read error stops the command (doc 02); the rows of the
+      // roots already proposed are still reported.
+      if (e instanceof RulesError) throw e;
+      errors.push({ code: "E_INTERNAL", msg: `stopped: ${e instanceof Error ? e.message : String(e)}`, path: root.dir });
+      break;
     } finally {
       lock.release();
     }
@@ -573,9 +580,10 @@ export async function cmdExecute(
     // The root's lock, held from before `placing` until its last write (the
     // `placed` or `execute_failed` flip, or resume's); the checks below read
     // the sidecar as it is under the lock. A dry run takes none.
-    const lock = lockRoot(root, "execute", opts.dryRun, errors);
-    if (!lock) continue;
+    let lock: LockHandle | null = null;
     try {
+      lock = lockRoot(root, "execute", opts.dryRun, errors);
+      if (!lock) continue;
       // The all-roots forms picked roots by the early read; one another
       // process moved on since is skipped silently.
       if (!named && root.sidecar.status !== wantStatus) continue;
@@ -743,18 +751,35 @@ export async function cmdExecute(
             path: root.dir,
           });
         } else {
-          removeTemp(tmp);
+          // Neither clean-up step may hide the error that caused it.
+          let left = "";
+          try {
+            removeTemp(tmp);
+          } catch (e2) {
+            left += `; its temp copy ${tmp} could not be removed (${errCode(e2)})`;
+          }
           if (choices) choices.undo_id = null;
           sc.status = "approved";
-          writeSidecarWithEvent(root, "execute_failed", false);
-          errors.push({ code: "E_VERIFY", msg, path: root.dir });
+          try {
+            writeSidecarWithEvent(root, "execute_failed", false);
+          } catch (e2) {
+            left += `; the sidecar could not be set back to approved (${errCode(e2)}): run execute --resume`;
+          }
+          errors.push({ code: "E_VERIFY", msg: msg + left, path: root.dir });
         }
       }
+    } catch (e) {
+      errors.push(rootError(root, e));
     } finally {
-      lock.release();
+      lock?.release();
     }
   }
   return finish(data, errors);
+}
+
+/** An unexpected failure (a read or write error) of one root of a batch: that root's error, the others go on. */
+function rootError(root: RootRef, e: unknown): JsonError {
+  return { code: "E_VERIFY", msg: e instanceof Error ? e.message : String(e), path: root.dir };
 }
 
 /**
@@ -1246,9 +1271,12 @@ export async function cmdGc(args: string[], opts: GcOpts): Promise<CommandResult
   for (const root of roots) {
     // The root's lock, held until the gc_done tombstone; the checks below
     // read the sidecar as it is under the lock. A dry run takes none.
-    const lock = lockRoot(root, "gc", opts.dryRun, errors);
-    if (!lock) continue;
+    let lock: LockHandle | null = null;
+    // Once the files are gone, an error must say so.
+    let disposed = false;
     try {
+      lock = lockRoot(root, "gc", opts.dryRun, errors);
+      if (!lock) continue;
       // Picked as `placed` by the early read; another process may have moved
       // it on since: refused when named, skipped silently by --all.
       if (root.sidecar.status !== "placed") {
@@ -1313,6 +1341,7 @@ export async function cmdGc(args: string[], opts: GcOpts): Promise<CommandResult
           errors.push(disposal.error);
           continue;
         }
+        disposed = true;
         const event = relocate ? "gc_relocated" : "gc_done";
         appendJournal(cfg.journal_path, {
           seq: nextSeq(cfg.journal_path), ts: isoLocal(), event, sidecar_id: sc.id,
@@ -1332,8 +1361,13 @@ export async function cmdGc(args: string[], opts: GcOpts): Promise<CommandResult
         // The sidecar's flag and mode back: after the tombstone, or at once on failure.
         bookkeeping.restore();
       }
+    } catch (e) {
+      const err = rootError(root, e);
+      errors.push(disposed
+        ? { ...err, msg: `the local files are gone, but the journal line or the sidecar could not be written (${err.msg}); run gc again to finish` }
+        : err);
     } finally {
-      lock.release();
+      lock?.release();
     }
   }
   return finish(data, errors);
