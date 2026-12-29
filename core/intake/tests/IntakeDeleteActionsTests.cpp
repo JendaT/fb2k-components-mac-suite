@@ -145,3 +145,66 @@ TEST(theQuestionChanges) {
     form.setMessage("later");
     CHECK_EQ(changes, 1, "a view that is gone does not");
 }
+
+// The run placed the albums, and the reload after it timed out.
+class SlowReload : public actions::PlacementScript {
+public:
+    using PlacementScript::PlacementScript;
+    void run() {
+        begin();
+        g_context = "the second answers";
+        placing(1, true);
+        CHECK(!said("no swap or delete") && w_.refreshes.empty(), "waits");
+        wait(15000);
+        CHECK_EQ(w_.refreshes.size(), size_t(1), "asked again");
+        placed(1);
+        inPlaylist(1, 2);
+        loaded();
+        CHECK(said("swap for 1 root (2 playlist row(s)"), "the swap runs");
+        swapEnds();
+        CHECK(said("runs gc | itk_00000001"), "then the delete");
+        ends(0, rows({1}));
+        loaded();
+        CHECK(!said("Swap failed"), "nothing went wrong");
+
+        g_context = "none answers";
+        placing(2, true);
+        wait(15000);
+        timesOut();
+        wait(44999);
+        CHECK(w_.refreshes.empty(), "longer the second time");
+        wait(1);
+        CHECK_EQ(w_.refreshes.size(), size_t(1), "asked a third time");
+        CHECK(!said("Swap failed"), "not over");
+        timesOut();
+        CHECK(said("Swap failed: no status after placing; swap and delete by hand"), "the status bar says so");
+        CHECK(said("the reload after it did not succeed (stale: status: timed out)"), "and the console");
+        wait(100000);
+        CHECK(w_.refreshes.empty() && s_.laneFree(), "for good");
+
+        g_context = "quit";
+        placing(3, false);
+        ownQuit();
+        CHECK(said("not finished: foobar2000 quit first"), "says what is left");
+        wait(100000);
+        CHECK(w_.refreshes.empty(), "no more tries");
+    }
+
+private:
+    void placing(int n, bool deleteToo) {
+        starts({n}, deleteToo);
+        ends(0, rows({n}));
+        timesOut();
+    }
+    bool said(const std::string &what) const {
+        return std::ranges::any_of(w_.seen, [&](const std::string &line) { return line.find(what) != std::string::npos; });
+    }
+};
+
+TEST(slowReload) {
+    actions::World world;
+    actions::listen(world);
+    Menu menu(world);
+    SlowReload(world, menu).run();
+    setLogBackend(nullptr);
+}

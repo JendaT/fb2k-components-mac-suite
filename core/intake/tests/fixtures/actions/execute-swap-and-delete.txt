@@ -187,6 +187,8 @@ The placement runs in the background and keeps running if foobar2000 quits.
 4000 Debug [intake] execute: deleted 1 file(s) of execute-20241004-000004-000
 4000 lane: free; build: the swap and delete after an execute run
 4000 not loaded
+4000 bar: Swapping 1 playlist row…
+4000 bar: Swap failed: no status after placing; swap by hand [cross]
 4000 Info [intake] execute: no swap or delete after run execute-20241004-000004-000: the reload after it did not succeed (stale: no answer)
 4000 lane: free, a scan may start; build: 
 

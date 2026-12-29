@@ -8,7 +8,9 @@
 //  without the lane; then, if chosen, their local copies are deleted. The tick
 //  was the confirmation, for exactly these albums: gc's guard still holds, and
 //  an album keeps its local copy, with an Info line and a tooltip, while a row
-//  still plays it or could not be checked.
+//  still plays it or could not be checked. A reload that timed out is asked
+//  for again (kReloadRetryWaits); when none succeeds, the status bar says that
+//  the swap is left to the user, since that is what the tick had promised.
 //  One run's after the other. A quit drops what is left, with a line for each
 //  run, since its run file is gone; a gc that runs goes on.
 //
@@ -55,6 +57,8 @@ private:
         RunFollowUps choice;
         bool earlierSession = false;
         std::vector<std::string> swapped;  // the albums whose rows were
+        std::size_t reloadsTimedOut = 0;
+        TimerToken reloadRetry;
     };
     using JobPtr = std::shared_ptr<Job>;
 

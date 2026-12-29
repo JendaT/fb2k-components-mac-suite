@@ -5,6 +5,7 @@
 
 #include "intake/IntakeAfterExecute.h"
 
+#include <iterator>
 #include <unordered_map>
 #include <utility>
 
@@ -30,7 +31,28 @@ void AfterExecute::nothingFor(const Job &job, const std::string &why) const {
 // After a load that failed, the statuses are not those the run left.
 void AfterExecute::onReload(const JobPtr &job, const LoaderStatus &status) {
     if (runs_.stopped()) return;
+    if (reloadTimedOut(status) && job->reloadsTimedOut < std::size(kReloadRetryWaits)) {
+        const Millis wait = kReloadRetryWaits[job->reloadsTimedOut++];
+        logInfo("execute: the status reload after run " + job->stem + " timed out; trying again in " +
+                std::to_string(wait.count() / 1000) + " s");
+        job->reloadRetry = runs_.host().executor->after(wait, [this, weak = std::weak_ptr<Job>(job)] {
+            const JobPtr waiting = weak.lock();
+            if (!waiting || runs_.stopped()) return;
+            waiting->reloadRetry.reset();
+            runs_.host().refresh([this, waiting](const LoaderStatus &again) { onReload(waiting, again); });
+        });
+        return;
+    }
     if (status.state != LoaderState::Ready) {
+        ActivityResult result;
+        result.succeeded = false;
+        result.reason = job->choice.deleteLocal ? "no status after placing; swap and delete by hand"
+                                                : "no status after placing; swap by hand";
+        result.detail = "The status reload after the placement did not succeed. Use Swap to library paths" +
+                        std::string(job->choice.deleteLocal ? ", then Delete local copy\xE2\x80\xA6" : "") + " by hand.";
+        const std::string key = activityRunKey(job->stem) + "-swap";
+        runs_.host().hub->begin(key, ActivityKind::Swap, job->ids.size(), std::string());
+        runs_.host().hub->end(key, std::move(result));
         nothingFor(*job, "the reload after it did not succeed (" + std::string(loaderStateName(status.state)) +
                              (status.error.empty() ? "" : ": " + status.error) + ")");
         std::erase(unfinished_, job);

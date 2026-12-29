@@ -658,8 +658,11 @@ A flat `jl_context_action` list (API v1: no submenus, no tooltip);
   Info line "run <stem>:
   swap/delete as chosen at its start"). A run file without the fields (an
   older build, a resume) gets no follow-ups. When the run ends: its result
-  as above, then the reload that follows (one that fails stops the
-  follow-ups, one Info line). **Swap:** the run's roots now `placed` with
+  as above, then the reload that follows. One that timed out
+  (`E_CLI_TIMEOUT`) is asked for again after 15 s and once more after 45 s;
+  when none succeeds, or one fails in another way, the follow-ups stop: one
+  Info line, and "Swap failed: ..." in the status bar, which says to swap
+  (and delete) by hand. **Swap:** the run's roots now `placed` with
   `placed.verified`, their rows in every playlist, through the Swap path
   below (no lane). **Delete**, when ticked, after the swap: the lane is
   taken, the Delete census counts the playlist entries still on the income
