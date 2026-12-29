@@ -19,7 +19,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>MIT License</string>
+	<string>Copyright (c) 2026 meegle84. MIT License.</string>
 	<key>NSPrincipalClass</key>
 	<string></string>
 	<key>NSAccessibilityRole</key>
