@@ -309,7 +309,9 @@ the roots it resolved (B12, see Automatic income scan).
   change of the CLI that runs (CLI path, `use_bundled_cli`), bun path or
   rules folder (with `version` first), a mount event, Refresh or the page's Reload now
   triggers one coalesced full `status --json` load, never a filtered one
-  (doc 03 gives `--filter` no cost guarantee). Other preference changes
+  (doc 03 gives `--filter` no cost guarantee). After a mount event
+  `income --json` runs before it, so the preferences list shows which income
+  folders exist now. Other preference changes
   load nothing: watched folders rebuild the watch set, share links are
   read again (see Share links and Invalidation), colours rebuild from the
   last load (see Invalidation), the log level and the confirmations apply

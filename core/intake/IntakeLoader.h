@@ -41,7 +41,9 @@
 //
 //  Income (B4): when the CLI lists `income` (cliSupportsCommand), a load
 //  that ran `version` (the first load, reload(true), a retry after a
-//  failed version) runs `income --json` between `version` and `status`. Its
+//  failed version) runs `income --json` between `version` and `status`, and
+//  the first load after a remount() runs it before `status`: a folder on a
+//  share comes and goes with it. Its
 //  folders feed the watch set. A failed income call is a per-command error:
 //  one log line, the last good folder list is kept, and the load goes on
 //  with `status` (never inert). While the last `income` call answered, a

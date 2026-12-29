@@ -142,11 +142,15 @@ slow volumes: mount change
 every row anew
 fields' volumes: mount change
 console: [intake] load: rules from rules folder from the rules_dir preference: /Rules
-console: [intake] run: status --json
-console: [intake] watch: restarting the stream from the reload's status call
-stream on [/Extra,/Income,/Volumes/music] from 107
+console: [intake] run: income --json
+console: [intake] watch: restarting the stream from now; the reload's status follows
+stream on [/Extra,/Income,/Volumes/music] from now
 console: [intake] watching 3 folder(s) for sidecar changes
-console: [intake] watch: /Extra /Income /Volumes/music (replaying since event 107)
+console: [intake] watch: /Extra /Income /Volumes/music (from now)
+loader runs [/opt/intake,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
 loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
 console: [intake] status: ok, exit 0, 0.00 s
 annotate 2
@@ -170,17 +174,21 @@ fields' volumes: mount change
 console: [intake] mount aliases changed: no smbfs mounts; link /Users/me/NAS -> /Volumes/elsewhere (exact case, not on a share)
 publish all itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
 console: [intake] load: rules from rules folder from the rules_dir preference: /Rules
-console: [intake] run: status --json
-console: [intake] watch: restarting the stream from the reload's status call
-stream on [/Extra,/Income,/Volumes/music] from 108
+console: [intake] run: income --json
+console: [intake] watch: restarting the stream from now; the reload's status follows
+stream on [/Extra,/Income,/Volumes/music] from now
 console: [intake] watching 3 folder(s) for sidecar changes
-console: [intake] watch: /Extra /Income /Volumes/music (replaying since event 108)
+console: [intake] watch: /Extra /Income /Volumes/music (from now)
 slow volumes: mount change
 fields' volumes: mount change
 console: [intake] watch: restarting the stream from now; the reload's status follows
 stream on [/Extra,/Income,/Volumes/music] from now
 console: [intake] watching 3 folder(s) for sidecar changes
 console: [intake] watch: /Extra /Income /Volumes/music (from now)
+loader runs [/opt/intake,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
 loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
 console: [intake] status: ok, exit 0, 0.00 s
 annotate 2
@@ -188,9 +196,13 @@ console: [intake] member lists (full): 2 directories, 0 listed, 0 reused, 0 side
 publish load itk_0000000a(E_MOVE) itk_0000000b(E_MOVE) -
 console: [intake] reloaded 2 roots (CLI 0.6.0) in 0.00 s; no change
 console: [intake] load: rules from rules folder from the rules_dir preference: /Rules
-console: [intake] run: status --json
+console: [intake] run: income --json
 status changed: Ready · CLI 0.6.0 · 2 roots
 auto-scan after load: ready, 1 incomes
+loader runs [/opt/intake,income,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
+console: [intake] income: ok, exit 0, 0.00 s
+console: [intake] income: 1 folder(s)
+console: [intake] run: status --json
 loader runs [/opt/intake,status,--json] env [PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin,INTAKE_RULES_DIR=/Rules]
 console: [intake] status: ok, exit 0, 0.00 s
 annotate 2

@@ -95,6 +95,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
     bool again = false;
     bool againRecheck = false;
     bool needVersion = true;
+    bool needIncome = false;  // a volume came or went since the last `income` call
     bool everLoaded = false;
     bool gateFailed = false;  // the last `version` that answered failed the gate
     bool mountsRead = false;
@@ -283,7 +284,11 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         if (isLogEnabled(LogLevel::Debug)) {
             logDebug("load: rules from " + rulesSourceDescription(settings.cli.rulesDir, settings.cli.baseEnvironment));
         }
-        startCall(needVersion ? LoadStep::Version : LoadStep::Status);
+        if (!needVersion && needIncome && incomeOffered) {
+            startIncomeCall();
+        } else {
+            startCall(needVersion ? LoadStep::Version : LoadStep::Status);
+        }
     }
 
     void startCall(LoadStep step) {
@@ -365,6 +370,8 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
     // `income --json` (read-only, so killable like status). Any failure is
     // this command's alone: the load goes on with `status`.
     void startIncomeCall() {
+        // One asked for by a volume change that fails is asked again by the next load.
+        const bool volumesChanged = std::exchange(needIncome, false);
         CliRequest request;
         request.command = CliCommand::Income;
         CliRunOptions options;
@@ -374,12 +381,13 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         std::string refusal;
         const bool started = startCliCommand(
             *settings.processes, settings.host, settings.cli, request, options, lane, nullptr,
-            [self, gen](CliResult &&result) {
+            [self, gen, volumesChanged](CliResult &&result) {
                 if (gen != self->generation) {
                     self->discardStale(result);
                     return;
                 }
                 self->onIncome(std::move(result));
+                if (volumesChanged && !self->incomeError.empty()) self->needIncome = true;
             },
             &refusal);
         if (!started) {
@@ -1062,6 +1070,8 @@ void IntakeLoader::remount() {
         impl->readMounts(true);
         // A mount change may move keys and folders: the next load lists all.
         impl->pendingFull = true;
+        // Which income folders exist may have changed.
+        impl->needIncome = true;
         if (!impl->loading) impl->updateWatchSet();
     });
 }

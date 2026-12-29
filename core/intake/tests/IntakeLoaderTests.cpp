@@ -570,3 +570,55 @@ TEST(theFirstLoadTimesOut) {
     testTheFirstLoadTimesOut(kWindows);
     testWhatEndsTheRetry();
 }
+
+static void testMountsAndIncomes(jl::path::Style style) {
+    Load t(style);
+    const auto incomes = [&](bool exists) {
+        return envelope("[{\"name\":\"dump\",\"path\":" + quoted(t.income) + ",\"exists\":" + (exists ? "true" : "false") + "}]");
+    };
+    const auto shows = [&] {
+        const std::vector<IncomeFolder> folders = t.loader->status().incomeFolders;
+        return folders.size() == 1 && folders[0].exists;
+    };
+    t.loader->reload(true);
+    t.run();
+    t.answer(envelope(kVersion));
+    t.answer(incomes(false));
+    t.answer(envelope("[]"));
+    CHECK(!shows(), "the share is not there yet");
+    for (const bool there : {true, false}) {
+        t.loader->remount();
+        t.loader->reload(false);
+        t.run();
+        CHECK_EQ(t.last(), "income", "a volume came or went: the income folders are asked again, without version");
+        t.answer(incomes(there));
+        CHECK_EQ(t.last(), "status", "then the albums");
+        t.answer(envelope("[]"));
+        CHECK_EQ(shows(), there, "as it is now");
+    }
+    t.loader->reload(false);
+    t.run();
+    CHECK_EQ(t.last(), "status", "once for each change");
+    t.answer(envelope("[]"));
+
+    // During a load that is past its own income call.
+    t.toStatus(false);
+    t.loader->remount();
+    t.loader->reload(false);
+    t.answer(envelope("[]"));
+    CHECK_EQ(t.last(), "income", "the load after it asks");
+    t.answer(envelope("null", "{\"code\":\"E_NO_RULES\",\"msg\":\"none\",\"path\":null}"), 2);
+    CHECK_EQ(t.last(), "status", "a failed one ends nothing");
+    t.answer(envelope("[]"));
+    t.loader->reload(false);
+    t.run();
+    CHECK_EQ(t.last(), "income", "but it is asked again");
+    t.answer(incomes(true));
+    t.answer(envelope("[]"));
+    CHECK(shows(), "until it answers");
+}
+
+TEST(mountsAndIncomes) {
+    testMountsAndIncomes(kPosix);
+    testMountsAndIncomes(kWindows);
+}

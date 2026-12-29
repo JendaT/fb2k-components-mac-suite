@@ -237,7 +237,8 @@ void IntakeService::volumesChanged() {
     // A stream created while a watched share was absent (or present) is
     // replaced (the remount may also hand over a new set), from the event id
     // of that reload's `status` call when it already started, else from now;
-    // the reload is the only `status` this costs.
+    // the reload is the only `status` this costs (with `income` before it,
+    // for the folders that exist now).
     loader_->restartWatch();
     // B11: the remount and the reload's start read the links now; these see
     // where the agent points them once it has caught up.
